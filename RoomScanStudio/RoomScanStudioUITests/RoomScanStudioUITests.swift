@@ -1447,7 +1447,7 @@ final class RoomScanStudioUITests: XCTestCase {
         XCTAssertTrue(app.buttons["cloudBackup.prepare"].waitForNonExistence(timeout: 10))
         attachTrashScreenshot(app, "VAL-BACKUP-018", "record-delete-outcome")
         attachTrashText("VAL-BACKUP-018", "record-delete-outcome-label", outcome.label)
-        tapBackupControl("cloudBackup.list", in: app, scroll: scroll)
+        tapBackupControl("cloudBackup.list", in: app, scroll: scroll, direction: .backward)
         let status = app.staticTexts["cloudBackup.listStatus"]
         XCTAssertTrue(waitForLabel(status, equals: "No private backup records were found.", timeout: 15), status.label)
         assertNoPendingDeletionControls(in: app)
@@ -1567,7 +1567,7 @@ final class RoomScanStudioUITests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: journalRecordURL(roots).path))
             XCTAssertTrue(try fakeBackupRecords(roots).contains("ui-project-001"), "The reaper deletes no record.")
         }
-        tapBackupControl("cloudBackup.list", in: relaunched, scroll: scroll)
+        tapBackupControl("cloudBackup.list", in: relaunched, scroll: scroll, direction: .backward)
         XCTAssertTrue(relaunched.buttons["cloudBackup.prepare"].waitForExistence(timeout: 15))
         attachTrashScreenshot(relaunched, "VAL-BACKUP-021", "record-still-listed-before-run")
 
@@ -1578,7 +1578,7 @@ final class RoomScanStudioUITests: XCTestCase {
         XCTAssertTrue(outcome.waitForExistence(timeout: 15))
         XCTAssertTrue(pending.waitForNonExistence(timeout: 10))
         attachTrashScreenshot(relaunched, "VAL-BACKUP-021", "run-pending-outcome")
-        tapBackupControl("cloudBackup.list", in: relaunched, scroll: scroll)
+        tapBackupControl("cloudBackup.list", in: relaunched, scroll: scroll, direction: .backward)
         let status = relaunched.staticTexts["cloudBackup.listStatus"]
         XCTAssertTrue(waitForLabel(status, equals: "No private backup records were found.", timeout: 15), status.label)
         XCTAssertFalse(relaunched.buttons["cloudBackup.prepare"].exists)
@@ -1695,10 +1695,15 @@ final class RoomScanStudioUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["cloudBackup.scroll"].waitForNonExistence(timeout: 10))
     }
 
-    private func tapBackupControl(_ identifier: String, in app: XCUIApplication, scroll: XCUIElement) {
+    private func tapBackupControl(
+        _ identifier: String,
+        in app: XCUIApplication,
+        scroll: XCUIElement,
+        direction: ScrollDirection = .forward
+    ) {
         let control = app.buttons[identifier]
         XCTAssertTrue(control.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForHittable(control, in: scroll, searchBothDirections: true), identifier)
+        XCTAssertTrue(waitForHittable(control, in: scroll, direction: direction), identifier)
         control.tap()
     }
 

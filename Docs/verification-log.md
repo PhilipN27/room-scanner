@@ -2832,3 +2832,134 @@ Not verified: real iCloud account, upload, recovery or deletion; physical
 erasure; LiDAR capture; Face ID; system share; TestFlight or App Store
 distribution; CloudKit Production schema. The privacy-policy URL is still not
 configured.
+
+## 2026-11-13 — Baseline backup-control scroll-direction reconciliation
+
+Evidence tier: static structural verification, macOS compilation through
+`build-for-testing`, and iOS 26.3.1 Simulator tests only. Environment: macOS
+26.3.1 (25D771280a), Xcode 26.3 (17C529), dynamically selected RoomScan ArchViz
+Mission iPhone 17 Pro (`BC0E6259-B2CB-4E36-A813-EF7398EAA472`) and iPad A16
+(`CBC5D200-5196-452D-A89E-6DD3349DFAD9`). No physical-device, LiDAR, live
+CloudKit, signing, provider or release evidence is claimed.
+
+This test-only change gives `tapBackupControl` a `ScrollDirection` parameter
+that defaults to `.forward` and passes it to `waitForHittable` without
+`searchBothDirections`. Only the three post-operation/recovery List call sites
+in `testBackupRecordDeletionRequiresConfirmationAndReportsHonestOutcome` and
+`testReaperPurgeOnlyJournalsBackupDeletionUntilExplicitRun` select `.backward`.
+Other backup controls remain forward-only. Production code, assertions,
+identifiers and timeouts are unchanged.
+
+The pre-change evidence is retained, not rewritten. Earlier interrupted lanes
+under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/simulator-baseline/run.SXAzjj/`
+have incomplete result bundles without finalized `Info.plist` files; their
+focused method completed on both devices, but neither interrupted lane is
+counted as a full gate. The completed pre-change run under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/full-baseline/run.dolhfg/`
+passed iPhone with 412 total, 411 passed, zero failures and one skip in
+4530.72 seconds. Its iPad lane reported 412 total, 410 passed, one failure and
+one skip in 4077.26 seconds:
+`testBackupDeletionControlsStayReachableAtAccessibilityXXXL` failed at
+`XCTAssertTrue failed - cloudBackup.check` after 56.444 seconds. The retained
+failure hierarchy is
+`ipad-attachments/4C728BBA-4BA3-4747-B380-2E3362BCB899.txt`; it shows the app
+back at `detail.scroll` rather than the backup sheet. These are diagnostic
+runs, not acceptance evidence for the corrected helper.
+
+Simulator selection used:
+
+```sh
+python3 -B Scripts/select_simulators.py \
+  --github-output /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/simulators.txt
+```
+
+The focused selector was
+`-only-testing:RoomScanStudioUITests/RoomScanStudioUITests/testBackupDeletionControlsStayReachableAtAccessibilityXXXL`.
+The exact focused commands were:
+
+```sh
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination 'platform=iOS Simulator,id=BC0E6259-B2CB-4E36-A813-EF7398EAA472' \
+  -derivedDataPath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/focused-derived \
+  -resultBundlePath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/focused-iphone.xcresult \
+  -only-testing:RoomScanStudioUITests/RoomScanStudioUITests/testBackupDeletionControlsStayReachableAtAccessibilityXXXL \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
+
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination 'platform=iOS Simulator,id=CBC5D200-5196-452D-A89E-6DD3349DFAD9' \
+  -derivedDataPath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/focused-derived \
+  -resultBundlePath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/focused-ipad.xcresult \
+  -only-testing:RoomScanStudioUITests/RoomScanStudioUITests/testBackupDeletionControlsStayReachableAtAccessibilityXXXL \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
+```
+
+Focused iPhone passed 1/1 with zero failures/skips in 227.294 seconds of test
+time and 318.05 seconds wall time. Focused iPad passed 1/1 with zero
+failures/skips in 164.677 seconds of test time and 211.55 seconds wall time.
+
+One shared build then supplied both unfiltered, serial full-scheme lanes:
+
+```sh
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination 'platform=iOS Simulator,id=BC0E6259-B2CB-4E36-A813-EF7398EAA472' \
+  -derivedDataPath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/full-derived \
+  -resultBundlePath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/build-for-testing.xcresult \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build-for-testing
+```
+
+Result: `** TEST BUILD SUCCEEDED **`, 46.15 seconds wall time. Each following
+full lane had a 6000-second external timeout and no `-only-testing` filter:
+
+```sh
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination 'platform=iOS Simulator,id=BC0E6259-B2CB-4E36-A813-EF7398EAA472' \
+  -derivedDataPath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/full-derived \
+  -resultBundlePath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/full-iphone.xcresult \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test-without-building
+
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination 'platform=iOS Simulator,id=CBC5D200-5196-452D-A89E-6DD3349DFAD9' \
+  -derivedDataPath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/full-derived \
+  -resultBundlePath /Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/full-ipad.xcresult \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test-without-building
+```
+
+| Lane | Result | XCTest duration | Wall duration | Result bundle |
+| --- | --- | --- | --- | --- |
+| Full iPhone | 412 total, 411 passed, 0 failed, 1 skipped | 4138.786 s | 4522.82 s | `full-iphone.xcresult` |
+| Full iPad | 412 total, 411 passed, 0 failed, 1 skipped | 3807.195 s | 4196.58 s | `full-ipad.xcresult` |
+
+The sole skip on each device was
+`testTrashIncreaseContrastKeepsListOrderAndDetailLegible`, because Increase
+Contrast was off; this is the known conditional contrast-lane skip. No other
+failure or skip occurred.
+
+Final artifacts are rooted at
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/baseline-scroll-fix/`.
+The table's bundles, `full-*-summary.json`, `full-*.log`,
+`build-for-testing.log`, focused bundles/summaries/logs and exported
+`full-iphone-attachments/` and `full-ipad-attachments/` are retained there.
+Attachment review covered the final `VAL-BACKUP-025` Accessibility XXXL pending
+control screenshots and `axxxl-control-frames` on both devices. iPhone control
+heights were 77.33, 139.33 and 201.33 points; iPad heights were 77.5 and 139.5
+points. The final iPhone capture shows Retry and Delete pending backups
+visible. The final iPad captures show the pending actions reached at the sheet
+edges, including partial clipping at a captured scroll position; the existing
+hittability and minimum-target assertions passed, and no visual assertion was
+changed. Successful bundles contain no failure hierarchy; the prior failed
+hierarchy cited above was inspected separately.
+
+Core tests, Python unit tests and an unsigned generic device build were not
+rerun for this test-only scroll correction. The full build-for-testing supplied
+the compilation check. No HostedService file was touched.
+
+After the test and reconciliation edits,
+`python3 -B Scripts/verify_xcode_scaffold.py` returned `static structure
+passed` in 210.06 seconds. Its output is retained as `scaffold-final.log` in
+the same external evidence root.
