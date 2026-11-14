@@ -247,17 +247,14 @@ enum RoomClearanceCrosscut {
     /// crosses the first leg there, and a crosscut through the last waypoint crosses the last leg there. Interior
     /// ends of a leg belong to the neighbouring leg, so they are checked by the waypoint rule below.
     ///
-    /// A waypoint crossing needs an interior waypoint on the crosscut, and the waypoints on either side of it
-    /// must lie strictly on opposite sides of the crosscut's line. A route that turns back at that waypoint
-    /// touches the crosscut without crossing it, so it does not count.
+    /// A waypoint crossing needs an interior waypoint on the crosscut. The crosscut is valid through that waypoint
+    /// when its endpoints lie strictly on opposite sides of the supporting line of at least one incident leg. The
+    /// neighbouring waypoints need not straddle the crosscut, so a route that turns back at the waypoint still
+    /// limits the width through it. Terminal waypoints keep the per-leg rule above.
     static func crossedLeg(_ first: Point, _ second: Point, legs: [Leg]) -> Int? {
-        for (index, leg) in legs.enumerated() {
+        for (index, leg) in legs.enumerated() where separates(first, second, leg: leg) {
             let firstSide = side(of: first, leg: leg)
-            let secondSide = side(of: second, leg: leg)
-            guard (firstSide > tolerance && secondSide < -tolerance) || (firstSide < -tolerance && secondSide > tolerance) else {
-                continue
-            }
-            let fraction = firstSide / (firstSide - secondSide)
+            let fraction = firstSide / (firstSide - side(of: second, leg: leg))
             let crossing = Geometry.add(first, Geometry.scale(Geometry.subtract(second, first), fraction))
             let along = Geometry.dot(Geometry.subtract(crossing, leg.origin), leg.direction)
             let startsInLeg = index == 0 ? along > -tolerance : along > tolerance
@@ -277,25 +274,19 @@ enum RoomClearanceCrosscut {
             else {
                 continue
             }
-            let before = legs[index - 1].origin
-            let after = Geometry.add(legs[index].origin, Geometry.scale(legs[index].direction, legs[index].length))
-            let beforeSide = crossingSide(before, first, second)
-            let afterSide = crossingSide(after, first, second)
-            if beforeSide * afterSide < 0 {
-                return index - 1
+            // The incident legs are the one that ends at the waypoint and the one that starts there.
+            for incident in [index - 1, index] where separates(first, second, leg: legs[incident]) {
+                return incident
             }
         }
         return nil
     }
 
-    /// The sign of a point's offset from the line through `first` and `second`, or 0 inside the tolerance band.
-    private static func crossingSide(_ point: Point, _ first: Point, _ second: Point) -> Int {
-        let offset = Geometry.cross(Geometry.subtract(second, first), Geometry.subtract(point, first))
-        let length = Geometry.distance(first, second)
-        guard length > tolerance, abs(offset) > tolerance * length else {
-            return 0
-        }
-        return offset > 0 ? 1 : -1
+    /// True when the endpoints lie strictly on opposite sides of the leg's supporting line, beyond the tolerance band.
+    private static func separates(_ first: Point, _ second: Point, leg: Leg) -> Bool {
+        let firstSide = side(of: first, leg: leg)
+        let secondSide = side(of: second, leg: leg)
+        return (firstSide > tolerance && secondSide < -tolerance) || (firstSide < -tolerance && secondSide > tolerance)
     }
 
     private static func side(of point: Point, leg: Leg) -> Double {

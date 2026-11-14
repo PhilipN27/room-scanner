@@ -5109,3 +5109,130 @@ PBX file changed, so the unsigned iOS build was not required.
 
 Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-swing-tangent-partition-fix/`.
 They are not committed.
+
+## 2026-11-14 — ArchViz Milestone 1 route waypoint contact fix (`m1-route-waypoint-contact-fix`)
+
+This entry fixes the scrutiny round 2 blocker M1R2-B1 for interior waypoints and for route contact with obstruction
+boundaries. It does not rewrite the entries above. Production changes are in `RoomClearanceCrosscut.swift`,
+`RoomClearanceValidator.swift`, and the new `RoomClearanceRouteContact.swift`. New test support and tests are listed
+below. The app, PBX, `Package.swift`, `HostedService/`, publication V1, schema version, and threshold constants did not
+change. M1R2-B2 and M1R2-B3 (rounded circle arithmetic and circle identity rebinding) are owned by
+`m1-route-exact-arithmetic-identity-fix` and are not addressed here.
+
+### Defect
+
+1. The interior-waypoint rule required the waypoints on both sides of a chord to straddle its line. A route that turns
+   back at a waypoint therefore skipped its limiting crosscut. The turn-back route returned 2.8953 m, green. The
+   limiting chord is 0.8 m, from the column top at z = 0.3 m to the triangle base at z = 1.1 m, through the waypoint.
+   The two-circle variant returned `openBoundary`.
+2. Route contact with an obstruction boundary was not classified. A leg tangent to a circle, or lying on or touching a
+   polygon edge or vertex, was measured as a clear width. A route on a flush column face measured 3.5 m, green, in a
+   probe at HEAD. The reviewer reported 1.5 m for a tangent column and 95.3 in for an inch-grid tangent column, both
+   green. The red run above reproduces the green results for the tangent and flush scenes. The flat-family witnesses
+   also dropped stations where a line met a boundary at its own parameter zero, so a touching leg produced no witness.
+
+### Change
+
+1. `RoomClearanceCrosscut.crossedLeg`: an interior waypoint on the chord yields a valid crosscut when the chord's
+   endpoints lie strictly on opposite sides of the supporting line of at least one incident leg (`separates`). The
+   neighboring waypoints need not straddle the chord. The per-leg rule and the terminal-waypoint behavior are unchanged.
+   The `crossingSide` helper was removed.
+2. `RoomClearanceRouteContact.touchingOwners` returns the sorted set of obstruction owners that a route leg touches
+   within `RoomArchitecturalPlanGeometry.lengthTolerance`. Three kinds count: circle tangency (closest point of the leg
+   on the circle); flush contact (both edge endpoints on the leg's line, with overlapping projections); and every other
+   vertex or edge contact (segment distance within the tolerance, which includes leg ends and waypoints on a boundary).
+   A leg that enters an obstruction is still a penetration, which `blockingOwners` reports first.
+3. `RoomClearanceValidator.evaluatePublicRoute`: after the penetration check, a touching route returns
+   `notEvaluated(.noClearance, "The route touches <sorted IDs>, so no clear width is measured.")`. The IDs appear in
+   the message, because `RoomClearanceOutcome.notEvaluated` carries diagnostics only. Positive separation, including
+   1 mm, is measured. No tolerance is added to any width.
+
+### Tests
+
+- `RoomClearanceRouteWaypointTests.swift` (5 tests): turn-back 0.8 m with the vertical witness at x = 0 and
+  z in [0.3, 1.1] m; waypoint x = -1e-6, 0, and +1e-6 controls; two-circle and diamond variants; terminal and crossing
+  controls.
+- `RoomClearanceRouteContactTests.swift` (17 tests): tangent circle, flush column, inch-grid tangent column, route along
+  the middle of a long wall face, vertex, interior-waypoint edge contact, interior-waypoint tangency, terminal waypoint
+  on an edge, positive-length collinear overlap with a floor-hole edge, identity-ordered multi-owner message,
+  sub-tolerance intrusion (5e-10 m), penetration blocked (`blocked by`), micrometer penetration, and positive-separation
+  controls at 1 mm for the tangent circle, flush column, and inch-grid column, plus a 1e-8 m gap.
+- `RoomClearanceRouteDifferentialTests.swift` (13 tests): whole-route comparison with the independent oracle on the
+  turn-back scene (base, micrometer, multi-leg, reversal, repeated waypoint, 1 mm near contact, micrometer-perturbed),
+  1 mm tangent and flush controls, the diamond, two-circle, terminal, and crossing variants, the aligned-column
+  limitation (strict expected failure), and the aligned-column witness check.
+- Test support: `RoomClearanceRouteBruteForce.swift`, a test-only oracle that never reads the engine's candidate
+  families. It walks a station grid of 200 per leg over 360 half-turn directions, takes the nearest-hit chord per station,
+  refines by compass search to 1e-13, and checks witnesses against its own validity rules.
+  `RoomClearanceRouteSceneSupport.swift` builds meter-based scenes.
+- Expected values are derived from the scene geometry, not from the engine. Examples: 1.1 m minus 0.3 m for the
+  turn-back chord, 0.501 m for a 1 mm gap to a circle or flush face above a wall edge at z = -0.5 m, and 34 in plus 1 mm
+  for the inch-grid column.
+
+### Commands and results
+
+Commands ran from the repository root on macOS (arm64). Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-waypoint-contact-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearanceRoute(Waypoint|Contact|Differential)Tests'`, after the fix | 0 | 35 tests, 0 failures (`focused-final-green.log`) |
+| Same filter, HEAD `RoomClearanceCrosscut.swift` and `RoomClearanceValidator.swift` swapped in (red) | 1 | 35 tests, 59 assertion failures (`red-head-sources.log`). The new contact and turn-back tests fail on HEAD. |
+| `swift test` (full Core suite, final tree) | 0 | 867 tests, 0 failures, 49.5 s (`full-core-1.log`). The prior baseline was 832, and 832 + 35 = 867 |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest.log`) |
+| `git diff --check` | 0 | No whitespace errors (`diff-check.log`) |
+
+No compiler warnings came from the new or changed route files.
+
+### Mutation controls
+
+Each control copied a mutated variant of one production file over the fixed file, ran
+`RoomClearanceRoute(Waypoint|Contact|Differential)Tests`, and restored the fixed file from a SHA-256 snapshot. Every
+restore was checked with `cmp`. The fixed files' SHA-256 values are in `fixed-sources/SHA256SUMS.txt`. The final tree
+matched them after every control.
+
+| Control | Change | Exit | Executed | Failures | Log |
+| --- | --- | --- | --- | --- | --- |
+| Red, HEAD sources | Pre-fix crosscut and validator | 1 | 35 | 59 | `red-head-sources.log` |
+| M1, neighbor predicate restored | Straddle test of neighboring waypoints (HEAD rule) | 1 | 35 | 17 in 11 methods | `mutation-neighbor-straddle.log` |
+| M2, tangent contact disabled | Circle branch returns `false` | 1 | 35 | 20 in 5 methods | `mutation-tangent-off.log` |
+| M3, vertex and edge contact disabled | Segment-distance branch returns `false` | 1 | 35 | 12 in 3 methods | `mutation-vertex-edge-off.log` |
+| M4, flush contact disabled | Collinear overlap branch returns `false` | 1 | 35 | 2 in 1 method | `mutation-flush-off.log` |
+| M5, over-broad contact | Contact tolerance 2e-3 m instead of 1e-9 m | 1 | 35 | 8 in 4 methods | `mutation-tolerance-broad.log` |
+
+Each mutated run executed the same 35 tests as the unmutated run, so no mutation was a filter or compile failure.
+
+M4 needed a second test. Its first run found no failure, because a flush column's corners lie on the route line,
+and the vertex and edge rule catches them. Only a route inside the middle of a long edge with no corner on the route
+reaches the flush rule alone. The wall-face test covers that case, and the mutation then fails it.
+
+### Evidence tier
+
+macOS Core XCTest on the final tree, the mutation controls on scratch copies, the static scaffold, the guide verifier,
+the Python verifier tests, and `git diff --check`. No Xcode app build, Simulator, physical device, or live provider
+run was performed. No app or PBX file changed, so the unsigned iOS build was not required.
+
+### Limits
+
+- Blocking, not fixed here: two aligned round columns on the route line. The axis chord is collinear with the route and
+  is not a crosscut, so the true minimum is an infimum. Tilted chords with endpoints at z = -0.001 m and +0.001 m cross
+  the route inside its extent and measure about 1.2000025 m. The oracle reaches 1.1999999999999997 m. The engine
+  returns 1.2232174907 m, so a green result is shown where the 47.24 in width falls in the amber band. The strict
+  expected failure in `RoomClearanceRouteDifferentialTests` marks this. The witness test checks the counterexample
+  with the oracle's validity rules alone. A follow-up should add candidates for collinear limits, from obstacle hits
+  on each leg's supporting line, with a validity rule for limit chords.
+- The flush branch is not redundant. A flush column is also caught by its adjacent edges' corners, but a route inside a
+  long flush edge is caught only by the flush branch.
+- The oracle is independent of the engine's candidate families, but it shares the nearest-hit chord model and the
+  validity rules. Its compass search can stall at a kink. The agreement bound is 1e-6 m. Agreement on these scenes is
+  evidence, not a proof.
+- The reviewer's 5.59 m flush scene was not reconstructed. The flush test uses a 1 m square column on the route face,
+  which measured green at HEAD. Its value is not pinned to 5.59 m.
+- A leg that enters an obstruction by no more than 1e-9 m counts as contact, under the geometric tolerance. A deeper
+  entry is blocked.
+- The helper scripts for the controls were deleted after the run. Their logs remain.
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-waypoint-contact-fix/`.
+They are not committed.

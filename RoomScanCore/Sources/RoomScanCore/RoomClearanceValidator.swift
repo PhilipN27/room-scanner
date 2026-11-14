@@ -16,6 +16,9 @@ import Foundation
 ///   continuous route polyline. A crosscut has endpoints on obstruction boundaries, endpoints on
 ///   opposite sides of a route leg, a nonzero length, and an entirely free interior. Perpendicular
 ///   chords are candidates only. See `RoomClearanceCrosscut`.
+/// - A route that touches an obstruction boundary, by a waypoint, a leg end, tangency, a vertex, or
+///   flush overlap, is not evaluated with `noClearance`. Positive separation is measured. See
+///   `RoomClearanceRouteContact`.
 /// - Public-route bands and workflow-lane minima compare the measured canonical-meter value
 ///   directly with the exact threshold. No length tolerance is added to a width or distance, so a
 ///   positive shortfall below a threshold is never approved. Length and area tolerances only govern
@@ -68,6 +71,11 @@ public enum RoomClearanceValidator {
             if let owners = RoomClearanceCrosscut.blockingOwners(of: leg, shapes: obstacles.shapes) {
                 return notEvaluated(subject, .noClearance, "The route is blocked by \(describe(owners)).")
             }
+        }
+        // Touching an obstruction boundary, at a waypoint or along a leg, leaves no width that can be certified.
+        let touching = RoomClearanceRouteContact.touchingOwners(legs: routeLegs, shapes: obstacles.shapes)
+        if !touching.isEmpty {
+            return notEvaluated(subject, .noClearance, "The route touches \(describe(touching)), so no clear width is measured.")
         }
         if let crosscut = RoomClearanceCrosscut.minimum(
             legs: routeLegs,
