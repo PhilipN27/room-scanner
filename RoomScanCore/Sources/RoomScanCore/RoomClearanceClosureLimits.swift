@@ -23,6 +23,7 @@ import Foundation
 ///   direction through it: linear witnesses stay on their edge and circular witnesses stay on their circle. Some
 ///   pair of witnesses on strictly opposite sides must form a free crosscut that crosses the leg inside its extent.
 ///   The offsets are solved from the crossing relation within `witnessOffsetMeters`, and no ratio between them is capped.
+///   The witness chord is decided by exact topology on its exact points, so no tolerance or rounding decides it.
 enum RoomClearanceClosureLimits {
     typealias Point = RoomArchitecturalPlanPoint
     typealias Geometry = RoomClearanceGeometry
@@ -155,31 +156,34 @@ enum RoomClearanceClosureLimits {
 
     // MARK: Approach
 
-    /// A boundary direction through a limit endpoint. `point(offset)` is the boundary point that lies `offset`
-    /// meters away along that edge or circle. `side(offset)` and `along(offset)` give that point's signed distance
-    /// from the leg's supporting line and its station along the leg. Both are evaluated from the edge or circle
-    /// itself, not from the rounded `point`, so a shallow edge keeps its sign at offsets far below the rounding of a
-    /// coordinate. `slope` is the rate of `side` at offset zero, and its sign is the side the witness approaches from.
+    /// A boundary direction through a limit endpoint. `exactPoint(offset)` is the exact boundary point that lies `offset`
+    /// meters away along that edge or circle. A linear witness is exactly on its edge, and a circular witness is on its
+    /// circle. `anchorSide` is the rounded exact signed distance of the witness's own starting point from the leg's
+    /// supporting line, and `slope` is the rate of that distance per meter of offset. Their sign is the side the witness
+    /// approaches from. The starting point is the exact point on the edge or circle, not the rounded reported endpoint, so
+    /// a shallow edge keeps its sign at offsets far below the rounding of a coordinate. `reach` is the largest offset
+    /// that stays on the boundary.
     private struct Witness {
-        let point: (Double) -> Point
-        let side: (Double) -> Double
-        let along: (Double) -> Double
+        let exactPoint: (Double) -> RoomClearanceExactPoint
+        let anchorSide: Double
         let slope: Double
+        let reach: Double
     }
 
     /// True when some pair of witnesses on strictly opposite sides forms a free crosscut that crosses the leg inside its
     /// extent, for chords that approach `first` and `second`.
     ///
-    /// The overlap of the segment's projection with the leg is `low...high`, and its midpoint is the station the
-    /// approach aims at. Let `g` be the fraction of the way from `first` to `second` at that station, and let `side`
-    /// be the signed distance from the leg's line. A witness leaves `first` with slope `a` and `second` with slope
-    /// `b`, where `a * b < 0`. Moving the endpoints by offsets `s` and `e` along those witnesses gives a chord that
+    /// The overlap of the segment's projection with the leg is `low...high`, and the approach aims at a station in that
+    /// overlap, as described in the body below. Let `g` be the fraction of the way from `first` to `second` at that
+    /// station, and let `side` be the signed distance from the leg's line. A witness leaves `first` with slope `a` and
+    /// `second` with slope `b`, where `a * b < 0`. Moving the endpoints by offsets `s` and `e` along those witnesses
+    /// gives a chord that
     /// crosses the line at fraction `g` exactly when
     /// `(1 - g) * (side(first) + a * s) + g * (side(second) + b * e) = 0`.
     /// That relation is linear in `(s, e)`. One offset is set to `witnessOffsetMeters` and the other is solved, so the
     /// ratio of the offsets is whatever the relation requires. Both offsets of a solution must be positive, finite,
     /// and no larger than `witnessOffsetMeters`, which is the neighborhood in which the witness is checked. Its chord
-    /// is then checked by exact opposite-side crossing inside the leg and by the ordinary free-crosscut rules, so the
+    /// is then checked by exact opposite-side crossing inside the leg and by the exact free-chord rules, so the
     /// test never assumes that a crossing exists. The ratio is never capped, because either parametrization covers
     /// every positive ratio.
     ///
@@ -201,16 +205,52 @@ enum RoomClearanceClosureLimits {
         guard high - low > tolerance, alongFirst != alongSecond else {
             return false
         }
-        let target = ((low + high) / 2 - alongFirst) / (alongSecond - alongFirst)
-        guard target > 0, target < 1 else {
-            return false
-        }
-        let base = (1 - target) * side(of: first, leg: leg) + target * side(of: second, leg: leg)
-        let offset = witnessOffsetMeters
         let firstWitnesses = witnesses(at: first, leg: leg, shapes: shapes)
         let secondWitnesses = witnesses(at: second, leg: leg, shapes: shapes)
+        // The approach aims its crossing at a station of the overlap. The station nearest to where the endpoints change
+        // side is tried first, kept inside the middle half of the overlap, and the midpoint is the fallback. Every
+        // crossing is still verified exactly, so the station decides which approach is found, not whether it is free.
+        var stations = [(low + high) / 2]
+        let sideFirst = exactSide(RoomClearanceExactPoint(first), leg: leg)
+        let sideSecond = exactSide(RoomClearanceExactPoint(second), leg: leg)
+        if sideFirst != sideSecond {
+            let crossing = alongFirst + sideFirst / (sideFirst - sideSecond) * (alongSecond - alongFirst)
+            let margin = (high - low) / 4
+            stations.insert(min(max(crossing, low + margin), high - margin), at: 0)
+        }
+        for station in stations {
+            let target = (station - alongFirst) / (alongSecond - alongFirst)
+            guard target > 0, target < 1 else {
+                continue
+            }
+            if hasCrossingApproach(
+                target: target,
+                firstWitnesses: firstWitnesses,
+                secondWitnesses: secondWitnesses,
+                leg: leg,
+                shapes: shapes,
+                isInRoom: isInRoom
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// True when a witness pair on strictly opposite sides crosses the leg at fraction `target` of the chord, with the
+    /// solved offsets inside the witness neighborhood and the exact chord free. See `isApproachable` for the relation.
+    private static func hasCrossingApproach(
+        target: Double,
+        firstWitnesses: [Witness],
+        secondWitnesses: [Witness],
+        leg: RoomClearanceCrosscut.Leg,
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Bool {
+        let offset = witnessOffsetMeters
         for start in firstWitnesses {
             for end in secondWitnesses where start.slope * end.slope < 0 {
+                let base = (1 - target) * start.anchorSide + target * end.anchorSide
                 // Each solution sets one offset to `offset` and solves the other from the crossing relation.
                 let solutions = [
                     (
@@ -223,16 +263,26 @@ enum RoomClearanceClosureLimits {
                     )
                 ]
                 for (startOffset, endOffset) in solutions {
-                    guard startOffset > 0, startOffset <= offset, endOffset > 0, endOffset <= offset else {
+                    guard startOffset > 0, startOffset <= min(offset, start.reach),
+                          endOffset > 0, endOffset <= min(offset, end.reach)
+                    else {
                         continue
                     }
                     guard crossesLeg(start, startOffset, end, endOffset, leg: leg) else {
                         continue
                     }
-                    let startPoint = start.point(startOffset)
-                    let endPoint = end.point(endOffset)
-                    guard startPoint.x.isFinite, startPoint.z.isFinite, endPoint.x.isFinite, endPoint.z.isFinite,
-                          RoomClearanceCrosscut.isFreeCrosscut(startPoint, endPoint, shapes: shapes, isInRoom: isInRoom)
+                    let startPoint = start.exactPoint(startOffset)
+                    let endPoint = end.exactPoint(endOffset)
+                    let startRounded = startPoint.rounded
+                    let endRounded = endPoint.rounded
+                    guard startRounded.x.isFinite, startRounded.z.isFinite, endRounded.x.isFinite, endRounded.z.isFinite,
+                          Geometry.distance(startRounded, endRounded) > tolerance,
+                          RoomClearanceConstructiveTopology.isFreeChord(
+                              startPoint,
+                              endPoint,
+                              shapes: shapes,
+                              isInRoom: isInRoom
+                          )
                     else {
                         continue
                     }
@@ -243,9 +293,10 @@ enum RoomClearanceClosureLimits {
         return false
     }
 
-    /// True when the witness points at the given offsets lie strictly on opposite sides of the leg's line and the
-    /// crossing lies within the leg's extent. The sides and stations come from the witnesses' exact formulas, so a
-    /// sign survives at offsets where rounding the points to doubles would lose it.
+    /// True when the exact witness points at the given offsets lie strictly on opposite sides of the leg's line, and the
+    /// crossing lies within the leg's extent. The signs are exact, so the chord that the free check then examines is the
+    /// chord that crosses the leg. Only the crossing station is interpolated in rounded arithmetic, which is safe
+    /// because its inputs keep their relative precision.
     private static func crossesLeg(
         _ start: Witness,
         _ startOffset: Double,
@@ -253,19 +304,39 @@ enum RoomClearanceClosureLimits {
         _ endOffset: Double,
         leg: RoomClearanceCrosscut.Leg
     ) -> Bool {
-        let startSide = start.side(startOffset)
-        let endSide = end.side(endOffset)
-        guard (startSide > 0 && endSide < 0) || (startSide < 0 && endSide > 0) else {
+        let startPoint = start.exactPoint(startOffset)
+        let endPoint = end.exactPoint(endOffset)
+        let startSide = RoomClearanceExactPredicates.lineSideExpansion(
+            origin: leg.origin,
+            direction: leg.direction,
+            point: startPoint
+        )
+        let endSide = RoomClearanceExactPredicates.lineSideExpansion(
+            origin: leg.origin,
+            direction: leg.direction,
+            point: endPoint
+        )
+        guard RoomClearanceExactArithmetic.sign(startSide) * RoomClearanceExactArithmetic.sign(endSide) < 0 else {
             return false
         }
-        let startAlong = start.along(startOffset)
-        let fraction = startSide / (startSide - endSide)
-        let along = startAlong + fraction * (end.along(endOffset) - startAlong)
-        return along >= -tolerance && along <= leg.length + tolerance
+        let startValue = RoomClearanceExactArithmetic.rounded(startSide)
+        let endValue = RoomClearanceExactArithmetic.rounded(endSide)
+        let startStation = station(of: startPoint.rounded, leg: leg)
+        let endStation = station(of: endPoint.rounded, leg: leg)
+        let fraction = startValue / (startValue - endValue)
+        let crossing = startStation + fraction * (endStation - startStation)
+        return crossing >= -tolerance && crossing <= leg.length + tolerance
     }
 
-    private static func side(of point: Point, leg: RoomClearanceCrosscut.Leg) -> Double {
-        Geometry.cross(leg.direction, Geometry.subtract(point, leg.origin))
+    /// The rounded exact side of `point` from the leg's line. The leg's own stored origin and direction define the line.
+    private static func exactSide(_ point: RoomClearanceExactPoint, leg: RoomClearanceCrosscut.Leg) -> Double {
+        RoomClearanceExactArithmetic.rounded(
+            RoomClearanceExactPredicates.lineSideExpansion(origin: leg.origin, direction: leg.direction, point: point)
+        )
+    }
+
+    private static func station(of point: Point, leg: RoomClearanceCrosscut.Leg) -> Double {
+        Geometry.dot(Geometry.subtract(point, leg.origin), leg.direction)
     }
 
     /// The boundary directions through `point`. A polygon edge that ends at the point contributes the direction into
@@ -273,16 +344,25 @@ enum RoomClearanceClosureLimits {
     /// contributes both tangent directions, and its witnesses are projected back onto the circle.
     private static func witnesses(at point: Point, leg: RoomClearanceCrosscut.Leg, shapes: [RoomClearanceShape]) -> [Witness] {
         var result: [Witness] = []
-        let anchorSide = side(of: point, leg: leg)
-        let anchorAlong = Geometry.dot(Geometry.subtract(point, leg.origin), leg.direction)
-        func appendLinear(_ direction: Point) {
-            let slope = Geometry.cross(leg.direction, direction)
-            let alongRate = Geometry.dot(direction, leg.direction)
+        // A linear witness moves from the anchor, at the share `anchor` of the edge, in the direction `sign` along the
+        // edge. Its exact point is `start + (anchor + sign * offset / length) * (end - start)`, so it lies exactly on the
+        // edge at every offset within its reach. Its anchor side and slope are exact expansions of that edge, so a
+        // shallow edge keeps its sign in the rounding range of the stored coordinates.
+        func appendLinear(start: Point, end: Point, anchor: Double, sign: Double) {
+            let span = Geometry.subtract(end, start)
+            let length = Geometry.length(span)
+            let edgeSide = RoomClearanceExactPredicates.lineSideExpansion(
+                origin: start,
+                direction: leg.direction,
+                point: RoomClearanceExactPoint(end)
+            )
             result.append(Witness(
-                point: { offset in Geometry.add(point, Geometry.scale(direction, offset)) },
-                side: { offset in anchorSide + slope * offset },
-                along: { offset in anchorAlong + alongRate * offset },
-                slope: slope
+                exactPoint: { offset in
+                    RoomClearanceExactPoint.along(start, end, anchor, shift: sign * offset / length)
+                },
+                anchorSide: exactSide(RoomClearanceExactPoint.along(start, end, anchor), leg: leg),
+                slope: sign * RoomClearanceExactArithmetic.rounded(edgeSide) / length,
+                reach: (sign > 0 ? 1 - anchor : anchor) * length
             ))
         }
         func appendCircular(_ direction: Point, center: Point, radius: Double) {
@@ -303,10 +383,10 @@ enum RoomClearanceClosureLimits {
                 return Point(x: -scale * sinMid, z: scale * cosMid)
             }
             result.append(Witness(
-                point: { offset in Geometry.add(point, chord(offset)) },
-                side: { offset in anchorSide + Geometry.cross(leg.direction, chord(offset)) },
-                along: { offset in anchorAlong + Geometry.dot(chord(offset), leg.direction) },
-                slope: slope
+                exactPoint: { offset in RoomClearanceExactPoint.translated(point, by: chord(offset)) },
+                anchorSide: exactSide(RoomClearanceExactPoint(point), leg: leg),
+                slope: slope,
+                reach: .infinity
             ))
         }
         for shape in shapes {
@@ -320,14 +400,14 @@ enum RoomClearanceClosureLimits {
                     else {
                         continue
                     }
-                    let direction = Geometry.scale(span, 1 / length)
                     if Geometry.distance(point, start) <= tolerance {
-                        appendLinear(direction)
+                        appendLinear(start: start, end: end, anchor: 0, sign: 1)
                     } else if Geometry.distance(point, end) <= tolerance {
-                        appendLinear(Geometry.scale(direction, -1))
+                        appendLinear(start: start, end: end, anchor: 1, sign: -1)
                     } else {
-                        appendLinear(direction)
-                        appendLinear(Geometry.scale(direction, -1))
+                        let anchor = Geometry.dot(Geometry.subtract(point, start), span) / (length * length)
+                        appendLinear(start: start, end: end, anchor: anchor, sign: 1)
+                        appendLinear(start: start, end: end, anchor: anchor, sign: -1)
                     }
                 }
             case let .circle(center, radius, _):

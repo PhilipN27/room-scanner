@@ -5756,3 +5756,142 @@ Limits, reported rather than hidden:
 - The exact-certification findings M1R3-B3 and M1R3-B4 (circle exactness provenance and non-axis hypot chords) are
   owned by other features and were not touched.
 - `Scripts/verify_agent_guides.py` was not run, because no guide changed.
+
+## 2026-11-14 — M1 route constructive-approach infimum fix (reconciliation)
+
+Evidence tier: macOS Swift package XCTest (`swift test`) on the working tree at `9d58ba75` plus this feature's
+uncommitted changes, in-place mutation controls restored byte for byte, the Python verifiers, and `git diff --check`.
+This is local Core evidence. No app, PBX, dependency, HostedService, or professional-boundary file changed, so no
+Xcode build or Simulator run was made.
+
+This reconciliation supersedes the red-open, limit, and test-count statements in the partial entry above. That entry
+is kept as written.
+
+What changed:
+
+- `maximumOffsetRatio` (1e3) and the nonzero-slope floor (1e-12) are removed. Witness offsets are solved from the
+  crossing relation and must stay within `witnessOffsetMeters` (1e-7). Finite normalized offsets, positive target
+  ratios, finite points, and a nonzero opposite-side approach are still required.
+- A free boundary connector that ordinary crossing rejects is offered to the closure-limit path with its own endpoints.
+  Endpoints are never snapped onto a leg or a boundary. Each potentially limiting leg needs positive projected overlap.
+- A connector is a limit only when endpoints sliding along their actual incident edges or circles give free chords that
+  converge to it, and those chords cross the leg strictly on opposite sides. Linear witnesses stay on their edge.
+  Circular witnesses stay on their circle to floating-point rounding.
+- Witness anchor sides and slopes come from exact expansions of the edge or circle, not from rounded points. The
+  crossing station is tried first near the endpoint side change, then at the midpoint. Every crossing is still verified
+  exactly.
+- Constructive witness free checks use certified exact-sign orientation (`RoomClearanceExactPredicates`,
+  `RoomClearanceConstructiveTopology`). A floating-point filter falls back to expansion arithmetic
+  (`RoomClearanceExactArithmetic`). This uses Foundation only and no arbitrary-precision dependency. Rounded
+  intersection quotients are no longer used for witness topology.
+- An endpoint on an edge or vertex is allowed only on outward departure. Inward departure, interior entry or tangency,
+  non-endpoint contact, positive-length open collinear overlap, and later crossings are invalid. Coordinates are not
+  nudged, endpoint epsilon is unchanged, and the final free check remains.
+- Unchanged: ordinary `crossedLeg` strictness, the route-contact preflight, and the rounded
+  `RoomClearanceCrosscut.isFreeCrosscut` on the ordinary path.
+
+Commands from the repository root. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-constructive-approach-fix/`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test` (full Core suite, final tree) | 0 | 940 tests, 0 failures, 284.5 s (`full-final2.log`) |
+| `swift test --filter RoomClearanceConstructive` | 0 | 26 tests, 0 failures, 15.1 s (`focused-final.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-final.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides-final.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`unittest-final.log`) |
+| `git diff --check` | 0 | No whitespace errors (`diff-check-final.log`) |
+
+New or changed focused tests:
+
+- `RoomClearanceConstructiveLimitTests` (10): short aligned legs return 1.2 m amber with owners sorted as
+  `column.left`, `column.right`. The near-vertex counterexample stays red at 0.83 m for both routes across offsets 0,
+  1e-12, 5e-10, 1e-9, 1.5e-9, 2e-9, 1e-8, 1e-7, 1e-6, and 2e-6, and is exactly 0.83 m at offset 0. A valid crosscut at
+  offset 1e-6 bounds the infimum from above. The centered route beside a shallow wedge returns 0.83 m (rectangle) and
+  0.91 m (round) red for half-heights 1e-2, 1e-3, 1e-4, 1e-6, 1e-8, and 1e-9. The same wedge rotated to angles 0.3,
+  π/6, π/4, and 1.0 keep the red infimums for half-heights 1e-2, 1e-6, 1e-8, and 1e-9. A long shallow edge with slope
+  about 6.7e-14 returns red 0.83 m.
+  `approachLeg` accepts on-line connectors with positive overlap and rejects one-sided connectors, free-space
+  connectors, and connectors whose projection misses the leg.
+- `RoomClearanceConstructiveTopologyTests` (13): outward and inward departure from a shallow edge and a wedge vertex;
+  collinear departure from a vertex; a crossing immediately beyond a non-boundary endpoint is rejected; open-interior
+  tangency is rejected; open-segment collinear overlap is rejected; opposite-endpoint-only contact is free; a later
+  crossing of another edge is rejected; circle departure is free outward and rejected inward; tangent departure from a
+  circle is free at second order; a tangent chord through a circle that touches its interior is rejected; exact
+  orientation matches an integer oracle on near-degenerate triples; points along an edge stay exactly on its line.
+- `RoomClearanceConstructiveKillingTests` (3): a third obstruction away from the witness endpoints blocks the limit; a
+  one-sided small-base connector with rising witnesses is not a limit; a circular witness crossing beyond the leg end is
+  not a limit. Each test asserts its analytic witness preconditions first, so the control is not vacuous.
+- `RoomClearanceRouteFamilyDifferentialTests` (1): the scheduled families match their analytic widths and owners.
+
+Seeded differential (seed 20261114). The new families are in `RoomClearanceRouteFamilyDifferentialTests`:
+
+| Family | Scenes | Agreed | oracleInconclusive | Failed |
+| --- | --- | --- | --- | --- |
+| shortOverlap | 6 | 6 | 0 | 0 |
+| logarithmicShallowEdge (includes 1e-8 and 1e-9) | 12 | 6 | 6 | 0 |
+| tenOffsetNearAlignment | 10 | 4 | 6 | 0 |
+
+The existing 16-scene `RoomClearanceRouteSeededDifferentialTests` gave `agreed=15 oracleInconclusive=1 failed=0
+closureLimitWitnesses=6`.
+
+"Agreed" means the engine matched the sparse oracle. "oracleInconclusive" means the oracle could not certify the scene,
+because the feature or offset is below its 1e-9 m boundary-distance limit (1e-8 and 1e-9 features, and 5e-10 to 1e-7
+offsets). Those scenes are not counted as agreements. Their expected values are the analytic widths and owners checked by
+`testScheduledFamiliesMatchTheirAnalyticWidthsAndOwners`. No scene failed.
+
+Runtime. The family differential ran in 89 s of wall time in the final run. The `seconds` field in its summary line adds
+up per-scene times across parallel workers, so it is larger than wall time (534 s for the logarithmic family). The full
+Core suite took 284.5 s in the final run. The pre-existing CI timeout is not changed here.
+
+Mutation controls (`mutation-results.json`, campaign run 3, filter
+`RoomClearanceConstructiveLimitTests|RoomClearanceConstructiveTopologyTests|RoomClearanceConstructiveKillingTests`,
+26 tests in the baseline). Each control edits one rule in place, runs the filter, and restores the file. The restored
+file matched its backup byte for byte.
+
+| Mutation | Exit | Executed / failures | Outcome |
+| --- | --- | --- | --- |
+| Baseline (unmutated) | 0 | 26 / 0 | Clean |
+| Restore the 1e3 offset-ratio cap | 1 | 26 / 121 | Killed |
+| Omit rejected free connectors from the limit path | 1 | 26 / 32 | Killed |
+| Drop the third-obstruction check from the witness free check | 1 | 26 / 1 | Killed by `testThirdObstructionAwayFromTheWitnessEndpointsBlocksTheLimit` |
+| Drop the opposite-slope filter for small-base pairs | 1 | 26 / 1 | Killed by `testOneSidedSmallBaseConnectorWithRisingWitnessesIsNotALimit` |
+| Restore the 1e-12 slope floor | 1 | 26 / 12 | Killed |
+| Drop the second-order interior test for circular chords | 1 | 26 / 1 | Killed by `testTangentChordThroughACircleTouchingItsInteriorIsRejected` |
+| Drop the in-leg station check for circular crossings | 1 | 26 / 1 | Killed by `testCircularWitnessCrossingBeyondTheLegEndIsNotALimit` |
+
+Not applicable. These are recorded separately and are not counted as survivors. No fake mutation was made for them:
+
+- Global separation bypass: `notApplicable(ruleAbsent)`. No standalone global-separation rule exists in the Core
+  sources. Route separation is measured positively.
+- Contact bypass: `notApplicable(ruleAbsent)`. `RoomClearanceRouteContact.touchingOwners` runs unconditionally at
+  `RoomClearanceValidator.swift` line 76, and no bypass branch exists.
+- Fixed-slid reporting: `notApplicable(supersededConstruction)`. Sliding witnesses replaced the fixed projections that
+  produced fixed-slid chords. No such reporting path remains.
+
+No executed mutation survived. The earlier campaign runs are superseded by run 3, because the rotated-frame test was
+added after run 2. Two doc-comment rewraps and one line comment changed in `RoomClearanceClosureLimits.swift` after run 3.
+Diffs against the mutation backups show only comment lines, and the full suite was rerun on the final tree. The
+`originalSha256` values in the JSON predate those comment edits.
+
+A finding during the rotated-frame control: at π/4 with half-height 1e-9, the wedge returned a 3.28 m green result. The
+crossing station needed an offset of about 1.2e-7, which is beyond the 1e-7 neighborhood. Trying the station nearest the
+endpoint side change first fixed this. The neighborhood was not widened.
+
+Ultra-shallow wedges. The partial entry above reported 1.24 m green at half-heights 1e-8 and 1e-9. With this change,
+both established routes return the independently derived 0.83 m rectangle and 0.91 m round red infimums for half-heights
+1e-2 through 1e-9, in the axis frame and in the rotated frames above.
+
+Limits, reported rather than hidden:
+
+- The ordinary path is not moved to exact topology. `RoomClearanceCrosscut.isFreeCrosscut` still uses rounded
+  intersection quotients, and `isLimit` uses it for hit candidates. Moving it is deferred, because the ordinary path is
+  out of scope for this feature.
+- The witness station band accepts a crossing within the length tolerance outside a leg's ends. This matches ordinary
+  `crossedLeg` for the first and last legs. For an interior leg, the witness band is symmetric, while ordinary
+  `crossedLeg` is strict at a waypoint start. The waypoint rule in `crossedLeg` still assigns such a chord to the
+  incident leg. This is recorded as a non-blocking discovered issue.
+- Circular witnesses build their chord with rounded `cos` and `sin`. They lie on the circle to floating-point rounding,
+  not exactly.
+- Circle-endpoint generalization (M1R3-B3) and non-axis hypot zero uncertainty (M1R3-B4) remain owned by the later
+  feature `m1-route-general-enclosure-fix`.

@@ -91,11 +91,14 @@ enum RoomClearanceRouteDifferentialHarness {
         )
     }
 
+    /// The comparison verdict. A caller that has already checked the engine witness passes `witnessIsValid`, so the
+    /// check runs once, and nil means the check runs here.
     static func verdict(
         engine: Engine?,
         oracle: Oracle?,
         waypoints: [Point],
-        obstacles: RoomClearanceObstacles
+        obstacles: RoomClearanceObstacles,
+        witnessIsValid: Bool? = nil
     ) -> Verdict {
         guard let engine else {
             // An oracle chord that fails the ordinary check establishes no crosscut, so the engine is not accused.
@@ -109,7 +112,7 @@ enum RoomClearanceRouteDifferentialHarness {
 
         // The witness is checked before any comparison, so a discrepancy in the lengths cannot hide a bad witness.
         let segment = engine.segment
-        guard isWitnessValid(engine, waypoints: waypoints, obstacles: obstacles) else {
+        guard witnessIsValid ?? isWitnessValid(engine, waypoints: waypoints, obstacles: obstacles) else {
             let kind = engine.isLimitWitness ? "closure-limit" : "ordinary"
             return .failed([
                 "the engine's \(kind) witness \(describe(segment.start, segment.end)) of \(engine.lengthMeters) m fails the oracle's validity check"

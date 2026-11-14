@@ -69,7 +69,8 @@ struct RoomClearanceDoubleDouble: Equatable {
         return error < 0 ? (sum.nextDown, sum) : (sum, sum.nextUp)
     }
 
-    private static func twoSum(_ a: Double, _ b: Double) -> (Double, Double) {
+    /// Knuth's TwoSum: the rounded sum and its exact rounding error, so `a + b` equals the pair exactly.
+    static func twoSum(_ a: Double, _ b: Double) -> (Double, Double) {
         let s = a + b
         let bb = s - a
         let error = (a - (s - bb)) + (b - bb)
@@ -82,7 +83,7 @@ struct RoomClearanceDoubleDouble: Equatable {
     }
 
     /// The exact product as a sum of two doubles, using a fused multiply-add for the error term.
-    private static func twoProduct(_ a: Double, _ b: Double) -> (Double, Double) {
+    static func twoProduct(_ a: Double, _ b: Double) -> (Double, Double) {
         let p = a * b
         let error = (-p).addingProduct(a, b)
         return (p, error)
