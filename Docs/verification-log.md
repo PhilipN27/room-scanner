@@ -3613,3 +3613,102 @@ Limits and open items:
 - Gondola, endcap, and other standard families use the inclusive bounds in
   specification section 4 as written. Where the specification gives a single
   value, only that value is accepted.
+
+## 2026-11-14 — ArchViz Milestone 1 PBR, lighting, and camera schemas (`m1-pbr-lighting-camera-schemas`)
+
+Scope is Foundation-only Core models, validation, and tests for the approved
+material, lighting, and camera contracts (VAL-CORE-020, -021, -022):
+
+- `RoomPBRMaterial` replaces the earlier flat `RoomArchitecturalMaterial`. It
+  carries sRGB base tint and albedo, normal strength and map, roughness and
+  metallic factors and maps, opacity, index of refraction with transmission and
+  transmission roughness, emission color, intensity, and map, and a physical
+  UV0 scale in meters. Resource references are local identifiers. An empty
+  reference is missing, and a URL, traversal, or separator is unsafe.
+- `RoomLightingRig` holds daylight, troffers, strips, and pendants.
+  `RoomHDRI` has the five approved environments. Sun azimuth is in [0, 360) and
+  elevation is in [0, 90]. Troffers are 2-by-4 or 2-by-2 modules snapped to ACT
+  module centers. The Rx preset is 4000 K with 500–750 lux targets, and the
+  retail preset is 3500 K with 350–500 lux targets. Strips are 4000 K under-shelf
+  or under-cabinet runs. Pendants are suspended cylinders that must clear the floor.
+  `RoomLightingAutoLayout.applyingPreset` derives troffers from the ceiling grid
+  and keeps authored strips, pendants, and daylight.
+- `RoomArchitecturalCamera` covers the 24, 28, and 35 mm presets and the
+  eye-level, render, and free compositions. Eye-level and render default to
+  two-point correction. Lens shift is limited to ±1. Saved cameras persist in the
+  scene. `RoomCameraNavigationState` is a transient pose that never reaches the scene.
+- `RoomPharmacistSightline` puts the camera at the center of the primary
+  verification station (`pharmacy.rx.workstation`) with its eye at exactly
+  1.62 m. The target is the center of the first storefront, or the first door
+  when there is none, chosen by identifier order. Missing and ambiguous states
+  are explicit: `missingPrimaryStation`, `ambiguousPrimaryStation(candidates:)`,
+  and `missingTarget`.
+- The scene gains optional `lightingRig` and `savedCameras` members. A scene with
+  neither keeps its earlier bytes except for the material shape below. Validation
+  adds lighting and camera paths to the existing fail-closed rules.
+
+Reconciliation notes:
+
+1. Spec §5.3 describes the sightline camera as "1.62m height behind the primary
+   Rx verification station." VAL-CORE-022, which controls here, says 1.62 m is
+   eye height, not a spatial offset. The camera therefore stands at the station
+   center. The spec wording is unchanged and still needs a later reconciliation.
+2. The material encoding inside `roomscan-arch-scene-v1` changed to PBR records
+   (`albedoResourceID` and channel objects). The schema version is unchanged
+   because no scene shipped outside this branch. Scene bytes written with the
+   earlier `resourceID` shape now fail closed on decode. No migration was written.
+   The inline golden in `RoomArchitecturalSceneTests` was updated to the new shape.
+3. `RoomPharmacyFixtureTestSupport.defaultPlaced` assigns `mat.test.finish`, a
+   material the pharmacy bay does not define. New tests use
+   `RoomArchitecturalSceneFixtures.bayPlaced`, which assigns `mat.wall.paint`.
+   The shared helper was not changed.
+4. Pre-existing flaky oracle fixed. `testProjectionIsDeterministicAndIdenticalAfterCanonicalRoundTrip`
+   compared default `JSONEncoder` output, and that output orders keys by a
+   per-process hash seed. Two of five isolated runs failed on reordered keys. The
+   same line exists unchanged at `HEAD`. The test now compares `.sortedKeys`
+   output. Production bytes are unchanged. Ten isolated processes passed after the fix.
+
+Commands run from the repository root on macOS. Scratch logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-pbr-lighting-camera-schemas/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomPBRMaterialTests\|RoomLightingRigTests\|RoomArchitecturalSceneTests\|RoomArchitecturalCameraTests'` | 1, then 0 | The first run failed to compile on a helper argument order. Later runs exposed the fixture gap in note 3. The final run executed 73 tests with 0 failures (`focused-5.log`). |
+| `swift test --filter LocalRoomProjectStoreArchitecturalSceneTests` | 0 | 24 tests, 0 failures. The three new tests cover one expected-head revision per preset edit with a stale second edit, malformed lighting and daylight failing closed on load with unchanged bytes, and saved cameras persisting while navigation creates no revision. |
+| `swift test` (first full run) | 1 | 649 tests, 1 failure: the projection oracle in note 4. |
+| `swift test` (after the oracle fix) | 0 | 649 tests, 0 failures (`full-swift-test-2.log`). |
+| `swift test` (final, after the mutation restores) | 0 | 649 tests, 0 failures, no compile errors (`full-swift-test-3.log`). |
+| `swift test --filter RoomArchitecturalSemanticProjectionTests` (ten repeated processes) | 0 | 0 of 10 isolated runs failed after the oracle fix. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Core sources are discovered by SwiftPM, so no PBX change was needed. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+The Core count rose from 591 to 649. The 58 new tests are 19 PBR, 21 lighting,
+15 camera, and 3 store tests.
+
+Mutation controls. Each control changed one rule in the worktree, ran the
+camera tests, and restored the file. Each restore was confirmed with `cmp`:
+
+| Control | Rule changed | Result |
+| --- | --- | --- |
+| M1 | Sightline eye height 1.62 → 1.6 | 3 sightline tests failed (5 assertion failures). |
+| M2 | Render default correction two-point → none | `testEyeLevelAndRenderDefaultToTwoPointCorrectionAndFreeDoesNot` failed. |
+| M3 | Maximum lens shift 1.0 → 2.0 | `testCameraDomainsAreEnforcedWithExactPaths` failed. |
+
+Evidence tier. macOS Core XCTest, mutation controls, and the static scaffold
+check. No Xcode app build, Simulator, physical device, or live-provider run was
+performed. The app does not reference these types, and this change touched no
+app or PBX file, so the unsigned iOS build was not required.
+
+Limits and open items:
+
+- These are schemas and derivation only. There is no rendering, mesh output,
+  Simulator, or UI in this change.
+- The sightline target rule (first storefront, else first door) is deterministic
+  but fixed. A later placement UI may need an author-selected target.
+- Auto-layout covers only full ACT modules inside the ceiling footprint. Partial
+  modules are rejected. Lux values are design targets, not computed illuminance.
+- Strip and pendant placement is not yet checked against other elements. That
+  belongs to clearance work.
+- The index-of-refraction range (1 to 3) and the emission cap (1,000,000 nits)
+  are validator bounds chosen for this schema. They are not quoted from the spec.
+- Camera poses are not yet checked against room geometry.

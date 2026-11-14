@@ -53,7 +53,7 @@ final class RoomArchitecturalSceneTests: XCTestCase {
             materials: [Fixtures.material("mat.paint", resource: "cc0.paint")]
         )
         let json = String(decoding: try RoomArchitecturalSceneCodec.encode(scene), as: UTF8.self)
-        let golden = #"{"ceilings":[],"chases":[],"columns":[],"coordinateSystem":{"handedness":"right","lengthUnit":"meter","upAxis":"y"},"floorNodes":[],"materials":[{"displayName":"mat.paint","id":"mat.paint","resourceID":"cc0.paint","uvScale":{"heightMeters":0.6096,"widthMeters":0.6096}}],"planning":{"authoringSource":"dimensions","disclaimer":"Planning assistance only. Layout and clearance results are not licensed construction, engineering, MEP, life-safety, or pharmacy approval."},"sceneID":"scene.test","schemaVersion":"roomscan-arch-scene-v1","slabs":[],"soffits":[],"wallOpenings":[],"walls":[]}"#
+        let golden = #"{"ceilings":[],"chases":[],"columns":[],"coordinateSystem":{"handedness":"right","lengthUnit":"meter","upAxis":"y"},"floorNodes":[],"materials":[{"albedoResourceID":"cc0.paint","baseColorTint":{"blue":1,"green":1,"red":1},"displayName":"mat.paint","emission":{"color":{"blue":0,"green":0,"red":0},"intensityNits":0},"id":"mat.paint","metallic":{"factor":0},"normal":{"strength":1},"opacity":1,"roughness":{"factor":0.5},"transmission":{"amount":0,"indexOfRefraction":1.5,"roughness":0},"uvScale":{"heightMeters":0.6096,"widthMeters":0.6096}}],"planning":{"authoringSource":"dimensions","disclaimer":"Planning assistance only. Layout and clearance results are not licensed construction, engineering, MEP, life-safety, or pharmacy approval."},"sceneID":"scene.test","schemaVersion":"roomscan-arch-scene-v1","slabs":[],"soffits":[],"wallOpenings":[],"walls":[]}"#
         XCTAssertEqual(json, golden)
     }
 
@@ -309,8 +309,11 @@ final class RoomArchitecturalSceneTests: XCTestCase {
             "schemaVersion", "sceneID", "coordinateSystem", "planning", "materials", "floorNodes",
             "walls", "wallOpenings", "slabs", "ceilings", "soffits", "columns", "chases",
             "handedness", "upAxis", "lengthUnit", "authoringSource", "disclaimer", "note",
-            "id", "displayName", "resourceID", "uvScale", "widthMeters", "heightMeters",
-            "position", "x", "z", "startNodeID", "endNodeID", "baseElevationMeters",
+            "id", "displayName", "albedoResourceID", "baseColorTint", "red", "green", "blue", "normal",
+            "strength", "mapResourceID", "roughness", "metallic", "factor", "opacity", "transmission",
+            "indexOfRefraction", "amount", "emission", "color", "intensityNits", "uvScale",
+            "widthMeters", "heightMeters",
+            "position", "x", "y", "z", "startNodeID", "endNodeID", "baseElevationMeters",
             "thicknessMeters", "startJoin", "endJoin", "leftFaceMaterialID", "rightFaceMaterialID",
             "coveBase", "kind", "materialID", "hostWallID", "startOffsetMeters", "sillHeightMeters",
             "headHeightMeters", "ledgeDepthMeters", "type", "parameters", "frame", "swing", "side",
@@ -318,7 +321,16 @@ final class RoomArchitecturalSceneTests: XCTestCase {
             "role", "casingWidthMeters", "footprint", "polygonCorners", "holes",
             "elevationMeters", "thicknessMeters", "variant", "gridPitch", "lengthMeters",
             "bottomElevationMeters", "topElevationMeters", "section", "rotationRadians",
-            "depthMeters", "diameterMeters", "center"
+            "depthMeters", "diameterMeters", "center",
+            // Lighting and camera members appear only when a scene holds them. They are listed so a
+            // fully populated document is also checked against the closed schema.
+            "lightingRig", "daylight", "hdri", "sunAzimuthDegrees", "sunElevationDegrees", "troffers",
+            "ceilingID", "gridRow", "gridColumn", "size", "rotationRadians", "colorTemperatureKelvin",
+            "targetLux", "minimumLux", "maximumLux", "strips", "kind", "start", "end", "hostFixtureID",
+            "pendants", "suspendedFromElevationMeters", "cordLengthMeters", "bodyDiameterMeters",
+            "bodyHeightMeters", "savedCameras", "focalLength", "composition", "verticalCorrection",
+            "verticalLensShift", "pose", "target", "fixtures", "fixtureID", "placement", "materialAssignments",
+            "slot", "materialID", "variant", "underlays"
         ]
         XCTAssertTrue(keys.isSubset(of: allowed), "unexpected keys: \(keys.subtracting(allowed).sorted())")
     }
@@ -346,20 +358,20 @@ final class RoomArchitecturalSceneTests: XCTestCase {
     }
 
     func testMaterialDisplayNamesAndUVScalesAreValidated() throws {
-        let blankName = RoomArchitecturalMaterial(
+        let blankName = RoomPBRMaterial.opaque(
             id: try Fixtures.identifier("mat.blank"),
             displayName: "   ",
-            resourceID: try Fixtures.identifier("cc0.blank"),
+            albedoResourceID: try Fixtures.identifier("cc0.blank"),
             uvScale: RoomArchitecturalUVScale(widthMeters: 1, heightMeters: 1)
         )
         expectInvalid("materials[mat.blank].displayName", .textInvalid) {
             try Fixtures.makeScene(materials: [blankName])
         }
 
-        let zeroScale = RoomArchitecturalMaterial(
+        let zeroScale = RoomPBRMaterial.opaque(
             id: try Fixtures.identifier("mat.zero"),
             displayName: "Zero",
-            resourceID: try Fixtures.identifier("cc0.zero"),
+            albedoResourceID: try Fixtures.identifier("cc0.zero"),
             uvScale: RoomArchitecturalUVScale(widthMeters: 0, heightMeters: 1)
         )
         expectInvalid("materials[mat.zero].uvScale.widthMeters", .nonPositiveValue) {

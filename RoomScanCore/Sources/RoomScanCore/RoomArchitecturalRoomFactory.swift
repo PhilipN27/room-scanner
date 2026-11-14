@@ -14,7 +14,7 @@ public enum RoomArchitecturalRoomFactory {
         public static let metalMaterialID = "mat.room.metal"
         public static let coveMaterialID = "mat.room.cove"
 
-        public static func materials() throws -> [RoomArchitecturalMaterial] {
+        public static func materials() throws -> [RoomPBRMaterial] {
             [
                 try material(paintMaterialID, displayName: "Interior paint", resource: "builtin.paint.white"),
                 try material(metalMaterialID, displayName: "Painted metal", resource: "builtin.metal.satin"),
@@ -22,11 +22,11 @@ public enum RoomArchitecturalRoomFactory {
             ]
         }
 
-        private static func material(_ id: String, displayName: String, resource: String) throws -> RoomArchitecturalMaterial {
-            RoomArchitecturalMaterial(
+        private static func material(_ id: String, displayName: String, resource: String) throws -> RoomPBRMaterial {
+            RoomPBRMaterial.opaque(
                 id: try RoomArchitecturalIdentifier(validating: id),
                 displayName: displayName,
-                resourceID: try RoomArchitecturalIdentifier(validating: resource),
+                albedoResourceID: try RoomArchitecturalIdentifier(validating: resource),
                 uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)
             )
         }

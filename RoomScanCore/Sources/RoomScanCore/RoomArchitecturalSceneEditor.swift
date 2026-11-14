@@ -464,7 +464,9 @@ public enum RoomArchitecturalSceneEditor {
             columns: scene.columns,
             chases: scene.chases,
             underlays: underlays ?? scene.underlays,
-            fixtures: scene.fixtures
+            fixtures: scene.fixtures,
+            lightingRig: scene.lightingRig,
+            savedCameras: scene.savedCameras
         )
     }
 }

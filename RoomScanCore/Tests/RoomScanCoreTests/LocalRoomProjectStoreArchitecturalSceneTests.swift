@@ -1162,6 +1162,212 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
         XCTAssertEqual(try stagingEntries(in: projectDirectory), [])
     }
 
+    // MARK: VAL-CORE-021 lighting is one expected-head revision per preset edit
+
+    func testLightingPresetIsOneExpectedHeadRevisionAndSurvivesReload() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003", "revision-004"])
+        let saved = try await saveLegacyProject(store)
+        let station = try RoomArchitecturalSceneFixtures.bayPlaced(.rxWorkstation, name: "fixture.rx.workstation")
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: try RoomArchitecturalSceneFixtures.pharmacyBay(fixtures: [station]),
+            newRevisionID: "revision-002"
+        )
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let loadedBase = try await store.load(projectID: saved.projectID)
+        let headScene = try XCTUnwrap(loadedBase.revisions[1].architecturalScene)
+        let parentBytes = try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-002"))
+
+        let lit = try RoomLightingAutoLayout.applyingPreset(.rxClinical, to: headScene)
+        let child = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-002",
+            scene: lit,
+            newRevisionID: "revision-003"
+        )
+        XCTAssertEqual(child.parentRevisionID, "revision-002")
+        XCTAssertEqual(child.reason, .edit)
+        XCTAssertEqual(try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-002")), parentBytes)
+
+        let reloaded = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(reloaded.manifest.headRevisionID, "revision-003")
+        XCTAssertEqual(reloaded.revisions.count, loadedBase.revisions.count + 1, "One preset edit adds exactly one revision.")
+        XCTAssertEqual(reloaded.revisions[2].architecturalScene, lit)
+        let rig = try XCTUnwrap(reloaded.revisions[2].architecturalScene?.lightingRig)
+        XCTAssertFalse(rig.troffers.isEmpty)
+        XCTAssertTrue(rig.troffers.allSatisfy {
+            $0.colorTemperatureKelvin == RoomLightingPreset.rxClinical.colorTemperatureKelvin
+                && $0.targetLux == RoomLightingPreset.rxClinical.targetLux
+        })
+        XCTAssertEqual(rig.daylight, RoomLightingRules.defaultDaylight)
+        XCTAssertNil(reloaded.revisions[2].manifest.captureEvidence)
+
+        // A second preset edit that still names the parent is stale. It must create nothing.
+        let retail = try RoomLightingAutoLayout.applyingPreset(.retailSales, to: headScene)
+        let beforeStale = try byteSnapshot(at: projectDirectory)
+        do {
+            _ = try await store.commitArchitecturalSceneRevision(
+                projectID: saved.projectID,
+                expectedHeadRevisionID: "revision-002",
+                scene: retail,
+                newRevisionID: "revision-004"
+            )
+            XCTFail("Expected a stale preset edit to be rejected.")
+        } catch let error as RoomProjectStoreError {
+            XCTAssertEqual(
+                error,
+                .parentDoesNotMatchHead(projectID: saved.projectID, expected: "revision-003", actual: "revision-002")
+            )
+        }
+        XCTAssertEqual(try byteSnapshot(at: projectDirectory), beforeStale)
+        XCTAssertFalse(pathExists(revisionURL(root, saved.projectID, "revision-004")))
+    }
+
+    func testMalformedLightingAndDaylightFailClosedOnLoadWithoutByteChange() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002"])
+        let saved = try await saveLegacyProject(store)
+        let station = try RoomArchitecturalSceneFixtures.bayPlaced(.rxWorkstation, name: "fixture.rx.workstation")
+        let lit = try RoomLightingAutoLayout.applyingPreset(
+            .rxClinical,
+            to: RoomArchitecturalSceneFixtures.pharmacyBay(fixtures: [station])
+        )
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: lit,
+            newRevisionID: "revision-002"
+        )
+
+        let sceneLocation = sceneURL(root, saved.projectID, "revision-002")
+        let original = try Data(contentsOf: sceneLocation)
+        let text = String(decoding: original, as: UTF8.self)
+        let corruptions: [(label: String, text: String)] = [
+            (
+                "sun elevation above the zenith",
+                text.replacingOccurrences(of: "\"sunElevationDegrees\":60", with: "\"sunElevationDegrees\":95")
+            ),
+            (
+                "unknown HDRI",
+                text.replacingOccurrences(of: "\"hdri\":\"midday-clear\"", with: "\"hdri\":\"noon-studio\"")
+            ),
+            (
+                "zero minimum target lux",
+                text.replacingOccurrences(of: "\"minimumLux\":500", with: "\"minimumLux\":0")
+            ),
+        ]
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        for corruption in corruptions {
+            let corrupted = Data(corruption.text.utf8)
+            XCTAssertNotEqual(corrupted, original, "\(corruption.label) must change the stored scene bytes.")
+            try corrupted.write(to: sceneLocation)
+            let before = try byteSnapshot(at: projectDirectory)
+
+            do {
+                _ = try await store.load(projectID: saved.projectID)
+                XCTFail("Expected the \(corruption.label) scene to fail closed on load.")
+            } catch let error as RoomProjectStoreError {
+                guard case .invalidArchitecturalScene = error else {
+                    return XCTFail("Unexpected \(corruption.label) load error: \(error)")
+                }
+            }
+            XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, corruption.label)
+            try original.write(to: sceneLocation)
+        }
+        let restored = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(restored.revisions[1].architecturalScene, lit)
+    }
+
+    // MARK: VAL-CORE-022 saved cameras are explicit revisions and navigation is transient
+
+    func testSavedCamerasAndSightlineSurviveReloadAsOneExplicitRevision() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
+        let saved = try await saveLegacyProject(store)
+        let station = try RoomArchitecturalSceneFixtures.bayPlaced(.rxWorkstation, name: "fixture.rx.workstation")
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: try RoomArchitecturalSceneFixtures.pharmacyBay(fixtures: [station]),
+            newRevisionID: "revision-002"
+        )
+        let loadedBase = try await store.load(projectID: saved.projectID)
+        let headScene = try XCTUnwrap(loadedBase.revisions[1].architecturalScene)
+        guard case let .ready(sightline) = RoomPharmacistSightline.derive(from: headScene) else {
+            return XCTFail("The bay with one primary station must derive a ready sightline.")
+        }
+
+        let eyeLevelPose = RoomArchitecturalCameraPose(
+            position: RoomArchitecturalCameraPoint(x: 1, y: 1.62, z: 1),
+            target: RoomArchitecturalCameraPoint(x: 3, y: 1.62, z: 1)
+        )
+        // Saved cameras are stored in identifier order, as the scene requires.
+        let cameras = try [
+            RoomArchitecturalCamera(
+                id: RoomArchitecturalSceneFixtures.identifier("cam.detail-35"),
+                displayName: "Detail 35 mm",
+                focalLength: .millimeters35,
+                composition: .free,
+                verticalCorrection: RoomCameraVerticalCorrection.none,
+                pose: eyeLevelPose
+            ),
+            RoomArchitecturalCamera(
+                id: RoomArchitecturalSceneFixtures.identifier("cam.natural-28"),
+                displayName: "Natural 28 mm",
+                focalLength: .millimeters28,
+                composition: .eyeLevel,
+                pose: eyeLevelPose
+            ),
+            sightline.savedCamera(
+                id: RoomArchitecturalSceneFixtures.identifier("cam.sightline"),
+                displayName: "Pharmacist sightline"
+            ),
+            RoomArchitecturalCamera(
+                id: RoomArchitecturalSceneFixtures.identifier("cam.wide-24"),
+                displayName: "Wide 24 mm",
+                focalLength: .millimeters24,
+                composition: .render,
+                verticalLensShift: 0.25,
+                pose: eyeLevelPose
+            ),
+        ]
+        let withCameras = try headScene.replacingSavedCameras(cameras)
+        let child = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-002",
+            scene: withCameras,
+            newRevisionID: "revision-003"
+        )
+        XCTAssertEqual(child.parentRevisionID, "revision-002")
+        XCTAssertEqual(child.reason, .edit)
+
+        let reloaded = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(reloaded.manifest.headRevisionID, "revision-003")
+        let reloadedScene = try XCTUnwrap(reloaded.revisions[2].architecturalScene)
+        XCTAssertEqual(reloadedScene.savedCameras, cameras, "Every lens and correction field survives persistence.")
+        let restoredSightline = try XCTUnwrap(reloadedScene.savedCameras.first { $0.id.rawValue == "cam.sightline" })
+        XCTAssertEqual(restoredSightline.pose.position.y, 1.62)
+        XCTAssertEqual(restoredSightline.pose, sightline.pose)
+        XCTAssertEqual(RoomPharmacistSightline.derive(from: reloadedScene), .ready(sightline))
+
+        // Navigation changes only a transient pose. The store head and its bytes stay put.
+        let headBytes = try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-003"))
+        var navigation = RoomCameraNavigationState(pose: restoredSightline.pose)
+        navigation = try navigation.translated(deltaX: 0.5, deltaZ: 0)
+        navigation = try navigation.turned(byRadians: .pi / 8)
+        XCTAssertNotEqual(navigation.pose, restoredSightline.pose)
+        let afterNavigation = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(afterNavigation.manifest.headRevisionID, "revision-003")
+        XCTAssertEqual(afterNavigation.revisions.count, reloaded.revisions.count)
+        XCTAssertEqual(afterNavigation.revisions[2].architecturalScene, reloadedScene)
+        XCTAssertEqual(try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-003")), headBytes)
+    }
+
     /// A deterministic fixture rescan that replaces the legacy floor and desk, widening the desk.
     private func rescanProposal(
         base: RoomRevisionPayload,

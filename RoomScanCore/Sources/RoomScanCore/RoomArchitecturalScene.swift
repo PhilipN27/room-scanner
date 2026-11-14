@@ -80,6 +80,7 @@ public enum RoomArchitecturalValidationReason: Sendable, Equatable {
     case openingStraddlesSplit
     case coincidentCalibrationPoints
     case unsafeResourcePath
+    case missingResourceReference
     case resourceKindMismatch
     case invalidDigest
     case unsupportedVariant
@@ -93,6 +94,10 @@ public enum RoomArchitecturalValidationReason: Sendable, Equatable {
     case accessibleSectionOutside
     case accessibleSectionOverlap
     case kneeClearanceObstructed
+    case offGridPlacement
+    case ceilingPlaneMismatch
+    case lightOutsideCeiling
+    case pendantBelowFloor
 }
 
 /// A stable element identifier. Identifiers are ASCII, 1 to 128 characters, start with a letter
@@ -227,43 +232,8 @@ public struct RoomArchitecturalUVScale: Codable, Sendable, Equatable {
     }
 }
 
-/// A material reference. `resourceID` names a resource outside the scene; the scene stores no pixels.
-public struct RoomArchitecturalMaterial: Codable, Sendable, Equatable {
-    public let id: RoomArchitecturalIdentifier
-    public let displayName: String
-    public let resourceID: RoomArchitecturalIdentifier
-    public let uvScale: RoomArchitecturalUVScale
-
-    public init(
-        id: RoomArchitecturalIdentifier,
-        displayName: String,
-        resourceID: RoomArchitecturalIdentifier,
-        uvScale: RoomArchitecturalUVScale
-    ) {
-        self.id = id
-        self.displayName = displayName
-        self.resourceID = resourceID
-        self.uvScale = uvScale
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, displayName, resourceID, uvScale
-    }
-
-    public init(from decoder: Decoder) throws {
-        try decoder.requireClosedKeys(CodingKeys.self)
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            id: try container.decode(RoomArchitecturalIdentifier.self, forKey: .id),
-            displayName: try container.decode(String.self, forKey: .displayName),
-            resourceID: try container.decode(RoomArchitecturalIdentifier.self, forKey: .resourceID),
-            uvScale: try container.decode(RoomArchitecturalUVScale.self, forKey: .uvScale)
-        )
-    }
-}
-
 /// A versioned architectural scene: walls, hosted openings, slabs, ceilings, soffits, columns,
-/// chases, materials, and planning metadata.
+/// chases, PBR materials, lighting, saved cameras, and planning metadata.
 ///
 /// Collections are stored in identifier order, so the same semantic scene always encodes to the
 /// same bytes. Construction and decoding both validate the complete scene. A value of this type
@@ -273,7 +243,7 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
     public var coordinateSystem: RoomArchitecturalCoordinateSystem { .yUpRightHandedMeters }
     public let sceneID: RoomArchitecturalIdentifier
     public let planning: RoomArchitecturalPlanningMetadata
-    public let materials: [RoomArchitecturalMaterial]
+    public let materials: [RoomPBRMaterial]
     public let floorNodes: [RoomArchitecturalFloorNode]
     public let walls: [RoomArchitecturalWall]
     public let wallOpenings: [RoomWallOpening]
@@ -288,12 +258,18 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
     /// Placed pharmacy fixtures. Empty for scenes that never had one, and omitted from the encoded
     /// document in that case so existing scene bytes do not change.
     public let fixtures: [RoomPlacedFixture]
+    /// Generated commercial lighting and daylight. Nil for scenes that never had a rig, and omitted
+    /// from the encoded document in that case so existing scene bytes do not change.
+    public let lightingRig: RoomLightingRig?
+    /// Saved authoring cameras, in identifier order. Empty scenes omit the member when encoded.
+    /// Camera navigation is transient and never lands here unless the author saves a camera.
+    public let savedCameras: [RoomArchitecturalCamera]
 
     /// Validates every element and reference, then stores the collections in identifier order.
     public init(
         sceneID: RoomArchitecturalIdentifier,
         planning: RoomArchitecturalPlanningMetadata,
-        materials: [RoomArchitecturalMaterial],
+        materials: [RoomPBRMaterial],
         floorNodes: [RoomArchitecturalFloorNode],
         walls: [RoomArchitecturalWall],
         wallOpenings: [RoomWallOpening],
@@ -303,7 +279,9 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         columns: [RoomArchitecturalColumn],
         chases: [RoomArchitecturalChase],
         underlays: [RoomArchitecturalUnderlay] = [],
-        fixtures: [RoomPlacedFixture] = []
+        fixtures: [RoomPlacedFixture] = [],
+        lightingRig: RoomLightingRig? = nil,
+        savedCameras: [RoomArchitecturalCamera] = []
     ) throws {
         let sortedMaterials = materials.sorted { $0.id < $1.id }
         let sortedFloorNodes = floorNodes.sorted { $0.id < $1.id }
@@ -316,6 +294,7 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         let sortedChases = chases.sorted { $0.id < $1.id }
         let sortedUnderlays = underlays.sorted { $0.id < $1.id }
         let sortedFixtures = fixtures.sorted { $0.id < $1.id }
+        let sortedCameras = savedCameras.sorted { $0.id < $1.id }
 
         try RoomArchitecturalSceneValidation.validate(
             sceneID: sceneID,
@@ -330,7 +309,9 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
             columns: sortedColumns,
             chases: sortedChases,
             underlays: sortedUnderlays,
-            fixtures: sortedFixtures
+            fixtures: sortedFixtures,
+            lightingRig: lightingRig,
+            savedCameras: sortedCameras
         )
 
         self.sceneID = sceneID
@@ -346,11 +327,14 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         self.chases = sortedChases
         self.underlays = sortedUnderlays
         self.fixtures = sortedFixtures
+        self.lightingRig = lightingRig
+        self.savedCameras = sortedCameras
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, coordinateSystem, sceneID, planning, materials, floorNodes, walls
         case wallOpenings, slabs, ceilings, soffits, columns, chases, underlays, fixtures
+        case lightingRig, savedCameras
     }
 
     public init(from decoder: Decoder) throws {
@@ -363,7 +347,7 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
 
         _ = try container.decode(RoomArchitecturalCoordinateSystem.self, forKey: .coordinateSystem)
         let planning = try container.decode(RoomArchitecturalPlanningMetadata.self, forKey: .planning)
-        let materials = try container.decode([RoomArchitecturalMaterial].self, forKey: .materials)
+        let materials = try container.decode([RoomPBRMaterial].self, forKey: .materials)
         let floorNodes = try container.decode([RoomArchitecturalFloorNode].self, forKey: .floorNodes)
         let walls = try container.decode([RoomArchitecturalWall].self, forKey: .walls)
         let wallOpenings = try container.decode([RoomWallOpening].self, forKey: .wallOpenings)
@@ -374,9 +358,12 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         let chases = try container.decode([RoomArchitecturalChase].self, forKey: .chases)
         let underlays = try container.decodeIfPresent([RoomArchitecturalUnderlay].self, forKey: .underlays) ?? []
         let fixtures = try container.decodeIfPresent([RoomPlacedFixture].self, forKey: .fixtures) ?? []
+        let lightingRig = try container.decodeIfPresent(RoomLightingRig.self, forKey: .lightingRig)
+        let savedCameras = try container.decodeIfPresent([RoomArchitecturalCamera].self, forKey: .savedCameras) ?? []
 
         try RoomArchitecturalCollectionOrder.requireSorted(underlays.map(\.id), path: "underlays")
         try RoomArchitecturalCollectionOrder.requireSorted(fixtures.map(\.id), path: "fixtures")
+        try RoomArchitecturalCollectionOrder.requireSorted(savedCameras.map(\.id), path: "savedCameras")
         try RoomArchitecturalCollectionOrder.requireSorted(materials.map(\.id), path: "materials")
         try RoomArchitecturalCollectionOrder.requireSorted(floorNodes.map(\.id), path: "floorNodes")
         try RoomArchitecturalCollectionOrder.requireSorted(walls.map(\.id), path: "walls")
@@ -400,7 +387,9 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
             columns: columns,
             chases: chases,
             underlays: underlays,
-            fixtures: fixtures
+            fixtures: fixtures,
+            lightingRig: lightingRig,
+            savedCameras: savedCameras
         )
     }
 
@@ -425,5 +414,53 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         if !fixtures.isEmpty {
             try container.encode(fixtures, forKey: .fixtures)
         }
+        if let lightingRig {
+            try container.encode(lightingRig, forKey: .lightingRig)
+        }
+        if !savedCameras.isEmpty {
+            try container.encode(savedCameras, forKey: .savedCameras)
+        }
+    }
+
+    /// The same scene with its lighting rig replaced. Validation reruns on the complete scene.
+    public func replacingLightingRig(_ rig: RoomLightingRig?) throws -> RoomArchitecturalScene {
+        try RoomArchitecturalScene(
+            sceneID: sceneID,
+            planning: planning,
+            materials: materials,
+            floorNodes: floorNodes,
+            walls: walls,
+            wallOpenings: wallOpenings,
+            slabs: slabs,
+            ceilings: ceilings,
+            soffits: soffits,
+            columns: columns,
+            chases: chases,
+            underlays: underlays,
+            fixtures: fixtures,
+            lightingRig: rig,
+            savedCameras: savedCameras
+        )
+    }
+
+    /// The same scene with its saved cameras replaced. Validation reruns on the complete scene.
+    public func replacingSavedCameras(_ cameras: [RoomArchitecturalCamera]) throws -> RoomArchitecturalScene {
+        try RoomArchitecturalScene(
+            sceneID: sceneID,
+            planning: planning,
+            materials: materials,
+            floorNodes: floorNodes,
+            walls: walls,
+            wallOpenings: wallOpenings,
+            slabs: slabs,
+            ceilings: ceilings,
+            soffits: soffits,
+            columns: columns,
+            chases: chases,
+            underlays: underlays,
+            fixtures: fixtures,
+            lightingRig: lightingRig,
+            savedCameras: cameras
+        )
     }
 }

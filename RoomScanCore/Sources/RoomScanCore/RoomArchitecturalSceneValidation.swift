@@ -19,7 +19,7 @@ enum RoomArchitecturalSceneValidation {
     static func validate(
         sceneID: RoomArchitecturalIdentifier,
         planning: RoomArchitecturalPlanningMetadata,
-        materials: [RoomArchitecturalMaterial],
+        materials: [RoomPBRMaterial],
         floorNodes: [RoomArchitecturalFloorNode],
         walls: [RoomArchitecturalWall],
         wallOpenings: [RoomWallOpening],
@@ -29,7 +29,9 @@ enum RoomArchitecturalSceneValidation {
         columns: [RoomArchitecturalColumn],
         chases: [RoomArchitecturalChase],
         underlays: [RoomArchitecturalUnderlay],
-        fixtures: [RoomPlacedFixture]
+        fixtures: [RoomPlacedFixture],
+        lightingRig: RoomLightingRig?,
+        savedCameras: [RoomArchitecturalCamera]
     ) throws {
         try requireCount(materials, path: "materials")
         try requireCount(floorNodes, path: "floorNodes")
@@ -42,6 +44,7 @@ enum RoomArchitecturalSceneValidation {
         try requireCount(chases, path: "chases")
         try requireCount(underlays, path: "underlays")
         try requireCount(fixtures, path: "fixtures")
+        try requireCount(savedCameras, path: "savedCameras")
 
         var registry = RoomArchitecturalElementRegistry()
         try registry.register(sceneID, kind: .scene)
@@ -81,20 +84,30 @@ enum RoomArchitecturalSceneValidation {
         for fixture in fixtures {
             try registry.register(fixture.id, kind: .fixture)
         }
+        if let rig = lightingRig {
+            try requireCount(rig.troffers, path: "lightingRig.troffers")
+            try requireCount(rig.strips, path: "lightingRig.strips")
+            try requireCount(rig.pendants, path: "lightingRig.pendants")
+            for troffer in rig.troffers {
+                try registry.register(troffer.id, kind: .troffer)
+            }
+            for strip in rig.strips {
+                try registry.register(strip.id, kind: .lightStrip)
+            }
+            for pendant in rig.pendants {
+                try registry.register(pendant.id, kind: .pendant)
+            }
+        }
+        for camera in savedCameras {
+            try registry.register(camera.id, kind: .camera)
+        }
 
         if let note = planning.note {
             try requireText(note, maximumLength: RoomArchitecturalSceneLimits.maximumNoteLength, path: "planning.note")
         }
 
         for material in materials {
-            let base = "materials[\(material.id.rawValue)]"
-            try requireText(
-                material.displayName,
-                maximumLength: RoomArchitecturalSceneLimits.maximumDisplayNameLength,
-                path: "\(base).displayName"
-            )
-            try requirePositive(material.uvScale.widthMeters, "\(base).uvScale.widthMeters")
-            try requirePositive(material.uvScale.heightMeters, "\(base).uvScale.heightMeters")
+            try validatePBRMaterial(material)
         }
 
         for node in floorNodes {
@@ -131,6 +144,65 @@ enum RoomArchitecturalSceneValidation {
         }
         for fixture in fixtures {
             try validateFixture(fixture, registry: registry)
+        }
+        if let rig = lightingRig {
+            try validateLightingRig(rig, ceilings: ceilings, registry: registry)
+        }
+        for camera in savedCameras {
+            try validateSavedCamera(camera)
+        }
+    }
+
+    // MARK: - PBR materials
+
+    /// Every channel is finite and inside its physical domain. Resource identifiers were checked
+    /// when the document decoded; a scene built in code already holds stable identifiers.
+    private static func validatePBRMaterial(_ material: RoomPBRMaterial) throws {
+        let base = "materials[\(material.id.rawValue)]"
+        try requireText(
+            material.displayName,
+            maximumLength: RoomArchitecturalSceneLimits.maximumDisplayNameLength,
+            path: "\(base).displayName"
+        )
+        try requirePositive(material.uvScale.widthMeters, "\(base).uvScale.widthMeters")
+        try requirePositive(material.uvScale.heightMeters, "\(base).uvScale.heightMeters")
+
+        try requireUnitInterval(material.baseColorTint.red, "\(base).baseColorTint.red")
+        try requireUnitInterval(material.baseColorTint.green, "\(base).baseColorTint.green")
+        try requireUnitInterval(material.baseColorTint.blue, "\(base).baseColorTint.blue")
+
+        try requireFinite(material.normal.strength, "\(base).normal.strength")
+        guard (0...RoomPBRMaterialLimits.maximumNormalStrength).contains(material.normal.strength) else {
+            throw fail("\(base).normal.strength", .outOfRange)
+        }
+        try requireUnitInterval(material.roughness.factor, "\(base).roughness.factor")
+        try requireUnitInterval(material.metallic.factor, "\(base).metallic.factor")
+        try requireUnitInterval(material.opacity, "\(base).opacity")
+
+        try requireFinite(material.transmission.indexOfRefraction, "\(base).transmission.indexOfRefraction")
+        guard (RoomPBRMaterialLimits.indexOfRefractionRange).contains(material.transmission.indexOfRefraction) else {
+            throw fail("\(base).transmission.indexOfRefraction", .outOfRange)
+        }
+        try requireUnitInterval(material.transmission.amount, "\(base).transmission.amount")
+        try requireUnitInterval(material.transmission.roughness, "\(base).transmission.roughness")
+
+        try requireUnitInterval(material.emission.color.red, "\(base).emission.color.red")
+        try requireUnitInterval(material.emission.color.green, "\(base).emission.color.green")
+        try requireUnitInterval(material.emission.color.blue, "\(base).emission.color.blue")
+        try requireFinite(material.emission.intensityNits, "\(base).emission.intensityNits")
+        guard material.emission.intensityNits >= 0 else {
+            throw fail("\(base).emission.intensityNits", .negativeValue)
+        }
+        guard material.emission.intensityNits <= RoomPBRMaterialLimits.maximumIntensityNits else {
+            throw fail("\(base).emission.intensityNits", .outOfRange)
+        }
+    }
+
+    /// Finite and within 0 through 1, inclusive.
+    static func requireUnitInterval(_ value: Double, _ path: String) throws {
+        try requireFinite(value, path)
+        guard (0...1).contains(value) else {
+            throw fail(path, .outOfRange)
         }
     }
 
@@ -547,7 +619,7 @@ enum RoomArchitecturalSceneValidation {
 
     // MARK: - Checks
 
-    private static func requireCount<T>(_ items: [T], path: String) throws {
+    static func requireCount<T>(_ items: [T], path: String) throws {
         guard items.count <= RoomArchitecturalSceneLimits.maximumCollectionCount else {
             throw RoomArchitecturalSceneError.limitExceeded(path: path)
         }
@@ -586,7 +658,7 @@ enum RoomArchitecturalSceneValidation {
     }
 
     /// Non-blank single-line text within the length limit. Surrounding spaces are allowed.
-    private static func requireText(_ value: String, maximumLength: Int, path: String) throws {
+    static func requireText(_ value: String, maximumLength: Int, path: String) throws {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let containsControl = value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
         guard !trimmed.isEmpty, value.count <= maximumLength, !containsControl else {
@@ -610,6 +682,10 @@ enum RoomArchitecturalElementKind: Sendable, Equatable {
     case footprintHole
     case underlay
     case fixture
+    case troffer
+    case lightStrip
+    case pendant
+    case camera
 }
 
 /// Records every identifier once and resolves references by family.

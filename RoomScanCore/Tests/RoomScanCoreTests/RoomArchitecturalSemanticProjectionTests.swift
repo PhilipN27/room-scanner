@@ -353,7 +353,10 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
             try RoomArchitecturalSceneCodec.encode(scene)
         )
         XCTAssertEqual(project(roundTripped), first, "Bytes that decode to the same scene must project identically.")
-        XCTAssertEqual(try JSONEncoder().encode(project(roundTripped)), try JSONEncoder().encode(first))
+        // Default JSONEncoder key order follows a per-process hash seed, so compare sorted-key bytes.
+        let canonical = JSONEncoder()
+        canonical.outputFormatting = [.sortedKeys]
+        XCTAssertEqual(try canonical.encode(project(roundTripped)), try canonical.encode(first))
     }
 
     func testEmptySceneProjectsNoElementsAndFabricatesNothing() throws {

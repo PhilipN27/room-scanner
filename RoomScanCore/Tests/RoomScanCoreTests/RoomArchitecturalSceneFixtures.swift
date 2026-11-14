@@ -45,16 +45,17 @@ enum RoomArchitecturalSceneFixtures {
         RoomArchitecturalFloorNode(id: try identifier(name), position: try point(xInches, zInches))
     }
 
-    static func material(_ name: String, resource: String) throws -> RoomArchitecturalMaterial {
-        RoomArchitecturalMaterial(
+    /// A diffuse opaque material with neutral PBR channels and a local albedo reference.
+    static func material(_ name: String, resource: String) throws -> RoomPBRMaterial {
+        RoomPBRMaterial.opaque(
             id: try identifier(name),
             displayName: name,
-            resourceID: try identifier(resource),
+            albedoResourceID: try identifier(resource),
             uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)
         )
     }
 
-    static func standardMaterials() throws -> [RoomArchitecturalMaterial] {
+    static func standardMaterials() throws -> [RoomPBRMaterial] {
         [
             try material(finishMaterial, resource: "cc0.test.finish"),
             try material(coveMaterial, resource: "cc0.test.cove"),
@@ -141,7 +142,7 @@ enum RoomArchitecturalSceneFixtures {
     /// unless the caller supplies its own.
     static func makeScene(
         planning: RoomArchitecturalPlanningMetadata? = nil,
-        materials: [RoomArchitecturalMaterial]? = nil,
+        materials: [RoomPBRMaterial]? = nil,
         floorNodes: [RoomArchitecturalFloorNode] = [],
         walls: [RoomArchitecturalWall] = [],
         wallOpenings: [RoomWallOpening] = [],
@@ -151,7 +152,9 @@ enum RoomArchitecturalSceneFixtures {
         columns: [RoomArchitecturalColumn] = [],
         chases: [RoomArchitecturalChase] = [],
         underlays: [RoomArchitecturalUnderlay] = [],
-        fixtures: [RoomPlacedFixture] = []
+        fixtures: [RoomPlacedFixture] = [],
+        lightingRig: RoomLightingRig? = nil,
+        savedCameras: [RoomArchitecturalCamera] = []
     ) throws -> RoomArchitecturalScene {
         try RoomArchitecturalScene(
             sceneID: identifier("scene.test"),
@@ -166,13 +169,36 @@ enum RoomArchitecturalSceneFixtures {
             columns: columns,
             chases: chases,
             underlays: underlays,
-            fixtures: fixtures
+            fixtures: fixtures,
+            lightingRig: lightingRig,
+            savedCameras: savedCameras
+        )
+    }
+
+    /// A catalog-default fixture whose every material slot names `mat.wall.paint`, a material the
+    /// pharmacy bay defines. The shared test finish is not in the bay's material table.
+    static func bayPlaced(
+        _ id: RoomPharmacyFixtureID,
+        name: String,
+        x: Double = 0,
+        z: Double = 0
+    ) throws -> RoomPlacedFixture {
+        try RoomPlacedFixture(
+            id: identifier(name),
+            fixtureID: id,
+            placement: RoomPharmacyFixtureTestSupport.placement(x: x, z: z),
+            variant: RoomPharmacyFixtureCatalog.defaultVariant(for: id),
+            materialAssignments: RoomPharmacyFixtureTestSupport.assignments(for: id, material: "mat.wall.paint")
         )
     }
 
     /// A 12 ft by 10 ft pharmacy bay split by a partition. Every element family is populated, so
     /// round trips exercise all encoders and validators at once.
-    static func pharmacyBay() throws -> RoomArchitecturalScene {
+    static func pharmacyBay(
+        fixtures: [RoomPlacedFixture] = [],
+        lightingRig: RoomLightingRig? = nil,
+        savedCameras: [RoomArchitecturalCamera] = []
+    ) throws -> RoomArchitecturalScene {
         let finish = "mat.wall.paint"
         let tile = "mat.wall.tile"
         let cove = "mat.cove.vinyl"
@@ -330,7 +356,10 @@ enum RoomArchitecturalSceneFixtures {
             ceilings: ceilings,
             soffits: soffits,
             columns: columns,
-            chases: chases
+            chases: chases,
+            fixtures: fixtures,
+            lightingRig: lightingRig,
+            savedCameras: savedCameras
         )
     }
 }
