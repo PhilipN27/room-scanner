@@ -20,6 +20,9 @@ import Foundation
 ///   directly with the exact threshold. No length tolerance is added to a width or distance, so a
 ///   positive shortfall below a threshold is never approved. Length and area tolerances only govern
 ///   topology and degeneracy, such as touching edges and zero-width gauges.
+/// - A public-route width found by root isolation carries a certified enclosure. When that enclosure
+///   contains a band threshold, the route is not evaluated with `uncertainWidth`, so no band is
+///   approved or refused on a rounded value.
 /// - A swing is the exact 90 degree sweep of each leaf, with a true arc. It collides when its area
 ///   overlaps any obstruction or another door's sweep by more than the area tolerance. Inscribed
 ///   polygons are only reported geometry and never decide a collision.
@@ -28,6 +31,13 @@ public enum RoomClearanceValidator {
     typealias Geometry = RoomClearanceGeometry
 
     private static let rackFixtures: Set<RoomPharmacyFixtureID> = [.rxDrugBay, .rxWillCall]
+
+    /// The public-route band thresholds, in canonical meters, that a certified width must not straddle.
+    private static let publicRouteThresholds = [
+        RoomClearanceThresholds.publicRouteMinimumMeters,
+        RoomClearanceThresholds.publicRouteWarningMeters,
+        RoomClearanceThresholds.publicRouteOptimalMeters
+    ]
 
     // MARK: Public routes
 
@@ -64,6 +74,16 @@ public enum RoomClearanceValidator {
             shapes: obstacles.shapes,
             isInRoom: obstacles.isInRoom
         ) {
+            // A certified enclosure that contains a band threshold decides no band. Fail closed rather than
+            // guess on which side of the threshold the exact width lies.
+            if crosscut.lowerBoundMeters < crosscut.upperBoundMeters,
+               publicRouteThresholds.contains(where: { crosscut.lowerBoundMeters <= $0 && $0 <= crosscut.upperBoundMeters }) {
+                return notEvaluated(
+                    subject,
+                    .uncertainWidth,
+                    "The clear width is within rounding of a public-route band threshold, so no band is certified."
+                )
+            }
             return .evaluated(subject, routeMeasurement(crosscut))
         }
         if routeLegs.contains(where: { isOpenAtMidpoint($0, shapes: obstacles.shapes) }) {

@@ -4626,3 +4626,131 @@ Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/
   mpmath oracles, and the sampled ray-cast from the entry above. No Xcode app build, Simulator, physical
   device, or live provider was run. No app or PBX file changed, so the unsigned iOS build was not required.
 - No timing was measured for this change.
+
+## 2026-11-14 — ArchViz Milestone 1 route-global circle optimum (`m1-route-global-circle-optimum-fix`)
+
+Reconciliation with the entries above, which stay as written. Three statements there are superseded or clarified here:
+
+- "Circles still use radial and tangent connectors only" (route-global edge entry, Limits) is superseded.
+  Circle-edge and circle-circle crosscuts through each leg endpoint now come from complete algebraic families.
+- "This test has not been run as a mutation control" (non-flat section above) is superseded. The control ran and
+  is recorded below. The test comment said that removing the vertex-to-projection connectors removes the minimum.
+  That was incomplete. Three generators produce the chord, and the comment now names all three.
+- Dated clarification, 2026-11-14: the edge-root and length constants in the route-global edge entry are
+  approximate, not exact. The reduced cubic's root is u* = 0.2772379878029561213272978740, and the recorded
+  0.2772379878029561317635819598 differs from it by about 1.0e-17. The length at u* is
+  2.186503911720120121102041, and the recorded 2.186503911720120199568114 differs by about 8e-17. The constants
+  are accurate to about 16 places. The tests assert lengths to 1e-12 and witnesses to 1e-9, so the constants are
+  approximate at those recorded test tolerances.
+
+Scope: Core only. Changed: `RoomClearanceCrosscut.swift` (anchored circle families at leg endpoints, rounding
+bounds for circle-touching and root-isolated candidates, the `Result` enclosure, `Connector`),
+`RoomClearanceResults.swift` (`uncertainWidth`), `RoomClearanceValidator.swift` (no band when the enclosure
+contains a public-route threshold), and `RoomClearanceFlatFamilyTests.swift` (`Connector` API and comment).
+New: `RoomClearancePolynomialRoots.swift` (double-double arithmetic and root isolation),
+`RoomClearanceCircleAnchor.swift` (degree-8 circle-edge and degree-24 circle-circle polynomials), and tests
+`RoomClearanceCircleFamilyTests.swift` (3), `RoomClearanceCircleRouteTests.swift` (7), and
+`RoomClearancePolynomialRootTests.swift` (7). The app, PBX, `Package.swift`, `HostedService/`, publication V1,
+schema version, and threshold constants did not change.
+
+### Method
+
+- Circle and edge. For the anchor X and edge point Q(s), the chord length is |Q - X| + t, where t is the distance
+  from X to the circle on the ray away from Q. Every stationary point is a root of the degree-8 polynomial
+  T(s) = Delta (a Q2 - c k0)^2 - k0^2 c^2 (q.v)^2 given in `RoomClearanceCircleAnchor.swift`. Candidates are the
+  roots of T, of the discriminant, of the other breakpoint polynomials, and the edge endpoints. Both circle
+  branches are used.
+- Circle and circle. Directions are parametrised by the half-angle u. Squaring the unsquared stationary
+  condition twice gives a degree-24 polynomial E(u). Its roots, the reciprocal roots for the chart at infinity,
+  and the tangent directions give the candidate directions. Every root contributes both directions and every
+  branch pair.
+- Root isolation uses double-double arithmetic. Signs come from the double-double value. Sign changes are
+  located between the knots of the derivative. A root of even multiplicity is a root of the derivative, so the
+  derivative roots are candidates too. Bisection stops at adjacent doubles.
+- Admission. Each candidate is rebuilt from the original circle and edge, and kept only if the anchor lies
+  strictly between its endpoints. The free-space rule still decides validity. A candidate whose endpoint lies on
+  a circle, or that comes from root isolation, carries a rounding bound of 1e-12 m.
+- Band decision. `RoomClearanceCrosscut.minimum` returns the enclosure [lower, upper] of the exact minimum.
+  `RoomClearanceValidator` returns `notEvaluated(.uncertainWidth)` when that enclosure contains a public-route
+  threshold, so a width exactly on a threshold fails closed. A width 1e-6 inch away on either side is decided
+  exactly.
+- Anchored families are generated at each leg endpoint. Each interior waypoint is the endpoint of two legs.
+
+### Independent oracles
+
+- `oracle/family_oracle.py` (scratch, outside the repo) uses mpmath at 60 digits. It scans rays and circle
+  intersections directly and refines each minimum by golden-section search. It uses no stationary polynomial.
+  The 24 embedded rows in `RoomClearanceCircleFamilyTests` come from it. Two edge rows and one circle row have
+  the anchor inside a circle. A temporary Swift stress file with 280 edge and 120 circle rows from the same
+  generator passed at 1e-12. The file was deleted after the run.
+- `oracle/regression_witnesses.py` (`logs/regression-witnesses.txt`) gives the 25-digit values in
+  `RoomClearanceCircleRouteTests`. Scenario A (edge at z 70, column at (92, 46) inches, radius 9 inches): anchor
+  minimum 0.4550914429436487421699494 m. A sampled global scan gives 0.45516278600366633 m, an upper estimate.
+  Scenario B (two columns): minimum 0.6377188403806670574060321 m. A pair scan gives 0.6377214839245764 m.
+- Third-obstruction scenario (scenario A plus a 1-inch square at (99.94 to 100.94, 60.93 to 61.93) inches):
+  `family_oracle.edge_min` gives 0.207841326913080158668134552462 m for the square's bottom edge, the station
+  X at (100, 60), and the column. Swift measures 0.20784132691307988 m, which agrees to about 3e-16 m.
+- `oracle/circle_formulas.py` (scratch) has a known sign error in one derivative term, `dhatp`. It is not the
+  source of any expected value.
+
+### Results
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter RoomClearance` before edits | 0 | 117 tests, 0 failures (`logs/baseline-roomclearance.log`) |
+| `swift test --filter RoomClearance` final tree | 0 | 134 tests, 0 failures (`logs/focus-4.log`) |
+| `swift test` full Core suite, final tree | 0 | 810 tests, 0 failures (`logs/full-swift-test.log`). Before this change the count was 793, so 17 tests were added. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`logs/scaffold.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`logs/agent-guides.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`logs/python-unittest.log`) |
+| `git diff --check` | 0 | no whitespace errors (`logs/diff-check.log`) |
+
+### Mutation controls
+
+`oracle/mutate.py` (scratch, outside the repo) applies one named change after checking that each old text occurs
+the expected number of times. It saves the original bytes and their SHA-256, runs `swift test --filter RoomClearance`,
+and restores. Restore checks the SHA-256 and the bytes. After the final run, `cmp` matched all ten saved
+originals against the source files. Every row below is on the final tree of 134 tests.
+
+| Control | Change | Exit | Failures | Restore |
+| --- | --- | --- | --- | --- |
+| radial-only circle-edge | Anchored circle-edge chords removed. Radial foot connectors remain. | 1 | 8 assertions in 3 tests: `testInteriorCircleEdgeMinimumThroughStationIsNotRadial`, `testReversedRouteGivesTheSameInteriorCircleEdgeMinimum`, `testThirdObstructionRejectsTheBlockedChordAndFindsTheStationChord` | byte-identical |
+| center-line-only circle-circle | Anchored circle-circle chords removed. The center-line pair remains. | 1 | 5 assertions in `testCircleCircleMinimumThroughStationIsNotCenterLine` | byte-identical |
+| sampled-basin | 513 edge parameters and 720 directions sampled in place of the roots | 1 | 26 assertions in 7 tests: both oracle-row tests, the tangent test, and the route regressions | byte-identical |
+| root-omission | Stationary polynomials dropped from both circle families | 1 | 25 assertions in 6 tests: both oracle-row tests and the route regressions | byte-identical |
+| even-multiplicity omission | `candidateRoots` does not return derivative roots | 1 | 1 assertion in `testIrrationalDoubleRootIsIncluded` | byte-identical |
+| projection removal, all generators | Vertex-to-edge projections, edge-pair closest points, and flat-family vertex stations removed | 1 | 6 assertions in 3 tests: the non-flat 2.5-inch test, `testFlatFamilyWitnessAtInteriorStationIsGenerated`, and `testRotatedColumnLimitsWidthAtItsNearestCorner` | byte-identical |
+| uncertain width fail-open | Band decision ignores the enclosure (`if false`) | 1 | 3 assertions in `testWidthOnTheMinimumThresholdFailsClosedThroughCircleStation` | byte-identical |
+
+Two partial removals of projection generators were not controls:
+
+- Vertex-to-edge projections alone (`RoomClearanceFlatFamilyTests`, 3 tests): exit 0. The non-flat test still passes.
+- Vertex-to-edge projections and edge-pair closest points (`RoomClearance`, 131 tests then): exit 0, all pass.
+
+The minimum has more than one generator, so the full removal above is the control. The earlier runs of
+radial-only, center-line-only, sampled-basin, and root-omission on the 131-test tree gave the same intended
+failures, with 5, 5, 22, and 22 assertions. The final tree gives the counts above.
+
+The first even-multiplicity test used a double root at 1/3. It passed under the mutation, so it did not detect
+the change. It was replaced by the irrational double root at sqrt(2), which fails under the mutation and passes
+on the final tree.
+
+### Limits
+
+- Anchored circle and circle families are generated at leg endpoints only. Interior points of a leg are not
+  enumerated, as in the route-global edge entry.
+- Free-space contact optima are not enumerated. A minimum constrained by a third obstacle can touch that
+  obstacle's vertex, or be tangent to a third circle, at an interior point of the chord. Chords through obstacle
+  vertices are enumerated only for flat parallel families and route endpoints, and no family covers tangency to a
+  third circle. The argument in the route-global edge entry covers unconstrained stationary pairs and waypoint
+  anchors. It does not cover these contacts. No counterexample has been built, so this gap is unverified, not
+  shown to overestimate.
+- Regression scenes are single scenes. They are not a proof for every scene.
+- Evidence tier: macOS Core XCTest, static scaffold and guide checks, Python verifier tests, mpmath oracles, and a
+  temporary Swift stress run. No Xcode app build, Simulator, physical device, or live provider was run. No app or
+  PBX file changed, so the unsigned iOS build was not required.
+- No timing was measured for this change. The full Core suite ran in 37.4 seconds on this machine
+  (`logs/full-swift-test.log`).
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-global-circle-optimum-fix/`
+(`logs/`, `oracle/`). They are not committed.

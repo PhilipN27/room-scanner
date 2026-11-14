@@ -49,39 +49,103 @@ enum RoomClearanceCrosscut {
         let lengthMeters: Double
         let owners: [RoomClearanceObstructionID]
         let segment: RoomClearanceSegment
+        /// A closed interval that contains the exact minimum width. It is a single point when every valid
+        /// candidate is exact, and it widens only by the rounding bounds of root-isolated candidates.
+        let lowerBoundMeters: Double
+        let upperBoundMeters: Double
+    }
+
+    /// A candidate segment and a bound, in meters, on how far its computed length can differ from the exact length.
+    struct Connector: Equatable {
+        let first: Point
+        let second: Point
+        let uncertainty: Double
+
+        init(first: Point, second: Point, uncertainty: Double = 0) {
+            self.first = first
+            self.second = second
+            self.uncertainty = uncertainty
+        }
+    }
+
+    /// The rounding bound for a candidate whose endpoint lies on a circle or comes from polynomial root isolation.
+    /// Double-double roots and double-precision lengths are far inside it. It is also the only width that such a
+    /// candidate can move, so it never decides a band unless a threshold lies within it.
+    static let rootUncertainty = 1e-12
+
+    /// The rounding bound of a candidate. An endpoint on a circle boundary comes from square roots, trigonometry,
+    /// or root isolation, so the candidate carries `rootUncertainty` even when its family assigned none. Candidates
+    /// whose endpoints are all polygon vertices or edge points are exact and carry none.
+    private static func uncertainty(of connector: Connector, shapes: [RoomClearanceShape]) -> Double {
+        if connector.uncertainty > 0 || touchesCircle(connector.first, shapes) || touchesCircle(connector.second, shapes) {
+            return max(connector.uncertainty, rootUncertainty)
+        }
+        return 0
+    }
+
+    private static func touchesCircle(_ point: Point, _ shapes: [RoomClearanceShape]) -> Bool {
+        shapes.contains { shape in
+            guard case let .circle(center, radius, _) = shape else {
+                return false
+            }
+            return abs(Geometry.distance(point, center) - radius) <= tolerance
+        }
     }
 
     // MARK: Minimum crosscut
 
     /// The minimum valid crosscut across all route legs, or nil when no valid crosscut exists.
+    ///
+    /// Valid candidates are scanned in order of length. The scan stops once a candidate's length, less its
+    /// root bound, exceeds the smallest upper bound found so far, because no later candidate can lower the
+    /// lower bound. The result carries the enclosure of the exact minimum, from the lower and upper bounds.
     static func minimum(legs: [Leg], shapes: [RoomClearanceShape], isInRoom: (Point) -> Bool) -> Result? {
         var candidates: [Candidate] = []
-        for (first, second) in connectors(shapes, legs: legs) {
-            let length = Geometry.distance(first, second)
-            guard length > tolerance, let leg = crossedLeg(first, second, legs: legs) else {
+        for connector in connectors(shapes, legs: legs) {
+            let length = Geometry.distance(connector.first, connector.second)
+            guard length > tolerance, let leg = crossedLeg(connector.first, connector.second, legs: legs) else {
                 continue
             }
-            candidates.append(Candidate(first: first, second: second, length: length, leg: leg))
+            candidates.append(Candidate(
+                first: connector.first,
+                second: connector.second,
+                length: length,
+                leg: leg,
+                uncertainty: uncertainty(of: connector, shapes: shapes)
+            ))
         }
         candidates.sort(by: Candidate.isOrderedBefore)
 
         var minimumLength: Double?
+        var lowerBound = Double.infinity
+        var upperBound = Double.infinity
         var ties: [Tie] = []
         for candidate in candidates {
-            if let minimumLength, candidate.length > minimumLength + tieTolerance {
+            if upperBound.isFinite, candidate.length - rootUncertainty > upperBound {
                 break
             }
             guard isFreeCrosscut(candidate.first, candidate.second, shapes: shapes, isInRoom: isInRoom) else {
                 continue
             }
-            minimumLength = minimumLength ?? candidate.length
-            ties.append(Tie(candidate: candidate, owners: ownersOfCrosscut(candidate, shapes: shapes)))
+            let shortest = minimumLength ?? candidate.length
+            minimumLength = shortest
+            lowerBound = min(lowerBound, candidate.length - candidate.uncertainty)
+            upperBound = min(upperBound, candidate.length + candidate.uncertainty)
+            if candidate.length <= shortest + tieTolerance {
+                ties.append(Tie(candidate: candidate, owners: ownersOfCrosscut(candidate, shapes: shapes)))
+            }
         }
         guard let minimumLength, let chosen = ties.min(by: Tie.isOrderedBefore) else {
             return nil
         }
         let owners = Array(Set(ties.flatMap(\.owners))).sorted()
-        return Result(lengthMeters: minimumLength, owners: owners, segment: chosen.candidate.normalizedSegment)
+        return Result(
+            lengthMeters: minimumLength,
+            owners: owners,
+            segment: chosen.candidate.normalizedSegment,
+            lowerBoundMeters: min(lowerBound, minimumLength),
+            upperBoundMeters: max(upperBound, minimumLength)
+        )
     }
 
     /// The index of the leg that the crosscut crosses, or nil. Two kinds of crossing count.
@@ -353,10 +417,12 @@ enum RoomClearanceCrosscut {
     /// connectors pass through a leg endpoint, a terminal waypoint or an interior waypoint, because the minimum
     /// over crosscuts that cross a leg can sit at that leg's constraint boundary rather than at a vertex. They
     /// are perpendicular crosscuts through the anchor, lines from vertices through the anchor, and every
-    /// crosscut through the anchor between each two edges, from the complete algebraic enumeration.
+    /// crosscut through the anchor between each two edges, from the complete algebraic enumeration. Every
+    /// crosscut through the anchor between a circle and an edge, or between two circles, comes from
+    /// `RoomClearanceCircleAnchor`, which isolates the roots of the stationary polynomials.
     /// Flat families of parallel crosscuts along each leg come from `RoomClearanceFlatFamilies`, a cell
     /// decomposition by route, domain, and third-feature stations, not from sampled stations.
-    static func connectors(_ shapes: [RoomClearanceShape], legs: [Leg]) -> [(Point, Point)] {
+    static func connectors(_ shapes: [RoomClearanceShape], legs: [Leg]) -> [Connector] {
         var vertices: [Point] = []
         var edges: [(Point, Point)] = []
         var circles: [(center: Point, radius: Double)] = []
@@ -410,14 +476,22 @@ enum RoomClearanceCrosscut {
                 ))
             }
         }
+        var result = pairs.map { Connector(first: $0.0, second: $0.1) }
         for leg in legs {
             let end = Geometry.add(leg.origin, Geometry.scale(leg.direction, leg.length))
             for anchor in [leg.origin, end] {
-                pairs += anchoredConnectors(anchor: anchor, leg: leg, vertices: vertices, edges: edges, shapes: shapes)
+                result += anchoredConnectors(
+                    anchor: anchor,
+                    leg: leg,
+                    vertices: vertices,
+                    edges: edges,
+                    circles: circles,
+                    shapes: shapes
+                )
             }
         }
-        pairs += RoomClearanceFlatFamilies.connectors(shapes, legs: legs)
-        return pairs
+        result += RoomClearanceFlatFamilies.connectors(shapes, legs: legs).map { Connector(first: $0.0, second: $0.1) }
+        return result
     }
 
     /// Route-constrained connectors through one leg endpoint.
@@ -426,8 +500,9 @@ enum RoomClearanceCrosscut {
         leg: Leg,
         vertices: [Point],
         edges: [(Point, Point)],
+        circles: [(center: Point, radius: Double)],
         shapes: [RoomClearanceShape]
-    ) -> [(Point, Point)] {
+    ) -> [Connector] {
         var pairs: [(Point, Point)] = []
         // Perpendicular crosscuts through the endpoint: consecutive boundary hits along the leg normal.
         let perpendicular = lineHits(origin: anchor, direction: Geometry.leftNormal(leg.direction), shapes: shapes)
@@ -454,7 +529,23 @@ enum RoomClearanceCrosscut {
                 pairs += RoomClearanceThroughAnchor.candidates(anchor: anchor, first: first, second: second)
             }
         }
-        return pairs
+        // Every crosscut through the anchor between a circle and an edge, and between two circles. Each family
+        // is complete over its stationary points and breakpoints, and its roots are isolated in double-double
+        // arithmetic, so its candidates carry the root rounding bound.
+        var result = pairs.map { Connector(first: $0.0, second: $0.1) }
+        for circle in circles {
+            for edge in edges {
+                result += RoomClearanceCircleAnchor.edgeCandidates(anchor: anchor, circle: circle, edge: edge)
+                    .map { Connector(first: $0.0, second: $0.1, uncertainty: rootUncertainty) }
+            }
+        }
+        for (index, first) in circles.enumerated() {
+            for second in circles[(index + 1)...] {
+                result += RoomClearanceCircleAnchor.circleCandidates(anchor: anchor, first: first, second: second)
+                    .map { Connector(first: $0.0, second: $0.1, uncertainty: rootUncertainty) }
+            }
+        }
+        return result
     }
 
     /// Every boundary hit of the line `origin + t * direction` with a polygon edge or circle, sorted by `t`.
@@ -545,6 +636,7 @@ enum RoomClearanceCrosscut {
         let second: Point
         let length: Double
         let leg: Int
+        let uncertainty: Double
 
         var normalizedSegment: RoomClearanceSegment {
             let (start, end) = Candidate.normalized(first, second)

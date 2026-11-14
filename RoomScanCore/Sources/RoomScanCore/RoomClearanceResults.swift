@@ -97,6 +97,8 @@ public enum RoomClearanceDiagnosticReason: String, Codable, Sendable, Equatable,
     case circleOutsideRoomBoundary
     /// A route station is blocked or has zero clear width. Such a route is never an approval.
     case noClearance
+    /// The certified enclosure of a route's clear width contains a band threshold, so no band is certified.
+    case uncertainWidth
     /// A lane bench or rack is absent from the scene, so the lane has no measurable geometry.
     case missingLaneGeometry
     /// A door's room side cannot be determined because both or neither side of the wall is in the room.

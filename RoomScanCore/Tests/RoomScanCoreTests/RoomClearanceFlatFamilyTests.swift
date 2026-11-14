@@ -53,7 +53,7 @@ final class RoomClearanceFlatFamilyTests: XCTestCase {
         let shapes = [try polygon("hole.a", corners.a), try polygon("hole.b", corners.b)]
         let legs = [RoomClearanceCrosscut.Leg(from: try Support.point(10, 60), to: try Support.point(11, 60))]
 
-        let witnesses = RoomClearanceCrosscut.connectors(shapes, legs: legs)
+        let witnesses = RoomClearanceCrosscut.connectors(shapes, legs: legs).map { ($0.first, $0.second) }
         let station = try Support.inches(10.25)
         let length = try Support.inches(2)
         let interior = witnesses.filter { pair in
@@ -96,8 +96,9 @@ final class RoomClearanceFlatFamilyTests: XCTestCase {
 
     /// A wall edge at z 61 and a diamond whose top vertex is at (120.3, 58.5) inches. The wall edge is not parallel
     /// to any diamond edge, so the family is not flat. The minimum is the perpendicular from that vertex to the
-    /// wall, length 2.5 inches at station 120.3 inside the leg from 119 to 121. Removing the vertex-to-projection
-    /// connectors removes this minimum.
+    /// wall, length 2.5 inches at station 120.3 inside the leg from 119 to 121. Three generators give that chord: the
+    /// vertex-to-edge projections, the closest points of edge pairs, and the flat-family vertex stations. Removing
+    /// the vertex-to-edge projections alone leaves the minimum, so the control removes all three.
     func testNonFlatInteriorStationMinimumIsARouteIndependentProjection() throws {
         let scene = try Support.room(floorHoles: [
             try floorHole("hole.wall", [(100, 61), (140, 61), (140, 62), (100, 62)]),
