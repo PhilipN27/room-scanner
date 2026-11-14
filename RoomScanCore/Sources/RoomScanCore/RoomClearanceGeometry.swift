@@ -398,10 +398,12 @@ enum RoomClearanceGeometry {
 
     /// Exact area of the intersection of convex bounds.
     ///
-    /// Each boundary is split where it crosses the other bounds. A piece counts when its midpoint lies
-    /// inside every other bound. Green's theorem then sums the counted pieces, traversed counterclockwise,
-    /// with no polygon approximation. Coincident bounds are merged first. Two coincident half-planes that
-    /// face opposite ways leave a line, which has zero area.
+    /// Each boundary is split at every contact with the other bounds. A crossing and a tangent point are both
+    /// breakpoints, and duplicate breakpoints collapse to one. A piece counts when its midpoint lies in the
+    /// closed region of every other bound. Because every tangent point is a breakpoint, no piece midpoint sits
+    /// on another bound's boundary unless the two bounds coincide, and coincident bounds are merged first.
+    /// Green's theorem then sums the counted pieces, traversed counterclockwise, with no polygon approximation.
+    /// Two coincident half-planes that face opposite ways leave a line, which has zero area.
     static func convexIntersectionArea(_ input: [ConvexBound]) -> Double {
         var bounds: [ConvexBound] = []
         for bound in input {
@@ -462,15 +464,15 @@ enum RoomClearanceGeometry {
         }
     }
 
-    /// Whether a point lies strictly inside a bound. Pieces are classified by midpoint, which never lies on
-    /// another bound unless the two bounds coincide, and coincident bounds are already merged.
-    private static func strictlyInside(_ point: Point, _ bound: ConvexBound) -> Bool {
+    /// Whether a point lies in the closed region of a bound. A point within `lengthTolerance` of the boundary
+    /// counts as on it. Pieces are classified by midpoint after every tangent contact became a breakpoint, so a
+    /// midpoint lies on another bound only where the two bounds coincide, and those are merged first.
+    private static func containsClosed(_ point: Point, _ bound: ConvexBound) -> Bool {
         switch bound {
         case let .disk(center, radius):
-            let offset = subtract(point, center)
-            return dot(offset, offset) < radius * radius
+            return distance(point, center) <= radius + lengthTolerance
         case let .halfPlane(origin, normal):
-            return dot(subtract(point, origin), normal) > 0
+            return dot(subtract(point, origin), normal) >= -lengthTolerance
         }
     }
 
@@ -478,7 +480,8 @@ enum RoomClearanceGeometry {
     private static func diskBoundaryArea(center: Point, radius: Double, others: [ConvexBound]) -> Double {
         let turn = 2 * Double.pi
         let crossings = others.flatMap { boundaryIntersections(.disk(center: center, radius: radius), $0) }
-        let starts = crossings.map { normalizedAngle(atan2($0.z - center.z, $0.x - center.x)) }.sorted()
+        let angles = crossings.map { normalizedAngle(atan2($0.z - center.z, $0.x - center.x)) }.sorted()
+        let starts = deduplicatedAngles(angles, tolerance: lengthTolerance / max(radius, lengthTolerance))
         let breakpoints = starts.isEmpty ? [0] : starts
         var area = 0.0
         for index in breakpoints.indices {
@@ -489,7 +492,7 @@ enum RoomClearanceGeometry {
             }
             let middle = (start + end) / 2
             let midpoint = add(center, Point(x: radius * cos(middle), z: radius * sin(middle)))
-            guard others.allSatisfy({ strictlyInside(midpoint, $0) }) else {
+            guard others.allSatisfy({ containsClosed(midpoint, $0) }) else {
                 continue
             }
             let startPoint = add(center, Point(x: radius * cos(start), z: radius * sin(start)))
@@ -504,10 +507,13 @@ enum RoomClearanceGeometry {
     private static func lineBoundaryArea(origin: Point, normal: Point, others: [ConvexBound]) -> Double {
         let direction = Point(x: normal.z, z: -normal.x)
         let line = ConvexBound.halfPlane(origin: origin, normal: normal)
-        let parameters = others
-            .flatMap { boundaryIntersections(line, $0) }
-            .map { dot(subtract($0, origin), direction) }
-            .sorted()
+        let parameters = deduplicatedBreakpoints(
+            others
+                .flatMap { boundaryIntersections(line, $0) }
+                .map { dot(subtract($0, origin), direction) }
+                .sorted(),
+            tolerance: lengthTolerance
+        )
         var area = 0.0
         for index in 0..<max(0, parameters.count - 1) {
             let start = parameters[index]
@@ -516,7 +522,7 @@ enum RoomClearanceGeometry {
                 continue
             }
             let middle = add(origin, scale(direction, (start + end) / 2))
-            guard others.allSatisfy({ strictlyInside(middle, $0) }) else {
+            guard others.allSatisfy({ containsClosed(middle, $0) }) else {
                 continue
             }
             let startPoint = add(origin, scale(direction, start))
@@ -526,8 +532,8 @@ enum RoomClearanceGeometry {
         return area
     }
 
-    /// Points where two bound boundaries meet. Tangent contacts are omitted, because they split no piece
-    /// with positive length.
+    /// Points where two bound boundaries meet. A tangent contact contributes its single point, so that
+    /// the boundary is split there and the midpoint of each piece stays off the other bound.
     private static func boundaryIntersections(_ first: ConvexBound, _ second: ConvexBound) -> [Point] {
         switch (first, second) {
         case let (.disk(firstCenter, firstRadius), .disk(secondCenter, secondRadius)):
@@ -541,28 +547,43 @@ enum RoomClearanceGeometry {
         }
     }
 
+    /// Circles that touch externally or internally, within `lengthTolerance`, meet at one point. Both
+    /// tangent cases return that point once. Crossing circles return their two points.
     private static func circleIntersections(_ firstCenter: Point, _ firstRadius: Double, _ secondCenter: Point, _ secondRadius: Double) -> [Point] {
         let delta = subtract(secondCenter, firstCenter)
         let separation = length(delta)
-        guard separation > lengthTolerance, separation < firstRadius + secondRadius, separation > abs(firstRadius - secondRadius) else {
+        guard separation > lengthTolerance else {
             return []
         }
         let along = (firstRadius * firstRadius - secondRadius * secondRadius + separation * separation) / (2 * separation)
+        let unit = scale(delta, 1 / separation)
+        let base = add(firstCenter, scale(unit, along))
+        let externalGap = abs(separation - (firstRadius + secondRadius))
+        let internalGap = abs(separation - abs(firstRadius - secondRadius))
+        if min(externalGap, internalGap) <= lengthTolerance {
+            return [base]
+        }
+        guard separation < firstRadius + secondRadius, separation > abs(firstRadius - secondRadius) else {
+            return []
+        }
         let squaredHeight = firstRadius * firstRadius - along * along
         guard squaredHeight > 0 else {
             return []
         }
         let height = squaredHeight.squareRoot()
-        let unit = scale(delta, 1 / separation)
-        let base = add(firstCenter, scale(unit, along))
         let normal = Point(x: -unit.z, z: unit.x)
         return [add(base, scale(normal, height)), subtract(base, scale(normal, height))]
     }
 
+    /// A line that stays `lengthTolerance` from tangent to a circle meets it at the foot of the center, once.
+    /// A line that crosses the circle returns its two points.
     private static func lineCircleIntersections(origin: Point, normal: Point, center: Point, radius: Double) -> [Point] {
         let direction = Point(x: normal.z, z: -normal.x)
         let offset = subtract(origin, center)
         let linear = dot(offset, direction)
+        if abs(abs(dot(offset, normal)) - radius) <= lengthTolerance {
+            return [add(origin, scale(direction, -linear))]
+        }
         let constant = dot(offset, offset) - radius * radius
         let discriminant = linear * linear - constant
         guard discriminant > 0 else {
@@ -570,6 +591,29 @@ enum RoomClearanceGeometry {
         }
         let root = discriminant.squareRoot()
         return [add(origin, scale(direction, -linear + root)), add(origin, scale(direction, -linear - root))]
+    }
+
+    /// Sorted breakpoints with duplicates removed. A value within `tolerance` of the previous kept value is the
+    /// same contact.
+    private static func deduplicatedBreakpoints(_ sorted: [Double], tolerance: Double) -> [Double] {
+        var kept: [Double] = []
+        for value in sorted {
+            if let last = kept.last, value - last <= tolerance {
+                continue
+            }
+            kept.append(value)
+        }
+        return kept
+    }
+
+    /// Sorted angles on a circle with duplicates removed. Angles that meet across the 0 and 2 pi seam are one
+    /// contact too.
+    private static func deduplicatedAngles(_ sorted: [Double], tolerance: Double) -> [Double] {
+        var kept = deduplicatedBreakpoints(sorted, tolerance: tolerance)
+        if kept.count > 1, kept[0] + 2 * Double.pi - kept[kept.count - 1] <= tolerance {
+            kept.removeLast()
+        }
+        return kept
     }
 
     private static func lineIntersections(_ firstOrigin: Point, _ firstNormal: Point, _ secondOrigin: Point, _ secondNormal: Point) -> [Point] {

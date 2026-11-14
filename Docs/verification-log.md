@@ -5000,3 +5000,112 @@ PBX file changed, so the unsigned iOS build was not required.
 
 Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-exact-provenance-fix/`.
 They are not committed.
+
+## 2026-11-14 — ArchViz Milestone 1 swing tangent partition fix (`m1-swing-tangent-partition-fix`)
+
+This entry fixes tangent-contact partitioning in the convex-sector intersection. It does not rewrite the entries
+above. Scope is VAL-CORE-027 (60-inch turning circles) and VAL-CORE-029 (door, safe, and refrigerator swing
+arcs). Core only: `RoomClearanceGeometry.swift`, plus two new test files,
+`RoomClearanceTangentPartitionTests.swift` and `RoomClearanceTangentMatrixTests.swift`. The app, PBX,
+`Package.swift`, `HostedService/`, publication V1, schema version, and threshold constants did not change.
+
+### Defect
+
+`RoomClearanceGeometry.convexIntersectionArea` decides swing, opposing-sweep, and turning collisions. Two defects
+combined.
+
+1. No breakpoint at a tangent contact. `circleIntersections` returned nothing unless the circles crossed strictly,
+   and `lineCircleIntersections` returned nothing unless the discriminant was positive. A tangent point therefore did
+   not split its boundary.
+2. Strict midpoint classification. Each piece counted only when its midpoint lay strictly inside every other bound
+   (`dot < r²`, `dot > 0`). When a piece midpoint landed on a tangent point, the result depended on float rounding.
+   A round column flush with a leaf line could report zero area. A disk tangent at the 45 degree bisector could
+   report a quarter-disk area, which is a false failure.
+
+### Change
+
+1. Tangent circle–circle contacts, external or internal within `lengthTolerance` (1e-9 m), return one breakpoint.
+   Tangent line–circle contacts return the foot of the center, once.
+2. Breakpoints are deduplicated. On a circle, angles that meet across the 0 and 2 pi seam count as one contact. Zero
+   length pieces are skipped, and the enclosing loop is kept.
+3. Pieces are classified against closed bounds. A disk counts a point within `lengthTolerance` of its boundary, and
+   a half-plane counts a point at or beyond its line minus `lengthTolerance`. Because tangent points are breakpoints,
+   a midpoint lies on another bound only where two bounds coincide. Coincident bounds are still merged first.
+4. Transverse intersections, the Green's-theorem sums, and the `emptyLine` case are unchanged.
+
+### Tests
+
+- `RoomClearanceTangentPartitionTests.swift` adds 14 geometry tests. They cover external and internal circle
+  tangency at every seam, line tangency on each side, corner contacts with duplicate breakpoints, the exact bisector
+  (interior, exterior, and epsilon lens), both leaf lines against cap closed forms, sub-`areaTolerance` epsilon that
+  stays unclamped, identical sectors, nested and shared-hinge sectors, opposite and adjacent quarters, opposing
+  sector contacts, and the 60-inch matrix.
+- `RoomClearanceTangentMatrixTests.swift` adds 5 validator tests with semantic IDs. They cover a round column at the
+  bisector (interior, exterior, and both epsilon lenses), a round column flush with the open leaf line and with the
+  closed leaf line (interior and exterior, with epsilon), an opposing-sweep matrix at exact external tangency, moved
+  apart, and moved together (lens), and a 60-inch turning circle on a 2 m door at the bisector and the open leaf line.
+- Expected areas are closed forms written in the tests: a full disk, zero, a circular segment, or the two-circle lens.
+  The lens is written out in the test file, not taken from `diskOverlapArea`.
+- No existing test was edited or weakened. The red run first exposed one closed-form error in my own new
+  fixture, a zero expectation for a contained quarter. That expectation was corrected to pi r² / 4 before the
+  fix was applied, and the production code was not changed to match it.
+
+### Commands and results
+
+Commands ran from the repository root on macOS (arm64). Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-swing-tangent-partition-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter RoomClearanceTangentPartitionTests`, before the fix (red) | 1 | 14 tests, 13 assertion failures in 7 methods (`red-tangent-partition.log`) |
+| Same filter after the fix | 0 | 14 tests, 0 failures (`green-attempt1-tangent-partition.log`) |
+| `swift test --filter RoomClearanceTangentMatrixTests` after the fix | 0 | 5 tests, 0 failures (`matrix-attempt1.log`) |
+| `swift test --filter RoomClearance` after the fix | 0 | 156 tests, 0 failures. The baseline was 137 (`fixed-roomclearance.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 832 tests, 0 failures, 39.6 s (`full-swift-test.log`). The entry above recorded 813 |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`unittest.log`) |
+| `git diff --check` | 0 | No whitespace errors |
+
+No compiler warnings appeared for `RoomClearanceGeometry.swift` or the new test files in the full run.
+
+### Mutation controls
+
+Each control copied a generated variant over the production file. It ran the filtered test class
+`RoomClearanceTangent`, then restored the fixed file. Every restore was checked with `cmp` and SHA-256. The fixed
+file's SHA-256 is `0aeb4e92a8c60050…`, which was matched after every control.
+
+| Control | Change | Exit | Result | Log |
+| --- | --- | --- | --- | --- |
+| M0, original code | HEAD geometry: strict classification and no tangent breakpoints | 1 | 19 assertion failures in 8 of 19 methods. The false red and false pass both reproduce | `control-M0-original.log` |
+| M1, strict classification restored | Closed tests changed back to `< r` and `> 0`, tangent breakpoints kept | 0 | 19 tests, 0 failures | `control-M1-strict-classification.log` |
+| M2, tangent breakpoints omitted | Both tangent branches return `[]`, closed classification kept | 1 | 58 assertion failures in 13 of 19 methods | `control-M2-omit-tangent-breakpoints.log` |
+
+M1 is not a red control for this fix, and I am reporting that as found. With tangent breakpoints present, no piece
+midpoint sits on another bound's boundary, so strict and closed tests agree. Strict classification only matters
+when the breakpoints are missing, which M0 and M2 show.
+
+### Evidence tier
+
+macOS Core XCTest on the final tree, Python verifier tests, the static scaffold, the guide verifier, and
+`git diff --check`. No Xcode app build, Simulator, physical device, or live provider run was performed. No app or
+PBX file changed, so the unsigned iOS build was not required.
+
+### Limits
+
+- Strict classification is not a red control on its own once tangent breakpoints exist (M1). The red controls
+  are M0 and M2.
+- The opposing-sweep external tangency passes on the original code because rounding happened to classify it
+  correctly. It guards the fix but does not reproduce the defect. The round-column and turning-circle bisector and
+  leaf-line matrices do reproduce it.
+- Closed-leaf-line round-column cases sit in a wall-hung door's host wall thickness. The scene validator accepted
+  them, and the swing predicate ignores walls, so they test the predicate, not a realistic placement. Closed-leaf
+  turning-circle contacts are omitted, because they would intrude the host wall.
+- Internal arc tangency between two opposing sweeps is covered at geometry level by the nested and opposite-quarter
+  cases, not in the validator matrix.
+- `lengthTolerance` is an absolute 1e-9 m. A displacement larger than that is a crossing, not a tangent. The 1e-8 m
+  epsilon case is therefore a crossing. Its positive area stays unclamped and is measured below `areaTolerance`.
+- The helper files for the controls were deleted after the run. Their logs remain.
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-swing-tangent-partition-fix/`.
+They are not committed.
