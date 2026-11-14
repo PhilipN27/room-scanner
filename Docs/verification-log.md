@@ -4876,3 +4876,127 @@ live-provider run was performed. No app or PBX file changed, so the unsigned iOS
   rechecking on another platform. The same caveat applies to the 30-degree fixture in the exact reconciliation.
 - The free-space contact optima limit in the circle-optimum entry is unchanged and still open.
 - Regression scenes are single scenes. They are not a proof for every scene.
+
+## 2026-11-14 — ArchViz Milestone 1 route exact provenance fix (`m1-route-exact-provenance-fix`)
+
+This entry adds a provenance fix to the exact axis-chord reconstruction. It does not rewrite the entries above.
+Scope is VAL-CORE-025 (exact band decisions) and VAL-CORE-026 (no false approval from a rebound endpoint). Core
+only: `RoomClearanceCrosscut.swift` and `RoomClearanceCircleRouteTests.swift`. The app, PBX, `Package.swift`,
+`HostedService/`, publication V1, schema version, and threshold constants did not change.
+
+### Disclosed case
+
+Lower circle A, horizontal edge B, and nearby circle C all sit on the station's x line at 100 inches (2.54 m).
+
+- Circle A: radius 0.25 m, center near 0.6 m, so its top is at z 0.85 m.
+- Edge B: a floor-hole edge at z 1.7643999999999997 m, one ulp below the bottom of C.
+- Circle C: radius 0.05 m, bottom at z 1.7644 m.
+
+The exact distance from A's top to B is 0.9143999999999998 m. That is a true shortfall from 0.9144 m (36 inches).
+The correct result is red `minimumFailure`, with identical lower and upper enclosures.
+
+The original geometry was not in the report that started this work. The test rebuilds it from the disclosed
+numbers and asserts the edge z value and the width, so the rebuilt fixture is pinned to them.
+
+### Cause
+
+Two defects combined in `resolvedAxisChord` and `circleAxisPoint`.
+
+1. Provenance order. Each endpoint tried `circleAxisPoint` before `hasExactFreeCoordinate`. B's endpoint lies
+   within `rootUncertainty` of C's bottom, so it was rebound to 1.7644 m. That turned the 0.9143999999999998 m
+   shortfall into a 0.9144 m exact chord, which is amber. An endpoint whose polygon provenance is already exact must
+   keep its own coordinates.
+2. Axis drift. A's top and B's endpoint sit on the shared x line at about 2.5400000000000014 m and
+   2.5399999999999996 m, a few ulps apart. The exact `==` axis test rejected the pair as non-axis. The lower
+   enclosure kept a 1e-12 m bound, so HEAD returned lower 0.9143999999989998, upper 0.9144, and
+   `notEvaluated(uncertainWidth)`.
+
+The false amber is therefore latent in HEAD. HEAD's exact-equality guard hides it by returning `uncertainWidth`.
+Any axis tolerance that admits this pair exposes it. The drift was found by measurement, not from the disclosed
+numbers.
+
+### Change
+
+1. `resolvedAxisChord` keeps an endpoint whose free coordinate `hasExactFreeCoordinate` proves. Only an unproven
+   endpoint tries `circleAxisPoint`. Otherwise the chord is not exact.
+2. Both axis comparisons use `abs(difference) <= rootUncertainty`: the chord's shared fixed coordinate, and the
+   circle center line in `circleAxisPoint`.
+3. `circleAxisPoint` sets the fixed coordinate to the center's exact coordinate, so the reconstructed point lies
+   exactly on the center line.
+
+The tolerance only decides whether two coordinates lie on one line. It does not change a width, a threshold, or an
+enclosure check. The earlier statement that no tolerance was added to a width or a threshold still holds.
+
+### Tests
+
+- Added `testNearbyCircleCannotRebindSubThresholdEdgeEndpoint` to `RoomClearanceCircleRouteTests.swift`. It asserts
+  the stored width, the lower and upper enclosures (each 0.9143999999999998), the measured width, red,
+  `minimumFailure`, and that a segment endpoint keeps z 1.7643999999999997. The file now has 10 tests.
+- `bandScene` gained a `nearbyColumns` parameter with an empty default, so existing callers are unchanged.
+- No existing test was edited or weakened.
+
+### Commands and results
+
+Commands ran from the repository root on macOS (arm64). Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-exact-provenance-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| Focused new test on the HEAD crosscut (red control) | 1 | 3 failures: lower enclosure 0.9143999999989998, upper enclosure 0.9144, and `notEvaluated(uncertainWidth)`. Not amber (`red-control-before-fix.log`) |
+| Focused new test after the fix | 0 | 1 test, 0 failures (`green-attempt-2.log`) |
+| `swift test --filter RoomClearance` after the fix | 0 | 137 tests, 0 failures (`clearance-after-fix.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 813 tests, 0 failures, 39.6 s (`core-swift-test-full.log`). The entry above recorded 812 |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 guides, 0 findings (`agent-guides.log`). This verifier file was already untracked before this change and is not part of this commit |
+| `git diff --check` | 0 | No whitespace errors |
+
+### Mutation controls
+
+A scratch helper changed one production file. It checked that the old text occurred exactly once, ran the filtered
+test, and restored the saved bytes. It then compared the restored file with the saved copy. The helper, its specs,
+and its backups were deleted after the run. Their logs remain.
+
+| Control | Change | Exit | Result | Restore |
+| --- | --- | --- | --- | --- |
+| M-prov, provenance removed | `circleAxisPoint` tried before `hasExactFreeCoordinate` | 1 | Width 0.9144, amber, `minimumCompliant`. 7 assertion failures in the new test. The false amber returns (`mutation-M-prov-removal.log`) | Byte-identical, SHA-256 matched |
+| M-tol, exact axis matching restored | Both `<= rootUncertainty` checks changed back to `==` | 1 | Lower enclosure 0.9143999999989998. 1 failure (`mutation-M-tol-exact-axis.log`) | Byte-identical, SHA-256 matched |
+
+The production file matched the saved fixed copy after the last control.
+
+### Clarification: open-segment third-obstacle contacts
+
+The Limits bullet in the circle-optimum entry says a minimum constrained by a third obstacle "can touch that
+obstacle's vertex, or be tangent to a third circle, at an interior point of the chord." That wording is imprecise.
+Such contacts are invalid crosscuts, not free-space optima.
+
+`isFreeCrosscut` rejects a candidate when its open segment, for 0 < t < 1, meets any obstruction boundary. A polygon
+edge that crosses or touches the segment at an interior parameter (within tolerance) rejects it, and so does a
+collinear overlap. A circle rejects it when the segment passes within its radius plus tolerance of the center. A
+third obstacle that touches a chord's interior, at a vertex or tangent to a circle, therefore makes that chord
+invalid. It cannot be the free-space minimum.
+
+What stays open is narrower. `isFreeCrosscut` allows contact at chord endpoints, because endpoints need only lie
+outside obstruction interiors. The enumeration covers only some of those endpoint contacts, as the circle-optimum
+entry's Limits states. If the minimum over valid chords is reached only in a limit where the chord touches a third
+obstacle, the reported value could differ from that infimum. That case is unverified. No counterexample has been
+built, and this entry does not claim it is covered.
+
+### Evidence tier
+
+macOS Core XCTest on the final tree, Python verifier tests, the static scaffold, the guide verifier, and
+`git diff --check`. No Xcode app build, Simulator, physical device, or live provider run was performed. No app or
+PBX file changed, so the unsigned iOS build was not required.
+
+### Limits
+
+- The disclosed fixture is rebuilt from the disclosed numbers. The test pins the edge z and the width, but the
+  original geometry was not available to check against.
+- The axis tolerance is the crosscut's `rootUncertainty` (1e-12 m). It was chosen to cover the few-ulp drift found
+  by measurement on this host.
+- Expected binary values rely on IEEE double rounding on this arm64 host, as in the exact-certification entry.
+- Regression coverage is a single scene. It is not a proof for every scene.
+- The free-space contact limit above is narrowed. It remains open and unverified.
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-exact-provenance-fix/`.
+They are not committed.

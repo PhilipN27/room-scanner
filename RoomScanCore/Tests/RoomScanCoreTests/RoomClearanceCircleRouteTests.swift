@@ -184,7 +184,11 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
     private let bandRadius = 0.25
     private let bandCenterNear = 0.6
 
-    private func bandScene(centerZ: Double, edgeZ: Double) throws -> RoomArchitecturalScene {
+    private func bandScene(
+        centerZ: Double,
+        edgeZ: Double,
+        nearbyColumns: [RoomArchitecturalColumn] = []
+    ) throws -> RoomArchitecturalScene {
         let thickness = try Support.inches(2)
         let hole = RoomArchitecturalFootprintHole(
             id: try Support.identifier("hole.edge"),
@@ -200,6 +204,7 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
         return try Support.room(
             floorHoles: [hole],
             columns: [try Support.roundColumn("column.round", centerMeters: center, diameterMeters: 2 * bandRadius)]
+                + nearbyColumns
         )
     }
 
@@ -376,6 +381,51 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
             XCTAssertEqual(measurement.color, testCase.color, testCase.name)
             XCTAssertEqual(measurement.label, testCase.label, testCase.name)
         }
+    }
+
+    /// Provenance control. Edge B sits at `1.7643999999999997`, one ulp below the bottom `1.7644` of circle C, and C
+    /// shares the station's x line. The exact chord from A's top to B is 0.9143999999999998 m, a true shortfall. An
+    /// axis reconstruction that tried C first would rebind B's endpoint to C's bottom, which is a 0.9144 m exact chord
+    /// and amber. B's endpoint is an exact polygon edge point, so its provenance keeps it at the edge: red, with
+    /// identical lower and upper enclosures.
+    func testNearbyCircleCannotRebindSubThresholdEdgeEndpoint() throws {
+        let width = 0.9143999999999998
+        let fixture = try XCTUnwrap(bandEdge(width: width), "no exact edge exists for the shortfall")
+        let edgeZ = fixture.edgeZ
+        XCTAssertEqual(edgeZ, 1.7643999999999997)
+        let bottom = edgeZ.nextUp
+        XCTAssertEqual(bottom, 1.7644)
+
+        let nearbyRadius = 0.05
+        let nearby = try Support.roundColumn(
+            "column.nearby",
+            centerMeters: RoomArchitecturalPlanPoint(x: try Support.inches(100), z: bottom + nearbyRadius),
+            diameterMeters: 2 * nearbyRadius
+        )
+        XCTAssertEqual(nearby.center.z - nearbyRadius, bottom)
+
+        let scene = try bandScene(centerZ: fixture.centerZ, edgeZ: edgeZ, nearbyColumns: [nearby])
+        let stationRoute = try route([(100, 60), (200, 60)])
+        let crosscut = try bandCrosscut(scene, route: stationRoute)
+
+        XCTAssertEqual(crosscut.lengthMeters, width, "stored width")
+        XCTAssertEqual(crosscut.lowerBoundMeters, width, "lower enclosure")
+        XCTAssertEqual(crosscut.upperBoundMeters, width, "upper enclosure")
+
+        let result = RoomClearanceValidator.evaluatePublicRoute(
+            id: try Support.identifier("route.main"),
+            waypoints: stationRoute,
+            in: scene
+        )
+        let measurement = try XCTUnwrap(result.measurement, "expected an evaluated result, got \(result.outcome)")
+        XCTAssertEqual(measurement.measuredMeters, width, "measured width")
+        XCTAssertEqual(measurement.color, .red)
+        XCTAssertEqual(measurement.label, .minimumFailure)
+        let segment = try XCTUnwrap(measurement.segments.first)
+        XCTAssertTrue(
+            segment.start.z == edgeZ || segment.end.z == edgeZ,
+            "the crosscut must keep the exact polygon edge endpoint at z \(edgeZ)"
+        )
     }
 
     // MARK: Circle-circle minimum through a station

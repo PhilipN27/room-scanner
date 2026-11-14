@@ -104,25 +104,29 @@ enum RoomClearanceCrosscut {
 
     /// Reconstructs an axis-aligned chord from original canonical geometry, so that it can be exact.
     ///
-    /// A chord is axis-aligned when both endpoints share one coordinate exactly. Along that line, a circle whose
-    /// center shares the coordinate has boundary points exactly at `center ± radius` on the free coordinate. An
-    /// endpoint on that boundary is replaced by the reconstructed point, because the rounding of a root or a
-    /// trigonometric endpoint is not part of the geometry. The chord is exact when each endpoint's free coordinate
-    /// is exact: a reconstructed circle point, a polygon vertex, or a point on a polygon edge that is constant along
-    /// the free coordinate. Any other chord is returned unchanged, so it keeps its rounding bound.
+    /// A chord is axis-aligned when both endpoints share one coordinate within `rootUncertainty`. Along that line, a
+    /// circle whose center shares the coordinate has boundary points exactly at `center ± radius` on the free coordinate. An
+    /// endpoint whose free coordinate is proven by polygon provenance keeps its own coordinates. Only an endpoint
+    /// without that proof is replaced by the reconstructed circle point, because the rounding of a root or a
+    /// trigonometric endpoint is not part of the geometry. A nearby circle therefore cannot rebind an exact polygon
+    /// edge. The chord is exact when each endpoint's free coordinate is exact: a polygon vertex, a point on a polygon
+    /// edge that is constant along the free coordinate, or a reconstructed circle point. Any other chord is returned
+    /// unchanged, so it keeps its rounding bound.
     private static func resolvedAxisChord(_ connector: Connector, shapes: [RoomClearanceShape]) -> AxisResolution {
         for fixed in [PlanAxis.x, PlanAxis.z] {
-            guard connector.first.coordinate(fixed) == connector.second.coordinate(fixed) else {
+            guard abs(connector.first.coordinate(fixed) - connector.second.coordinate(fixed)) <= rootUncertainty else {
                 continue
             }
             var endpoints: [Point] = []
             var isExact = true
             for endpoint in [connector.first, connector.second] {
-                if let reconstructed = circleAxisPoint(of: endpoint, fixed: fixed, shapes: shapes) {
+                if hasExactFreeCoordinate(endpoint, fixed: fixed, shapes: shapes) {
+                    endpoints.append(endpoint)
+                } else if let reconstructed = circleAxisPoint(of: endpoint, fixed: fixed, shapes: shapes) {
                     endpoints.append(reconstructed)
                 } else {
                     endpoints.append(endpoint)
-                    isExact = isExact && hasExactFreeCoordinate(endpoint, fixed: fixed, shapes: shapes)
+                    isExact = false
                 }
             }
             if isExact {
@@ -133,13 +137,14 @@ enum RoomClearanceCrosscut {
     }
 
     /// The exact boundary point of a circle on the center line through `endpoint`, or nil when no circle's center
-    /// line passes through it. An endpoint within `rootUncertainty` of that boundary is the same point, so it is
-    /// replaced by `center ± radius` on the free coordinate.
+    /// line passes through it. An endpoint within `rootUncertainty` of that line and of the boundary is the same
+    /// point, so it is replaced by the exact point on the line: the center's coordinate on the fixed axis and
+    /// `center ± radius` on the free coordinate.
     private static func circleAxisPoint(of endpoint: Point, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> Point? {
         let free = fixed.other
         for shape in shapes {
             guard case let .circle(center, radius, _) = shape,
-                  center.coordinate(fixed) == endpoint.coordinate(fixed)
+                  abs(center.coordinate(fixed) - endpoint.coordinate(fixed)) <= rootUncertainty
             else {
                 continue
             }
@@ -148,7 +153,7 @@ enum RoomClearanceCrosscut {
                 continue
             }
             let boundary = offset >= 0 ? center.coordinate(free) + radius : center.coordinate(free) - radius
-            return endpoint.replacing(free, with: boundary)
+            return endpoint.replacing(fixed, with: center.coordinate(fixed)).replacing(free, with: boundary)
         }
         return nil
     }
