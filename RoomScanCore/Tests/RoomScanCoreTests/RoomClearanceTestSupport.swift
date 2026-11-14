@@ -327,6 +327,18 @@ enum RoomClearanceTestSupport {
         )
     }
 
+    /// A round column whose center and diameter are already canonical: meters, with no inch conversion.
+    static func roundColumn(_ name: String, centerMeters: RoomArchitecturalPlanPoint, diameterMeters: Double) throws -> RoomArchitecturalColumn {
+        RoomArchitecturalColumn(
+            id: try identifier(name),
+            section: .round(RoomArchitecturalRoundSection(diameterMeters: diameterMeters)),
+            center: centerMeters,
+            baseElevationMeters: 0,
+            heightMeters: try inches(96),
+            materialID: try identifier(RoomArchitecturalSceneFixtures.metalMaterial)
+        )
+    }
+
     // MARK: Fixtures
 
     /// A placed catalog fixture with its catalog material slots and an optional declared swing.

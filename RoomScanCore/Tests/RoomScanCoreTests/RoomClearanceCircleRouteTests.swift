@@ -176,53 +176,206 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
 
     // MARK: Band thresholds through a circle station
 
-    /// The vertical chord through the station X at (100, 60) inches runs from the edge at z `edgeZ` to the column top at
-    /// z 50 inches. Its length is `edgeZ - 50` inches, and the chord is symmetric about x 100, so it is stationary.
-    private func thresholdScene(edgeZ: Double) throws -> RoomArchitecturalScene {
-        try Support.room(
-            floorHoles: [try floorHole("hole.edge", [(80, edgeZ), (120, edgeZ), (120, edgeZ + 2), (80, edgeZ + 2)])],
-            columns: [try Support.roundColumn("column.round", centerX: 100, centerZ: 30, diameterInches: 40)]
+    /// Band fixtures are canonical-meter geometry with no inch conversion. The column radius is 0.25 m, so
+    /// `centerZ + radius` is exact, and the top stays in [0.5, 1) m. There the ulp grid is fine enough for a center
+    /// search to reach each edge with `edge - top == width` exactly. The vertical chord through the station X at
+    /// (100, 60) inches runs from the column top at 0.85 m up to the edge, and it crosses the route at 1.524 m.
+    /// It is symmetric about x 100, so it is stationary.
+    private let bandRadius = 0.25
+    private let bandCenterNear = 0.6
+
+    private func bandScene(centerZ: Double, edgeZ: Double) throws -> RoomArchitecturalScene {
+        let thickness = try Support.inches(2)
+        let hole = RoomArchitecturalFootprintHole(
+            id: try Support.identifier("hole.edge"),
+            kind: .obstruction,
+            polygonCorners: [
+                RoomArchitecturalPlanPoint(x: try Support.inches(80), z: edgeZ),
+                RoomArchitecturalPlanPoint(x: try Support.inches(120), z: edgeZ),
+                RoomArchitecturalPlanPoint(x: try Support.inches(120), z: edgeZ + thickness),
+                RoomArchitecturalPlanPoint(x: try Support.inches(80), z: edgeZ + thickness)
+            ]
+        )
+        let center = RoomArchitecturalPlanPoint(x: try Support.inches(100), z: centerZ)
+        return try Support.room(
+            floorHoles: [hole],
+            columns: [try Support.roundColumn("column.round", centerMeters: center, diameterMeters: 2 * bandRadius)]
         )
     }
 
-    /// The width is exactly the 36-inch minimum threshold. The certified enclosure of a root-isolated width
-    /// contains the threshold, so no band is certified: the route fails closed and is not green.
-    func testWidthOnTheMinimumThresholdFailsClosedThroughCircleStation() throws {
-        let result = RoomClearanceValidator.evaluatePublicRoute(
-            id: try Support.identifier("route.main"),
-            waypoints: try route([(100, 60), (200, 60)]),
-            in: try thresholdScene(edgeZ: 86)
-        )
-
-        Support.assertNotEvaluated(result, .uncertainWidth)
+    /// The edge for a chord of exactly `width`. Centers are searched by whole ulps from `bandCenterNear`, and the first
+    /// center whose top `centerZ + radius` gives `edge - top == width` in binary arithmetic is used. The crosscut takes
+    /// the top from the same expression, so its stored width is `width` itself.
+    private func bandEdge(width: Double) -> (centerZ: Double, edgeZ: Double)? {
+        var candidates = [bandCenterNear]
+        var up = bandCenterNear
+        var down = bandCenterNear
+        for _ in 0..<400 {
+            up = up.nextUp
+            down = down.nextDown
+            candidates += [up, down]
+        }
+        for centerZ in candidates {
+            let top = centerZ + bandRadius
+            let edgeZ = top + width
+            if edgeZ - top == width {
+                return (centerZ, edgeZ)
+            }
+        }
+        return nil
     }
 
-    /// One millionth of an inch above the threshold is far outside the enclosure, so the band is exact: compliant.
-    func testWidthJustAboveTheMinimumThresholdIsExactlyCompliant() throws {
-        let result = RoomClearanceValidator.evaluatePublicRoute(
-            id: try Support.identifier("route.main"),
-            waypoints: try route([(100, 60), (200, 60)]),
-            in: try thresholdScene(edgeZ: 86.000001)
-        )
-
-        let measurement = try XCTUnwrap(result.measurement, "Expected an evaluated result, got \(result.outcome)")
-        try Support.assertMeters(measurement.measuredMeters, inches: 36.000001)
-        XCTAssertEqual(measurement.color, .amber)
-        XCTAssertEqual(measurement.label, .minimumCompliant)
+    private func bandCrosscut(_ scene: RoomArchitecturalScene, route stationRoute: [RoomArchitecturalPlanPoint]) throws -> RoomClearanceCrosscut.Result {
+        let obstacles = RoomClearanceObstacles(scene: scene)
+        let legs = zip(stationRoute, stationRoute.dropFirst()).map { RoomClearanceCrosscut.Leg(from: $0.0, to: $0.1) }
+        return try XCTUnwrap(RoomClearanceCrosscut.minimum(legs: legs, shapes: obstacles.shapes, isInRoom: obstacles.isInRoom))
     }
 
-    /// One millionth of an inch below the threshold is a failure, and no tolerance moves it into the compliant band.
-    func testWidthJustBelowTheMinimumThresholdIsExactlyAFailure() throws {
+    /// Checks the stored width and its enclosure before the band. The enclosure must be the single exact width, so a
+    /// rounding bound on the fixture would fail here before any band comparison.
+    private func assertExactBand(
+        width: Double,
+        color: RoomClearanceColor,
+        label: RoomClearanceLabel,
+        _ name: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let fixture = try XCTUnwrap(bandEdge(width: width), "\(name): no exact edge exists", file: file, line: line)
+        let scene = try bandScene(centerZ: fixture.centerZ, edgeZ: fixture.edgeZ)
+        let stationRoute = try route([(100, 60), (200, 60)])
+        let crosscut = try bandCrosscut(scene, route: stationRoute)
+
+        XCTAssertEqual(crosscut.lengthMeters, width, "\(name): stored width", file: file, line: line)
+        XCTAssertEqual(crosscut.lowerBoundMeters, width, "\(name): lower enclosure", file: file, line: line)
+        XCTAssertEqual(crosscut.upperBoundMeters, width, "\(name): upper enclosure", file: file, line: line)
+
         let result = RoomClearanceValidator.evaluatePublicRoute(
             id: try Support.identifier("route.main"),
-            waypoints: try route([(100, 60), (200, 60)]),
-            in: try thresholdScene(edgeZ: 85.999999)
+            waypoints: stationRoute,
+            in: scene
         )
+        let measurement = try XCTUnwrap(result.measurement, "\(name): expected an evaluated result, got \(result.outcome)", file: file, line: line)
+        XCTAssertEqual(measurement.measuredMeters, width, "\(name): measured width", file: file, line: line)
+        XCTAssertEqual(measurement.color, color, name, file: file, line: line)
+        XCTAssertEqual(measurement.label, label, name, file: file, line: line)
+    }
 
-        let measurement = try XCTUnwrap(result.measurement, "Expected an evaluated result, got \(result.outcome)")
-        try Support.assertMeters(measurement.measuredMeters, inches: 35.999999)
-        XCTAssertEqual(measurement.color, .red)
-        XCTAssertEqual(measurement.label, .minimumFailure)
+    /// A tilted edge makes the minimum the perpendicular from the column center to the edge. Its endpoint on the
+    /// column comes from a square root and is not axis-aligned, so the crosscut carries a rounding enclosure of
+    /// `rootUncertainty` around its computed width. Each tilted edge sits at `radius + width` from the center.
+    private let tiltNormal = (x: 0.28, z: 0.96)
+    private let tiltDirection = (x: 0.96, z: -0.28)
+    private let tiltHalfSpan = 0.2
+    private let tiltThickness = 0.02
+
+    private func tiltedScene(width: Double) throws -> RoomArchitecturalScene {
+        let cx = try Support.inches(100)
+        let cz = bandCenterNear
+        let distance = bandRadius + width
+        let px = cx + distance * tiltNormal.x
+        let pz = cz + distance * tiltNormal.z
+        func corner(along: Double, across: Double) -> RoomArchitecturalPlanPoint {
+            RoomArchitecturalPlanPoint(
+                x: px + along * tiltDirection.x + across * tiltNormal.x,
+                z: pz + along * tiltDirection.z + across * tiltNormal.z
+            )
+        }
+        let hole = RoomArchitecturalFootprintHole(
+            id: try Support.identifier("hole.edge"),
+            kind: .obstruction,
+            polygonCorners: [
+                corner(along: -tiltHalfSpan, across: 0),
+                corner(along: tiltHalfSpan, across: 0),
+                corner(along: tiltHalfSpan, across: tiltThickness),
+                corner(along: -tiltHalfSpan, across: tiltThickness)
+            ]
+        )
+        return try Support.room(
+            floorHoles: [hole],
+            columns: [try Support.roundColumn(
+                "column.round",
+                centerMeters: RoomArchitecturalPlanPoint(x: cx, z: cz),
+                diameterMeters: 2 * bandRadius
+            )]
+        )
+    }
+
+    private func evaluateStation(_ scene: RoomArchitecturalScene) throws -> RoomClearanceResult {
+        RoomClearanceValidator.evaluatePublicRoute(
+            id: try Support.identifier("route.main"),
+            waypoints: try route([(100, 60), (200, 60)]),
+            in: scene
+        )
+    }
+
+    /// 36 inches is 0.9144 m. Its next binary value below is a true shortfall and is red. The exact value and its next
+    /// binary value above form the first compliant band. The former inch-built column (center 30 inches, diameter 40
+    /// inches) measured 0.9144000000000001, so it could not test the exact threshold.
+    func testThirtySixInchBandIsExactAtTheThresholdAndItsNeighbours() throws {
+        try assertExactBand(width: 0.9144.nextDown, color: .red, label: .minimumFailure, "36 inches, next binary value below")
+        try assertExactBand(width: 0.9144, color: .amber, label: .minimumCompliant, "36 inches exactly")
+        try assertExactBand(width: 0.9144.nextUp, color: .amber, label: .minimumCompliant, "36 inches, next binary value above")
+    }
+
+    /// 42 inches is 1.0668 m, the warning threshold. Its next binary value below is still compliant.
+    func testFortyTwoInchBandIsExactAtTheThresholdAndItsNeighbours() throws {
+        try assertExactBand(width: 1.0668.nextDown, color: .amber, label: .minimumCompliant, "42 inches, next binary value below")
+        try assertExactBand(width: 1.0668, color: .amber, label: .warning, "42 inches exactly")
+        try assertExactBand(width: 1.0668.nextUp, color: .amber, label: .warning, "42 inches, next binary value above")
+    }
+
+    /// 48 inches is 1.2192 m, the optimal threshold. Its next binary value below is still warning.
+    func testFortyEightInchBandIsExactAtTheThresholdAndItsNeighbours() throws {
+        try assertExactBand(width: 1.2192.nextDown, color: .amber, label: .warning, "48 inches, next binary value below")
+        try assertExactBand(width: 1.2192, color: .green, label: .optimal, "48 inches exactly")
+        try assertExactBand(width: 1.2192.nextUp, color: .green, label: .optimal, "48 inches, next binary value above")
+    }
+
+    /// Genuine straddle. The computed width of the tilted perpendicular lies within rounding of 36 inches, so its
+    /// enclosure contains the threshold for all three neighbors. The route must fail closed with `uncertainWidth`.
+    func testTiltedRootChordAtThirtySixInchesStaysUncertain() throws {
+        let stationRoute = try route([(100, 60), (200, 60)])
+        let cases: [(name: String, width: Double)] = [
+            ("36 inches", 0.9144),
+            ("36 inches, next binary value below", 0.9144.nextDown),
+            ("36 inches, next binary value above", 0.9144.nextUp)
+        ]
+        for testCase in cases {
+            let scene = try tiltedScene(width: testCase.width)
+            let crosscut = try bandCrosscut(scene, route: stationRoute)
+            XCTAssertLessThan(crosscut.lowerBoundMeters, crosscut.upperBoundMeters, testCase.name)
+            XCTAssertLessThanOrEqual(crosscut.lowerBoundMeters, 0.9144, testCase.name)
+            XCTAssertGreaterThanOrEqual(crosscut.upperBoundMeters, 0.9144, testCase.name)
+            Support.assertNotEvaluated(try evaluateStation(scene), .uncertainWidth)
+        }
+    }
+
+    /// A true shortfall of 1e-10 m lies outside the tilted enclosure, so the width decides the band: red. The same
+    /// excess above the threshold is compliant. The enclosure check does not hide either decision.
+    func testTiltedRootChordOutsideTheEnclosureDecidesItsBand() throws {
+        let stationRoute = try route([(100, 60), (200, 60)])
+        let shortfall = 0.9144 - 1e-10
+        let excess = 0.9144 + 1e-10
+        let cases: [(name: String, width: Double, color: RoomClearanceColor, label: RoomClearanceLabel)] = [
+            ("36 inches minus 1e-10 m", shortfall, .red, .minimumFailure),
+            ("36 inches plus 1e-10 m", excess, .amber, .minimumCompliant)
+        ]
+        for testCase in cases {
+            let scene = try tiltedScene(width: testCase.width)
+            let crosscut = try bandCrosscut(scene, route: stationRoute)
+            XCTAssertEqual(crosscut.lengthMeters, testCase.width, accuracy: 1e-12, testCase.name)
+            XCTAssertLessThan(crosscut.lowerBoundMeters, crosscut.upperBoundMeters, testCase.name)
+            XCTAssertTrue(crosscut.upperBoundMeters < 0.9144 || crosscut.lowerBoundMeters > 0.9144, testCase.name)
+
+            let measurement = try XCTUnwrap(
+                try evaluateStation(scene).measurement,
+                "\(testCase.name): expected an evaluated result"
+            )
+            XCTAssertEqual(measurement.measuredMeters, testCase.width, accuracy: 1e-12, testCase.name)
+            XCTAssertEqual(measurement.color, testCase.color, testCase.name)
+            XCTAssertEqual(measurement.label, testCase.label, testCase.name)
+        }
     }
 
     // MARK: Circle-circle minimum through a station

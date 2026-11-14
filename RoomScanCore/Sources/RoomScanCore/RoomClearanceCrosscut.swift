@@ -92,6 +92,92 @@ enum RoomClearanceCrosscut {
         }
     }
 
+    // MARK: Exact axis chords
+
+    /// A candidate's endpoints after axis reconstruction. `isExact` is true only when both endpoints are exact
+    /// canonical values, so the measured length carries no rounding bound. Otherwise the endpoints are unchanged.
+    private struct AxisResolution {
+        let first: Point
+        let second: Point
+        let isExact: Bool
+    }
+
+    /// Reconstructs an axis-aligned chord from original canonical geometry, so that it can be exact.
+    ///
+    /// A chord is axis-aligned when both endpoints share one coordinate exactly. Along that line, a circle whose
+    /// center shares the coordinate has boundary points exactly at `center ± radius` on the free coordinate. An
+    /// endpoint on that boundary is replaced by the reconstructed point, because the rounding of a root or a
+    /// trigonometric endpoint is not part of the geometry. The chord is exact when each endpoint's free coordinate
+    /// is exact: a reconstructed circle point, a polygon vertex, or a point on a polygon edge that is constant along
+    /// the free coordinate. Any other chord is returned unchanged, so it keeps its rounding bound.
+    private static func resolvedAxisChord(_ connector: Connector, shapes: [RoomClearanceShape]) -> AxisResolution {
+        for fixed in [PlanAxis.x, PlanAxis.z] {
+            guard connector.first.coordinate(fixed) == connector.second.coordinate(fixed) else {
+                continue
+            }
+            var endpoints: [Point] = []
+            var isExact = true
+            for endpoint in [connector.first, connector.second] {
+                if let reconstructed = circleAxisPoint(of: endpoint, fixed: fixed, shapes: shapes) {
+                    endpoints.append(reconstructed)
+                } else {
+                    endpoints.append(endpoint)
+                    isExact = isExact && hasExactFreeCoordinate(endpoint, fixed: fixed, shapes: shapes)
+                }
+            }
+            if isExact {
+                return AxisResolution(first: endpoints[0], second: endpoints[1], isExact: true)
+            }
+        }
+        return AxisResolution(first: connector.first, second: connector.second, isExact: false)
+    }
+
+    /// The exact boundary point of a circle on the center line through `endpoint`, or nil when no circle's center
+    /// line passes through it. An endpoint within `rootUncertainty` of that boundary is the same point, so it is
+    /// replaced by `center ± radius` on the free coordinate.
+    private static func circleAxisPoint(of endpoint: Point, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> Point? {
+        let free = fixed.other
+        for shape in shapes {
+            guard case let .circle(center, radius, _) = shape,
+                  center.coordinate(fixed) == endpoint.coordinate(fixed)
+            else {
+                continue
+            }
+            let offset = endpoint.coordinate(free) - center.coordinate(free)
+            guard abs(abs(offset) - radius) <= rootUncertainty else {
+                continue
+            }
+            let boundary = offset >= 0 ? center.coordinate(free) + radius : center.coordinate(free) - radius
+            return endpoint.replacing(free, with: boundary)
+        }
+        return nil
+    }
+
+    /// True when the endpoint's free coordinate is an exact canonical value: it is a polygon vertex, or it lies on a
+    /// polygon edge whose free coordinate is the same constant and whose span covers the endpoint's fixed coordinate.
+    private static func hasExactFreeCoordinate(_ endpoint: Point, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> Bool {
+        let free = fixed.other
+        for shape in shapes {
+            guard case let .polygon(corners, _, _) = shape else {
+                continue
+            }
+            if corners.contains(endpoint) {
+                return true
+            }
+            for (start, end) in Geometry.edges(of: corners) {
+                guard start.coordinate(free) == end.coordinate(free), start.coordinate(free) == endpoint.coordinate(free) else {
+                    continue
+                }
+                let low = min(start.coordinate(fixed), end.coordinate(fixed))
+                let high = max(start.coordinate(fixed), end.coordinate(fixed))
+                if low <= endpoint.coordinate(fixed), endpoint.coordinate(fixed) <= high {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     // MARK: Minimum crosscut
 
     /// The minimum valid crosscut across all route legs, or nil when no valid crosscut exists.
@@ -102,16 +188,17 @@ enum RoomClearanceCrosscut {
     static func minimum(legs: [Leg], shapes: [RoomClearanceShape], isInRoom: (Point) -> Bool) -> Result? {
         var candidates: [Candidate] = []
         for connector in connectors(shapes, legs: legs) {
-            let length = Geometry.distance(connector.first, connector.second)
-            guard length > tolerance, let leg = crossedLeg(connector.first, connector.second, legs: legs) else {
+            let resolution = resolvedAxisChord(connector, shapes: shapes)
+            let length = Geometry.distance(resolution.first, resolution.second)
+            guard length > tolerance, let leg = crossedLeg(resolution.first, resolution.second, legs: legs) else {
                 continue
             }
             candidates.append(Candidate(
-                first: connector.first,
-                second: connector.second,
+                first: resolution.first,
+                second: resolution.second,
                 length: length,
                 leg: leg,
-                uncertainty: uncertainty(of: connector, shapes: shapes)
+                uncertainty: resolution.isExact ? 0 : uncertainty(of: connector, shapes: shapes)
             ))
         }
         candidates.sort(by: Candidate.isOrderedBefore)
@@ -684,5 +771,25 @@ enum RoomClearanceCrosscut {
             }
             return Candidate.isOrderedBefore(a.candidate, b.candidate)
         }
+    }
+}
+
+/// One of the two canonical coordinates of a plan point, used to reconstruct axis-aligned crosscuts.
+private enum PlanAxis {
+    case x
+    case z
+
+    var other: PlanAxis {
+        self == .x ? .z : .x
+    }
+}
+
+private extension RoomArchitecturalPlanPoint {
+    func coordinate(_ axis: PlanAxis) -> Double {
+        axis == .x ? x : z
+    }
+
+    func replacing(_ axis: PlanAxis, with value: Double) -> RoomArchitecturalPlanPoint {
+        axis == .x ? RoomArchitecturalPlanPoint(x: value, z: z) : RoomArchitecturalPlanPoint(x: x, z: value)
     }
 }

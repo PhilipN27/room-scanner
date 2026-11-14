@@ -4754,3 +4754,125 @@ on the final tree.
 
 Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-global-circle-optimum-fix/`
 (`logs/`, `oracle/`). They are not committed.
+
+## 2026-11-14 — ArchViz Milestone 1 exact route certification reconciliation (`m1-route-exact-certification-fix`)
+
+This entry reconciles the circle-route threshold statements above. It does not rewrite them. Scope is
+VAL-CORE-025 (exact 36, 42, and 48 inch bands) and VAL-CORE-026 (the uncertain-width fail-closed path, which is
+unchanged). Core only: `RoomClearanceCrosscut.swift`, `RoomClearanceCircleRouteTests.swift`, and
+`RoomClearanceTestSupport.swift`. The app, PBX, `Package.swift`, `HostedService/`, publication V1, schema
+version, and threshold constants did not change.
+
+### Corrected statements
+
+- The circle-optimum entry's "Band decision" bullet says "a width exactly on a threshold fails closed". That is
+  true only for a root-isolated or non-axis chord. An axis-aligned chord whose endpoints are exact is now
+  certified at exactly 36, 42, and 48 inches.
+- The same bullet says "a width 1e-6 inch away on either side is decided exactly". That came from the inch-built
+  tests `testWidthJustAboveTheMinimumThresholdIsExactlyCompliant` (36.000001 inch) and
+  `testWidthJustBelowTheMinimumThresholdIsExactlyAFailure` (35.999999 inch). Those tests are removed. A 1e-6 inch
+  offset is not a binary neighbor of 0.9144, so it was not a representable-neighbor test.
+- The circle-optimum entry's mutation row "uncertain width fail-open" names
+  `testWidthOnTheMinimumThresholdFailsClosedThroughCircleStation`. That test was replaced. Its control is now
+  `testTiltedRootChordAtThirtySixInchesStaysUncertain`, which is recorded below.
+- The circle-optimum entry lists `RoomClearanceCircleRouteTests.swift` with 7 tests. It now has 9.
+- "Invalid contact" does not appear in this log, in `Docs/`, or in `RoomScanCore/`, so no statement with that
+  wording was found. The nearest open statement is the "Limits" bullet in the circle-optimum entry about
+  free-space contact optima. It is unchanged by this fix. That gap remains unverified, not shown to overestimate.
+
+### Cause
+
+The former inch-built fixture (column center 30 inches, diameter 40 inches, edge 86 inches) measures
+0.9144000000000001 m, not 0.9144. Under the original crosscut, every circle-touching candidate carried the
+1e-12 m root bound, including the axis-aligned chord. Its enclosure then straddled the threshold, so the route
+returned `uncertainWidth`. The red-control run shows the same mechanism on canonical exact fixtures. The 36-inch
+nextDown fixture measured 0.9143999999999997 instead of 0.9143999999999999. Every 36, 42, and 48 inch enclosure
+was about 2e-12 m wide, so each one straddled its threshold.
+
+### Change
+
+`RoomClearanceCrosscut.minimum` now reconstructs an axis-aligned chord before it measures the chord. A chord is
+axis-aligned when both endpoints share one coordinate exactly. An endpoint within the family's `rootUncertainty`
+(1e-12 m) of a circle boundary on that circle's center line is replaced by `center ± radius` on the free axis.
+That bound only identifies the endpoint. The replacement is exact. The chord is exact when each endpoint's free
+coordinate is exact: a reconstructed circle point, a polygon vertex, or a point on a polygon edge that is constant
+along the free coordinate. Exact chords carry zero enclosure. Every other candidate keeps its previous bound, so a
+non-axis straddle still fails closed. No enclosure check was removed, and no tolerance was added to a width or a
+threshold.
+
+### Fixtures
+
+The threshold fixtures are canonical-meter geometry with no inch conversion. The column radius is 0.25 m and the
+center is near 0.6 m, so the top stays in [0.5, 1) m. A search over whole ulps of the center finds the first
+center for which `edge − top == width` in binary arithmetic. The search covers 36, 42, and 48 inches at nextDown,
+exact, and nextUp. Each test asserts the stored width, the zero lower and upper enclosure, and the measured width
+before it asserts the band. A first attempt centered near 1.02 m found no exact edge for the 36-inch exact target
+(`circle-route-tests-1.log`). Its top sat in the coarser [1, 2) binade, so the search failed. The center was
+moved to 0.6 m.
+
+Two tilted fixtures use a unit normal of (0.28, 0.96). The first places the minimum radial chord at 36 inches
+plus or minus rounding. Its enclosure contains the threshold for exact, nextDown, and nextUp, so the route must be
+`uncertainWidth`. The second places it 1e-10 m below or above 36 inches. Its enclosure lies outside the
+threshold, so the band decides: red for the shortfall and amber for the excess.
+
+### Tests
+
+- `RoomClearanceCircleRouteTests.swift`: removed three inch-built tests (the `uncertainWidth` 36-inch test and the
+  two 1e-6 inch tests). Added `testThirtySixInchBandIsExactAtTheThresholdAndItsNeighbours`,
+  `testFortyTwoInchBandIsExactAtTheThresholdAndItsNeighbours`,
+  `testFortyEightInchBandIsExactAtTheThresholdAndItsNeighbours`,
+  `testTiltedRootChordAtThirtySixInchesStaysUncertain`, and
+  `testTiltedRootChordOutsideTheEnclosureDecidesItsBand`. The file now has 9 tests. Four of them are unchanged.
+- `RoomClearanceTestSupport.swift`: added `roundColumn(_:centerMeters:diameterMeters:)`, which takes canonical
+  meters.
+
+### Commands and results
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-exact-certification-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter RoomClearance` before edits | 0 | 134 tests, 0 failures (`baseline-clearance.log`) |
+| `swift test --filter RoomClearanceCircleRouteTests` (new tests, original crosscut) | 1 | 10 failures in the three exact-band tests (`red-control-original-crosscut.log`) |
+| `swift test --filter RoomClearanceCircleRouteTests` final | 0 | 9 tests, 0 failures (`circle-route-tests-2.log`) |
+| `swift test --filter RoomClearance` final | 0 | 136 tests, 0 failures (`clearance-after-fix.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 812 tests, 0 failures (`core-swift-test-full.log`). The circle-optimum entry recorded 810. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest.log`) |
+| `git diff --check` | 0 | No whitespace errors |
+
+`Scripts/verify_agent_guides.py` was not run because no guide changed.
+
+### Mutation controls
+
+A scratch helper applied one textual change to one file. It first checked that the old text occurred exactly once,
+saved the file's bytes, ran `swift test --filter RoomClearance`, and restored the saved bytes. It then compared
+the restored file with the saved bytes. The helper and its backups were deleted after the run.
+
+| Control | Change | Exit | Result | Restore |
+| --- | --- | --- | --- | --- |
+| Original crosscut | Pre-fix `RoomClearanceCrosscut.swift` from `HEAD`, with the new tests | 1 | 10 assertion failures in the three exact-band tests. Stored widths were not the targets, and enclosures straddled the thresholds. | Byte-identical (`red-control-original-crosscut.log`) |
+| M1 | `width + 1e-9 < publicRouteMinimumMeters` in `publicRouteBand` | 1 | 13 assertion failures in 5 tests: the new 36-inch band test, the tilted shortfall test, and existing `RoomClearanceExactThresholdTests`, `RoomClearanceRouteTests`, and `RoomClearanceCrosscutTests` tests (`mutation-M1-band-tolerance.log`) | Byte-identical; validator matches `HEAD` |
+| M2 | Exact reconstruction removed: `uncertainty: uncertainty(of: connector, shapes: shapes)` | 1 | 9 assertion failures in the three exact-band tests (`mutation-M2-no-exact-reconstruction.log`) | Byte-identical |
+| M3 | Enclosure guard disabled: `if false, crosscut.lowerBoundMeters < …` | 1 | 9 assertion failures in `testTiltedRootChordAtThirtySixInchesStaysUncertain` (`mutation-M3-no-enclosure-check.log`) | Byte-identical |
+| M4 | Non-axis candidates marked exact: `isExact: true` in the fallback | 1 | 17 assertion failures in the two tilted tests (`mutation-M4-nonaxis-marked-exact.log`) | Byte-identical |
+| M5 | Root bound dropped: `if false {` in `uncertainty(of:)` | 1 | 17 assertion failures in the two tilted tests (`mutation-M5-no-root-bound.log`) | Byte-identical |
+
+Every restore was confirmed byte-identical, and the production file matched its saved copy after the last run.
+
+### Evidence tier
+
+macOS Core XCTest, red and mutation controls on repository files with byte-identical restores, Python verifier
+tests, the static scaffold, and `git diff --check`. No Xcode app build, Simulator, physical device, or
+live-provider run was performed. No app or PBX file changed, so the unsigned iOS build was not required.
+
+### Limits
+
+- Exact certification applies to axis-aligned chords whose endpoints are circle-axis points or exact polygon or
+  edge points. Other placed geometry, including inch or trigonometric values, keeps its rounding bound and can
+  still fail closed.
+- The exact fixtures rely on IEEE double rounding on this macOS arm64 host. The expected binary edges would need
+  rechecking on another platform. The same caveat applies to the 30-degree fixture in the exact reconciliation.
+- The free-space contact optima limit in the circle-optimum entry is unchanged and still open.
+- Regression scenes are single scenes. They are not a proof for every scene.
