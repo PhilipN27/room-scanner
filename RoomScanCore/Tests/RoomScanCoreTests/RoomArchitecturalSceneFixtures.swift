@@ -150,7 +150,8 @@ enum RoomArchitecturalSceneFixtures {
         soffits: [RoomArchitecturalSoffit] = [],
         columns: [RoomArchitecturalColumn] = [],
         chases: [RoomArchitecturalChase] = [],
-        underlays: [RoomArchitecturalUnderlay] = []
+        underlays: [RoomArchitecturalUnderlay] = [],
+        fixtures: [RoomPlacedFixture] = []
     ) throws -> RoomArchitecturalScene {
         try RoomArchitecturalScene(
             sceneID: identifier("scene.test"),
@@ -164,7 +165,8 @@ enum RoomArchitecturalSceneFixtures {
             soffits: soffits,
             columns: columns,
             chases: chases,
-            underlays: underlays
+            underlays: underlays,
+            fixtures: fixtures
         )
     }
 

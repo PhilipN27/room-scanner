@@ -463,7 +463,8 @@ public enum RoomArchitecturalSceneEditor {
             soffits: soffits ?? scene.soffits,
             columns: scene.columns,
             chases: scene.chases,
-            underlays: underlays ?? scene.underlays
+            underlays: underlays ?? scene.underlays,
+            fixtures: scene.fixtures
         )
     }
 }

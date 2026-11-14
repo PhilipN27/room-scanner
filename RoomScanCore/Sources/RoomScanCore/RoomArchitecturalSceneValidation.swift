@@ -28,7 +28,8 @@ enum RoomArchitecturalSceneValidation {
         soffits: [RoomArchitecturalSoffit],
         columns: [RoomArchitecturalColumn],
         chases: [RoomArchitecturalChase],
-        underlays: [RoomArchitecturalUnderlay]
+        underlays: [RoomArchitecturalUnderlay],
+        fixtures: [RoomPlacedFixture]
     ) throws {
         try requireCount(materials, path: "materials")
         try requireCount(floorNodes, path: "floorNodes")
@@ -40,6 +41,7 @@ enum RoomArchitecturalSceneValidation {
         try requireCount(columns, path: "columns")
         try requireCount(chases, path: "chases")
         try requireCount(underlays, path: "underlays")
+        try requireCount(fixtures, path: "fixtures")
 
         var registry = RoomArchitecturalElementRegistry()
         try registry.register(sceneID, kind: .scene)
@@ -75,6 +77,9 @@ enum RoomArchitecturalSceneValidation {
         }
         for chase in chases {
             try registry.register(chase.id, kind: .chase)
+        }
+        for fixture in fixtures {
+            try registry.register(fixture.id, kind: .fixture)
         }
 
         if let note = planning.note {
@@ -123,6 +128,9 @@ enum RoomArchitecturalSceneValidation {
         }
         for chase in chases {
             try validateChase(chase, registry: registry)
+        }
+        for fixture in fixtures {
+            try validateFixture(fixture, registry: registry)
         }
     }
 
@@ -374,6 +382,18 @@ enum RoomArchitecturalSceneValidation {
 
     // MARK: - BIM families
 
+    /// A placed fixture was validated when it was built. Scene validation only proves that each
+    /// assigned material names a scene material, so no fixture references a missing finish.
+    private static func validateFixture(_ fixture: RoomPlacedFixture, registry: RoomArchitecturalElementRegistry) throws {
+        for assignment in fixture.materialAssignments {
+            try registry.requireReference(
+                assignment.materialID,
+                expected: .material,
+                path: "fixtures[\(fixture.id.rawValue)].materialAssignments[\(assignment.slot.rawValue)].materialID"
+            )
+        }
+    }
+
     private static func validateSlab(_ slab: RoomArchitecturalSlab, registry: RoomArchitecturalElementRegistry) throws {
         let base = "slabs[\(slab.id.rawValue)]"
         try registry.requireReference(slab.materialID, expected: .material, path: "\(base).materialID")
@@ -589,6 +609,7 @@ enum RoomArchitecturalElementKind: Sendable, Equatable {
     case chase
     case footprintHole
     case underlay
+    case fixture
 }
 
 /// Records every identifier once and resolves references by family.

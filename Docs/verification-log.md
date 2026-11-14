@@ -3536,3 +3536,80 @@ Limits and open items:
   between them is app UI work.
 - Underlay decoding and rendering are app-side and are not exercised here.
 - Underlay resources in export and backup paths are not exercised by these tests.
+
+## 2026-11-14 — ArchViz Milestone 1 pharmacy fixture catalog (`m1-pharmacy-catalog`)
+
+Scope is Foundation-only Core code for the approved pharmacy catalog:
+`RoomPharmacyFixtureGroup` (14 groups), `RoomPharmacyFixtureID` (18 stable
+identifiers, exact raw values, no decoding of cased, padded, or decorated
+strings), per-family dimension and option contracts (`RoomPharmacyFixtureCatalog`,
+`RoomPharmacyFixtureRules`), standard variants (`RoomPharmacyFixtureVariant`,
+`RoomPharmacyStandardVariant`, `RoomPharmacyOptionValue`), the straight and
+L-shaped Rx counter contract (`RoomPharmacyRxCounter`), and placed fixtures
+(`RoomPlacedFixture`) with one material assignment per catalog slot. The scene
+gains an additive `fixtures` member. Scene validation registers fixture
+identifiers in the shared identifier space and checks every assigned material as
+a scene material. Wall and opening edits carry fixtures forward. No app, PBX,
+`Package.swift`, `HostedService/`, publication, or professional boundary file
+changed. Fixture editing, placement UI, assembly geometry, and clearance checks
+against other elements remain for later features.
+
+Precondition note. `m1-architectural-scene-schema` was marked complete, but its
+code had no placed-fixture or material-slot model. This change adds that model
+additively. A scene with no fixtures omits the `fixtures` member, so existing
+scene bytes and digests do not change.
+
+Exact-value evidence. The Rx counter's 42-inch transaction level is
+`1.0668` m, its accessible section is at most `0.8636` m high (34 inches) and at
+least `0.9144` m wide (36 inches), and the tests assert those exact canonical
+values. Drug-bay depth accepts the inclusive 16–18 inch range, and the
+workstation height is exactly 36 inches.
+
+Commands run from the repository root on macOS, with scratch output in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-pharmacy-catalog/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift build --build-tests --scratch-path .../m1-pharmacy-catalog/build` | 0 | Core and Core tests compiled. Only pre-existing deprecation and unused-result warnings in older test files appeared. |
+| `swift test --skip-build --scratch-path .../build --filter RoomPharmacy` | 0 | 57 tests passed, 0 failures: 9 catalog, 23 variant, 19 Rx counter, 6 scene. The first run had one failure, a counter test whose 36-inch run failed the 48-inch minimum first. The test input was corrected to a 48-inch run; the production rule was not changed. |
+| `swift test --skip-build --scratch-path .../build` | 0 | 591 Core tests executed, 0 failures, including the 57 pharmacy tests. Log: `.../m1-pharmacy-catalog/test-full-1.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Core sources are discovered by SwiftPM, so no PBX change was needed. |
+| `git diff --check` | 0 | No whitespace errors in tracked changes. |
+
+The golden inventory test (`testCatalogExposesExactlyTheFourteenApprovedGroups`
+and `testCatalogExposesExactlyTheEighteenGoldenIdentifiersInOrder`) hand-writes
+the 14 group names and 18 identifiers from the approved contract and prints both
+lists to the test log. It checks set equality and order, and it separately asserts
+`pharmacy.waiting.cooler` as a waiting-kiosk entry with its own signature.
+
+Mutation controls. Each mutation changed one rule in the worktree, ran its target
+test, and restored the file with a byte comparison (`cmp`). Every control failed
+the intended test:
+
+| Control | Rule disabled or loosened | Test that failed |
+| --- | --- | --- |
+| M1 | Transaction level must equal exactly 42 inches | `testTransactionLevelMustBeExactlyFortyTwoInches` (3 failures) |
+| M2 | Accessible section maximum 34 inches loosened to 35 | `testAccessibleSectionHeightAboveThirtyFourInchesIsRejectedAndTheLimitIsAccepted` |
+| M3 | Under-counter storage must stay behind the knee volume | `testUnderCounterStorageCannotEnterTheKneeClearance` |
+| M4 | Fixture material references are not checked against scene materials | `testFixtureMaterialReferencesMustNameSceneMaterials` (2 failures) |
+| M5 | Drug-bay depth maximum 18 inches loosened to 20 | `testDrugBayDepthIsExactlyInclusiveFromSixteenToEighteenInchesAndEightyFourInchesHigh` |
+
+After the restores, the build compiled and the 57 focused tests passed again.
+
+Evidence tier. macOS Core XCTest, mutation controls, and the static scaffold
+check. No Xcode app build, Simulator, physical device, or live-provider run was
+performed, and none applies to a Core-only model change.
+
+Limits and open items:
+
+- Placed fixtures are data only. Their assemblies, Plan and Design rendering, and
+  placement or variant editing belong to later milestones.
+- Rx counter validation covers the counter's own geometry: run, depth, section,
+  approach, knee-clearance minimums, storage, and divider limits. It does not yet
+  test the approach volume against walls, columns, or other fixtures. That is
+  `RoomClearanceValidator` work.
+- A placed fixture's `rotationRadians` is checked only for finiteness and for an
+  absolute value of at most 2π.
+- Gondola, endcap, and other standard families use the inclusive bounds in
+  specification section 4 as written. Where the specification gives a single
+  value, only that value is accepted.
