@@ -171,14 +171,15 @@ final class RoomClearanceDisclaimerTests: XCTestCase {
     }
 
     /// A 240 by 120 inch room with a north column that leaves `clearInches` to the south wall, built so
-    /// the measured gap is exactly that many inches in canonical meters.
+    /// the measured gap is exactly that many inches in canonical meters. The endpoints sit 57 inches from
+    /// the side walls, so terminal crossings never measure below the column gap.
     private func routeResult(clearInches: Double) throws -> RoomClearanceResult {
         let gap = try Support.exactSouthGap(gapMeters: Support.inches(clearInches))
         return RoomClearanceValidator.evaluatePublicRoute(
             id: try Support.identifier("route.main"),
             waypoints: [
-                RoomArchitecturalPlanPoint(x: try Support.inches(12), z: gap.routeZ),
-                RoomArchitecturalPlanPoint(x: try Support.inches(228), z: gap.routeZ)
+                RoomArchitecturalPlanPoint(x: try Support.inches(60), z: gap.routeZ),
+                RoomArchitecturalPlanPoint(x: try Support.inches(180), z: gap.routeZ)
             ],
             in: gap.scene
         )

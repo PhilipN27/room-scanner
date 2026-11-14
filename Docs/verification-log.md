@@ -4337,3 +4337,167 @@ Limits:
   tests, and mutation controls. No Xcode app build, Simulator, physical device, or
   live-provider run was performed. The unsigned iOS build was not required because no app
   or PBX file changed.
+
+## 2026-11-14 — ArchViz Milestone 1 route-global edge optimum (`m1-route-global-edge-optimum-fix`)
+
+Reconciliation with the transversal-crosscut entry above. Two of its limits are superseded.
+That entry stays as written.
+
+- "Terminal endpoints do not block" is superseded. The first and last route waypoints are
+  crossing stations on their incident legs, as `architecture.md` states. A crosscut through the
+  first waypoint crosses the first leg there, and one through the last waypoint crosses the last
+  leg there. Crossings behind the route start or past its end still do not count.
+- "Route-constrained anchored connectors are sampled (32 samples plus ternary refinement)" is
+  superseded. The sampler is deleted. Every anchored edge pair now uses the algebraic enumeration
+  below.
+
+Scope: Core only. Changed: `RoomClearanceCrosscut.swift` (sampler removed, terminal leg rule),
+new `RoomClearanceThroughAnchor.swift`, new `RoomClearanceThroughAnchorTests.swift` (17 tests),
+new `RoomClearanceTerminalStationTests.swift` (9 tests), and expectation updates in
+`RoomClearanceCrosscutTests.swift`, `RoomClearanceDisclaimerTests.swift`, and
+`RoomClearanceRouteTests.swift`. The app, PBX, `Package.swift`, `HostedService/`, publication V1,
+schema version, and threshold constants did not change.
+
+### Method
+
+For a route station X and edges P(u) = A + uU and Q(v) = C + vV, both taken relative to X, a
+crosscut through X has Q = mu P with mu < 0. Let M(u) = cross(P, V), N(u) = cross(P, C), and
+alpha = cross(C, V). The partner parameter is v = -N(u) / M(u), and the length is
+L(u) = |P(u)| (1 - mu(u)). The sign of L'(u) equals the sign of the cubic
+
+    T(u) = q'(u) H(u) M(u) + 2 K q(u),  with q = |P|^2, H = M - alpha, K = alpha cross(U, V).
+
+Candidates are the domain breakpoints (u = 0, u = 1, roots of N for v = 0, roots of N + M for
+v = 1, roots of M for denominator zeros) and every real root of T in [0, 1]. Each candidate is
+rebuilt from the original geometry. It is kept only if v is in [0, 1] (1e-12 slack), the partner
+lies on the opposite ray from X, every value is finite, and the crosscut is collinear with X.
+Roots are exact zeros or sign changes, refined by bisection. Critical points of T only split
+intervals and are never returned. Parallel edges make M constant, so the stationary point is the
+clamped quadratic projection. Collinear and degenerate pairs produce no candidate, and an anchor
+on either closed edge produces none.
+
+### Disclosed counterexample
+
+The disclosed values do not survive a high-precision check.
+
+| Quantity | Disclosed | High-precision result |
+| --- | --- | --- |
+| u | 0.2771064059618184 | 0.2772379878029561317635819598 (exact root of the degree-4 stationary polynomial) |
+| Unit length | 2.431644828080108 | 2.186503911720120199568114 |
+| dL/du | not given | about -4376.6 at the disclosed u; 0 at u* |
+| v | not given | 0.5277849544718055 (the disclosed u gives 0.6811977240164941) |
+| Length times 13 (inches) | 31.611382765 | 28.424550852361563 |
+
+Findings:
+
+1. At the disclosed u the length matches the disclosed value, and the crosscut is valid in the
+   scaled, extruded scene. Its interior is free, it crosses the leg, and X lies strictly between P
+   and Q. But L is not stationary there, so a shorter valid crosscut exists. The implementation
+   returns that one.
+2. u* is the only interior stationary point on the single valid run [0.27695, 0.28025] of edge AB.
+   The 20,000-point scan at 40 digits found no other. u* is also free and valid in the scene.
+3. The disclosed 31.611382765 inches is the length at the disclosed u, not the minimum. Any route
+   that has the anchor as a station is at most 28.424550852361563 inches in this scene, so 31.61
+   cannot be that route's minimum.
+
+Route-level results in the scene (inches, owners `hole.a` and `hole.b`):
+
+| Route | Result | Control |
+| --- | --- | --- |
+| Leg from (-0.013, 0) to (0, 0), ending at the anchor | red `minimumFailure`, 28.424550852361563 | `testScaledCounterexampleMeasuresTheTerminalStationMinimum`; ray-cast 28.4245517845 |
+| Centered leg from (-0.0065, 0) to (0.0065, 0) | red `minimumFailure`, 28.422972478912664 at the east station | `testCenteredShortLegMeasuresTheEastStationOptimum`; mpmath 28.422972478912664; ray-cast 28.4229730361 |
+
+For the centered leg, the west station measures 28.426129088306248 and the anchor measures
+28.424550852361563. The minimum is at the east station, not the anchor. The centered leg is clear
+of both holes (2,001-point check).
+
+Behind-start scene: holes (1, 65) to (5, 69) and (15, 55) to (19, 51), route (12, 60) to
+(228, 60). Swift measures 16.891483360074871 inches (`testCrosscutBehindTheRouteStartDoesNotCount`).
+The independent ray-cast gives 16.89148346245 inches, which agrees to about 1e-7 inches.
+
+### Independent oracles and cross-checks
+
+Scratch scripts and logs are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/global-edge-optimum/`
+(`logs/`). They are not committed.
+
+- `sympy_oracle-final.log`: exact degree-4 stationary polynomial, root u*, v*, P*, Q*, L*, and
+  the check that the origin is strictly between P* and Q*.
+- `disclosed_mp-final.log`: 40-digit length and derivative at the disclosed u.
+- `family-check-final.log`: 20,000-point scan at 40 digits, one valid run, one interior minimum.
+- `oracle-centered-endpoints-free-final.log`: station optima for the anchor and both centered
+  ends, with the free-space check.
+- `scene-witness-check.log`: free-space and leg-crossing checks of the disclosed and computed
+  witnesses.
+- `raycast-*-final.log`: sampled ray-cast route brute force, independent of the Swift candidates.
+- `scene-bruteforce-final.log`: a 301 by 301 edge-pair grid reports 55.02 inches. The grid misses
+  the basin near u*, which is about 1e-4 wide, so it is not a minimum. Its through-origin value,
+  28.424550852, agrees with the oracle. This is the sampling failure the old 32-sample
+  implementation has.
+
+### Mutation controls
+
+Final tree, with all tests present. `run_mutations_final.sh` applied one rule change at a time,
+ran `swift test --filter RoomClearance`, and restored the saved bytes. Each restore was confirmed
+with `cmp` (exit 0).
+
+| Control | Change | Exit | Failures | Restore |
+| --- | --- | --- | --- | --- |
+| A sampler | HEAD 32-sample plus ternary `throughAnchorOptimum` called in place of the enumeration | 1 | 16 assertions in 3 tests | cmp 0 |
+| B noroots | Stationary roots omitted from `RoomClearanceThroughAnchor.candidates` | 1 | 141 assertions in 10 tests | cmp 0 |
+| C interior | Interior-only leg crossing (terminal waypoints do not count) | 1 | 16 assertions in 5 tests | cmp 0 |
+
+Under A the scaled counterexample returns green and optimal at 1.2999573 m (51.18 inches), not red
+`minimumFailure` at 0.7219836 m (28.42 inches). The direct ThroughAnchor unit tests call the
+enumeration itself and still pass under A. The connector-level tests catch it.
+
+After restore, `swift test --filter RoomClearance` gave exit 0, 114 tests, 0 failures
+(`final-restored.log`). Earlier controls, run before the centered-leg test was added, gave A 9
+assertions in 2 tests, B 134 in 9, and C 11 in 4. They are superseded by the run above.
+
+### Changed expectations
+
+These follow from the terminal-station rule. Each is a route or expectation edit, not a threshold
+change.
+
+- `RoomClearanceRouteTests.gapRoom` and `RoomClearanceDisclaimerTests.routeResult`: endpoints
+  moved from x = 12 and 228 to 60 and 180. Under the terminal rule, a corner chord through an
+  endpoint 9 inches from a wall face measures about 41.25 inches. That is below the 42 inch column
+  gap these tests measure. The gap expectations are unchanged.
+- `RoomClearanceRouteTests` notch test: route start moved from 125 to 140 inches. A crossing through
+  a station 5 inches from the notch face would otherwise measure about 27 inches.
+- `RoomClearanceCrosscutTests` closest-pair decoy test: uses a new `decoyRoute()` (x = 72 to 168).
+  On the shared staggered route (12 to 228), the terminal rule gives 67.23 inches through
+  wall.west and column.a, so the decoy test would no longer test its target. The other staggered
+  tests still use the shared route.
+- `RoomClearanceTerminalStationTests` behind-start case: expectation is 16.891483360074871 inches.
+  A draft expectation was discarded after the ray-cast and the mpmath root disagreed with it.
+
+### Verification commands (final tree)
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter RoomClearanceTerminalStationTests` | 0 | 9 tests, 0 failures (`centered-terminal-run.log`) |
+| `swift test --filter RoomClearance` (after mutation restore) | 0 | 114 tests, 0 failures (`final-restored.log`) |
+| `swift test` (full Core suite) | 0 | 790 tests, 0 failures (`final2-full.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`final2-scaffold.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`final2-guides.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`final2-unittest.log`) |
+| `git diff --check` | 0 | No whitespace errors |
+
+Per-suite counts in the full run: CrosscutTests 9, DisclaimerTests 6, RouteTests 16,
+TerminalStationTests 9, ThroughAnchorTests 17. The earlier full run before the centered-leg test
+gave 789 tests and 0 failures (`final-full.log`). It is superseded.
+
+### Limits
+
+- Route-constrained connectors are evaluated at route stations: each leg's endpoints and midpoint.
+  Other points on a leg are not enumerated. In the centered example the minimum was at a station.
+  That is one scene, not a proof for every scene.
+- Circles still use radial and tangent connectors only. Circle enumeration belongs to
+  `m1-route-global-circle-optimum-fix`.
+- The disclosed counterexample numbers are not the minimum, so the expected values in
+  `features.json` need correction before those disclosed assertions can count as verified.
+- Evidence tier: macOS Core XCTest, static scaffold and guide checks, Python verifier tests,
+  mpmath and sympy oracles, and a sampled ray-cast. No Xcode app build, Simulator, physical device,
+  or live provider was run. No app or PBX file changed, so the unsigned iOS build was not required.
+- No timing was measured for this change.

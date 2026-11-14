@@ -35,6 +35,13 @@ final class RoomClearanceCrosscutTests: XCTestCase {
         [try Support.point(12, 60), try Support.point(228, 60)]
     }
 
+    /// The decoy columns sit 3 to 30 inches from the north wall, so a crossing station at x 12 would measure
+    /// the corner crosscut from column.a to the west wall (67 inches). Endpoints at x 72 and 168 keep every
+    /// terminal crossing at 87 inches or more, so the column face to the south wall is the minimum.
+    private func decoyRoute() throws -> [RoomArchitecturalPlanPoint] {
+        [try Support.point(72, 60), try Support.point(168, 60)]
+    }
+
     // MARK: Staggered columns
 
     func testStaggeredColumnsMeasureTheCornerCrosscutAndNameBothColumns() throws {
@@ -155,7 +162,7 @@ final class RoomClearanceCrosscutTests: XCTestCase {
         let left = try Support.rectangularColumn("column.a", centerX: 80, centerZ: 16.5, widthInches: 40, depthInches: 27)
         let right = try Support.rectangularColumn("column.b", centerX: 122, centerZ: 16.5, widthInches: 36, depthInches: 27)
         let scene = try Support.room(columns: [left, right])
-        let found = try measurement(try evaluate(scene, try staggeredRoute()))
+        let found = try measurement(try evaluate(scene, try decoyRoute()))
 
         XCTAssertEqual(found.color, .green)
         XCTAssertEqual(found.label, .optimal)

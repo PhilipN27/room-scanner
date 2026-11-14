@@ -12,11 +12,14 @@ final class RoomClearanceRouteTests: XCTestCase {
 
     /// A 240 by 120 inch room with a north column that leaves exactly `gapMeters` between its south
     /// face and the south wall, measured in canonical meters. The route runs east to west through that gap.
+    /// Its endpoints are crossing stations, and a crosscut through an endpoint 9 inches from a wall face
+    /// measures about 41.25 inches in the corner. The endpoints sit 57 inches from the side walls, so the
+    /// column gap is the minimum for every gap in these bands.
     private func gapRoom(meters gapMeters: Double) throws -> (RoomArchitecturalScene, [RoomArchitecturalPlanPoint]) {
         let gap = try Support.exactSouthGap(gapMeters: gapMeters)
         let route = [
-            RoomArchitecturalPlanPoint(x: try Support.inches(12), z: gap.routeZ),
-            RoomArchitecturalPlanPoint(x: try Support.inches(228), z: gap.routeZ)
+            RoomArchitecturalPlanPoint(x: try Support.inches(60), z: gap.routeZ),
+            RoomArchitecturalPlanPoint(x: try Support.inches(180), z: gap.routeZ)
         ]
         return (gap.scene, route)
     }
@@ -152,7 +155,8 @@ final class RoomClearanceRouteTests: XCTestCase {
     func testRouteInsideAConcaveNotchMeasuresTheNotchAndNorthWall() throws {
         // An L-shaped obstruction hole with a notch at x 120 to 160 and z 20 to 50 inches, open to the
         // north. A route at z = 35 inside the notch is bounded above by the north wall face (z = 3) and
-        // below by the notch floor edge at z = 50, so its clear width is exactly 47 inches.
+        // below by the notch floor edge at z = 50, so its clear width is exactly 47 inches. The route starts
+        // at x 140: a crossing station 5 inches from the notch's west face would measure about 27 inches.
         let notch = RoomArchitecturalFootprintHole(
             id: try Support.identifier("hole.notch"),
             kind: .obstruction,
@@ -166,7 +170,7 @@ final class RoomClearanceRouteTests: XCTestCase {
             ]
         )
         let scene = try Support.room(floorHoles: [notch])
-        let route = [try Support.point(125, 35), try Support.point(155, 35)]
+        let route = [try Support.point(140, 35), try Support.point(155, 35)]
 
         let result = try evaluate(scene, route)
         guard let measurement = Support.assertEvaluated(result, color: .amber, label: .warning) else {

@@ -86,9 +86,10 @@ enum RoomClearanceCrosscut {
 
     /// The index of the leg that the crosscut crosses, or nil. Two kinds of crossing count.
     ///
-    /// A leg crossing lies strictly inside the leg, and the crosscut's endpoints lie strictly on opposite sides
-    /// of the leg's line. A crossing at a waypoint never counts through the leg it ends on, because the route
-    /// only starts or ends there.
+    /// A leg crossing meets the leg's extent, and the crosscut's endpoints lie strictly on opposite sides of the
+    /// leg's line. The first and last waypoints are crossing stations: a crosscut through the first waypoint
+    /// crosses the first leg there, and a crosscut through the last waypoint crosses the last leg there. Interior
+    /// ends of a leg belong to the neighbouring leg, so they are checked by the waypoint rule below.
     ///
     /// A waypoint crossing needs an interior waypoint on the crosscut, and the waypoints on either side of it
     /// must lie strictly on opposite sides of the crosscut's line. A route that turns back at that waypoint
@@ -103,7 +104,9 @@ enum RoomClearanceCrosscut {
             let fraction = firstSide / (firstSide - secondSide)
             let crossing = Geometry.add(first, Geometry.scale(Geometry.subtract(second, first), fraction))
             let along = Geometry.dot(Geometry.subtract(crossing, leg.origin), leg.direction)
-            if along > tolerance, along < leg.length - tolerance {
+            let startsInLeg = index == 0 ? along > -tolerance : along > tolerance
+            let endsInLeg = index == legs.count - 1 ? along < leg.length + tolerance : along < leg.length - tolerance
+            if startsInLeg, endsInLeg {
                 return index
             }
         }
@@ -349,9 +352,10 @@ enum RoomClearanceCrosscut {
     /// Route-independent connectors join vertices, projections, edge pairs, and circles. Route-constrained
     /// connectors pass through a leg endpoint or the leg's midpoint, because the minimum over crosscuts
     /// that cross a leg can sit at that leg's constraint boundary rather than at a vertex. They are
-    /// perpendicular crosscuts through the anchor, lines from vertices through the anchor, and the optimum
-    /// through the anchor between each two edges. The midpoint anchor supplies an interior crossing
-    /// for flat families of parallel crosscuts, whose ends are both outside the leg.
+    /// perpendicular crosscuts through the anchor, lines from vertices through the anchor, and every
+    /// crosscut through the anchor between each two edges, from the complete algebraic enumeration. The
+    /// midpoint anchor supplies an interior crossing for flat families of parallel crosscuts, whose ends
+    /// are both outside the leg.
     static func connectors(_ shapes: [RoomClearanceShape], legs: [Leg]) -> [(Point, Point)] {
         var vertices: [Point] = []
         var edges: [(Point, Point)] = []
@@ -442,13 +446,12 @@ enum RoomClearanceCrosscut {
                 pairs.append((vertex, hit.point))
             }
         }
-        // The optimum through the endpoint between each two edges. For parallel edges this is the chord
-        // perpendicular to both through the endpoint, so no separate perpendicular-to-edge family is needed.
+        // Every crosscut through the anchor between each two edges, from the complete algebraic enumeration.
+        // For parallel edges this includes the chord perpendicular to both through the anchor, or the clamped
+        // projection when the chord is limited by an edge endpoint, so no separate family is needed.
         for (index, first) in edges.enumerated() {
             for second in edges[(index + 1)...] {
-                if let pair = throughAnchorOptimum(anchor: anchor, first: first, second: second) {
-                    pairs.append(pair)
-                }
+                pairs += RoomClearanceThroughAnchor.candidates(anchor: anchor, first: first, second: second)
             }
         }
         return pairs
@@ -489,63 +492,6 @@ enum RoomClearanceCrosscut {
             }
         }
         return hits.sorted { $0.parameter < $1.parameter }
-    }
-
-    /// The shortest segment through `anchor` that joins `first` to `second`, found by sampling the point on
-    /// `first` and refining the best sample. Parallel edges are included. Returns nil when no sample joins the
-    /// two edges through the anchor.
-    private static func throughAnchorOptimum(
-        anchor: Point,
-        first: (Point, Point),
-        second: (Point, Point)
-    ) -> (Point, Point)? {
-        let samples = 32
-        func point(on edge: (Point, Point), at fraction: Double) -> Point {
-            Geometry.add(edge.0, Geometry.scale(Geometry.subtract(edge.1, edge.0), fraction))
-        }
-        /// The second point of the segment through the anchor, or nil when the line misses the second edge
-        /// on the far side of the anchor.
-        func partner(_ fraction: Double) -> (Point, Point, Double)? {
-            let start = point(on: first, at: fraction)
-            let direction = Geometry.subtract(start, anchor)
-            let hit = intersection(origin: anchor, direction: direction, start: second.0, end: second.1)
-            guard let hit, hit.parameter < -tolerance, hit.alongEdge >= -tolerance,
-                  hit.alongEdge <= Geometry.distance(second.0, second.1) + tolerance
-            else {
-                return nil
-            }
-            let end = point(on: second, at: hit.fraction)
-            return (start, end, Geometry.distance(start, end))
-        }
-        var lengths: [Double] = []
-        for index in 0...samples {
-            lengths.append(partner(Double(index) / Double(samples))?.2 ?? .infinity)
-        }
-        guard let best = lengths.indices.min(by: { lengths[$0] < lengths[$1] }), lengths[best].isFinite else {
-            return nil
-        }
-        var low = Double(max(best - 1, 0)) / Double(samples)
-        var high = Double(min(best + 1, samples)) / Double(samples)
-        func length(_ fraction: Double) -> Double {
-            partner(fraction)?.2 ?? .infinity
-        }
-        for _ in 0..<60 {
-            let first = low + (high - low) / 3
-            let second = high - (high - low) / 3
-            if length(first) < length(second) {
-                high = second
-            } else {
-                low = first
-            }
-        }
-        let refined = (low + high) / 2
-        let candidates = [Double(best) / Double(samples), refined].compactMap { fraction -> (Point, Point, Double)? in
-            partner(fraction)
-        }
-        guard let chosen = candidates.min(by: { $0.2 < $1.2 }) else {
-            return nil
-        }
-        return (chosen.0, chosen.1)
     }
 
     /// The closest pair of two non-touching edges. Its endpoints are edge vertices or projections of them.
