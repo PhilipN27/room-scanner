@@ -284,6 +284,117 @@ enum RoomClearanceRouteBruteForce {
         }
     }
 
+    // MARK: Limit witness
+
+    /// Checks a claimed closure-limit segment on its own, without reading the engine's candidate families.
+    ///
+    /// The segment must be nonzero, have both endpoints on an obstruction boundary, keep its open interior free and
+    /// its midpoint in the room, and lie on a leg's supporting line with a closed overlap of that leg's extent. For
+    /// every offset, the boundaries next to each endpoint are sampled within that offset, and some pair of samples
+    /// must be a valid ordinary crosscut no more than `10 * offset` longer than the segment. Such pairs approach the
+    /// segment, so it is its infimum.
+    static func isLimitWitness(
+        _ first: Point,
+        _ second: Point,
+        waypoints: [Point],
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool,
+        offsets: [Double] = [1e-3, 1e-4, 1e-5]
+    ) -> Bool {
+        let span = second - first
+        let length = magnitude(span)
+        guard length > lengthEpsilon else {
+            return false
+        }
+        let tolerance = 1e-7
+        guard shapes.contains(where: { boundaryDistance(first, $0) <= tolerance }),
+              shapes.contains(where: { boundaryDistance(second, $0) <= tolerance })
+        else {
+            return false
+        }
+        for sample in 1..<400 {
+            let point = first + (Double(sample) / 400) * span
+            guard !shapes.contains(where: { isInside(point, $0) || boundaryDistance(point, $0) <= 1e-9 }) else {
+                return false
+            }
+        }
+        guard isInRoom(first + 0.5 * span) else {
+            return false
+        }
+        let legs = zip(waypoints, waypoints.dropFirst()).compactMap { start, end -> Leg? in
+            let legSpan = end - start
+            let legLength = magnitude(legSpan)
+            guard legLength > lengthEpsilon else {
+                return nil
+            }
+            return Leg(start: start, direction: legSpan * (1 / legLength), length: legLength)
+        }
+        let onSupportingLine = legs.contains { leg in
+            let firstSide = cross(leg.direction, first - leg.start)
+            let secondSide = cross(leg.direction, second - leg.start)
+            let firstAlong = dot(first - leg.start, leg.direction)
+            let secondAlong = dot(second - leg.start, leg.direction)
+            return abs(firstSide) <= 1e-9 && abs(secondSide) <= 1e-9
+                && max(firstAlong, secondAlong) >= -1e-9
+                && min(firstAlong, secondAlong) <= leg.length + 1e-9
+        }
+        guard onSupportingLine else {
+            return false
+        }
+        for offset in offsets {
+            let starts = boundaryPoints(near: first, within: offset, shapes: shapes)
+            let ends = boundaryPoints(near: second, within: offset, shapes: shapes)
+            let approached = starts.contains { start in
+                ends.contains { end in
+                    magnitude(end - start) <= length + 10 * offset
+                        && isValidCrosscut(start, end, waypoints: waypoints, shapes: shapes, isInRoom: isInRoom, samples: 200)
+                }
+            }
+            guard approached else {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Boundary samples within `offset` of `point` along each obstruction boundary that passes through it. A polygon
+    /// edge is sampled along its own direction and a circle along its arc, so the samples stay on the boundary.
+    private static func boundaryPoints(near point: Point, within offset: Double, shapes: [RoomClearanceShape]) -> [Point] {
+        let steps = 41
+        var result: [Point] = []
+        for shape in shapes {
+            switch shape {
+            case let .polygon(corners, _, _):
+                for (start, end) in edgesOf(corners) {
+                    let edge = end - start
+                    let length = magnitude(edge)
+                    guard length > lengthEpsilon, magnitude(point - closestPoint(point, start, end)) <= 1e-9 else {
+                        continue
+                    }
+                    let unit = edge * (1 / length)
+                    for step in 0..<steps {
+                        let distance = -offset + 2 * offset * Double(step) / Double(steps - 1)
+                        let sample = point + distance * unit
+                        let along = dot(sample - start, unit)
+                        if along >= -1e-12, along <= length + 1e-12 {
+                            result.append(sample)
+                        }
+                    }
+                }
+            case let .circle(center, radius, _):
+                guard abs(magnitude(point - center) - radius) <= 1e-9 else {
+                    continue
+                }
+                let angle = atan2(point.z - center.z, point.x - center.x)
+                for step in 0..<steps {
+                    let turn = -offset / radius + 2 * offset / radius * Double(step) / Double(steps - 1)
+                    result.append(center + radius * Point(x: cos(angle + turn), z: sin(angle + turn)))
+                }
+            }
+        }
+        return result
+    }
+
     /// The distance from a point to a shape's boundary.
     static func boundaryDistance(_ point: Point, _ shape: RoomClearanceShape) -> Double {
         switch shape {

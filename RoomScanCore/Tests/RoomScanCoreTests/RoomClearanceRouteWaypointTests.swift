@@ -95,4 +95,27 @@ final class RoomClearanceRouteWaypointTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(measurement(terminal, "terminal")).measuredMeters, limitingMeters, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(measurement(crossing, "crossing")).measuredMeters, limitingMeters, accuracy: 1e-9)
     }
+
+    /// Two triangles, one lower left and one upper right of the corner. The route runs (-1, 0) to (w, 0) to (w, 1).
+    ///
+    /// The nearest corners, (-0.3, -0.3) and (0.3, 0.3), are 0.6 sqrt(2) m apart, and no chord between the triangles is
+    /// shorter. For w = 0 and w = +1e-6, that corner chord is valid: it crosses the first leg at x = 0 or passes
+    /// through the waypoint, so the minimum is 0.6 sqrt(2) exactly. For w = -1e-6 the corner chord passes 1e-6 m
+    /// beyond the waypoint and is not valid. The best chord through the waypoint then leaves the lower corner and
+    /// reaches the upper triangle's edge at x = 0.3 and z = 0.3 + 2e-6. Its length is 0.6 sqrt(2) + sqrt(2) * 1e-6 to
+    /// first order, which is a limit one micrometer above the corner value, not an upward jump toward 1.3435 m.
+    func testTwoTriangleWaypointControlsReturnTheirLimitingMinima() throws {
+        let lower: (name: String, corners: [Point]) = ("hole.lower", [p(-0.3, -0.3), p(-0.3, -1), p(-1, -0.3)])
+        let upper: (name: String, corners: [Point]) = ("hole.upper", [p(0.3, 0.3), p(1, 0.3), p(0.3, 1)])
+        let scene = try RouteSceneSupport.scene(holes: [lower, upper])
+        let cornerMeters = 0.6 * 2.0.squareRoot()
+
+        for (offset, expected) in [(-1e-6, cornerMeters + 2.0.squareRoot() * 1e-6), (0, cornerMeters), (1e-6, cornerMeters)] {
+            let result = try RouteSceneSupport.evaluate(scene, [p(-1, 0), p(offset, 0), p(offset, 1)])
+            let measured = try XCTUnwrap(measurement(result, "waypoint x = \(offset)"))
+
+            XCTAssertEqual(measured.measuredMeters, expected, accuracy: 1e-9, "waypoint x = \(offset)")
+            XCTAssertLessThan(measured.measuredMeters, 1.3, "waypoint x = \(offset) must not jump to 1.3435 m")
+        }
+    }
 }

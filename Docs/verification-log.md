@@ -5236,3 +5236,156 @@ run was performed. No app or PBX file changed, so the unsigned iOS build was not
 
 Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-waypoint-contact-fix/`.
 They are not committed.
+
+## 2026-11-14 — ArchViz Milestone 1 closure-limit completion (`m1-route-waypoint-contact-fix`, round 2 reconciliation)
+
+This dated entry completes the round 2 correction for `m1-route-waypoint-contact-fix` after the entry above. It does not
+rewrite that entry. The entry above recorded the aligned-column false green as a blocking limitation. This entry
+resolves it. Public-route width is now treated as an infimum, and a closure-limit path measures collinear limit segments
+through the same pipeline as ordinary crosscuts. The app, PBX, `Package.swift`, `HostedService/`, publication V1, schema
+version, and threshold constants did not change. M1R2-B2 and M1R2-B3 remain owned by
+`m1-route-exact-arithmetic-identity-fix` and are not marked resolved here.
+
+### Defect
+
+1. Two round columns on the route line, centers at (-1, 0) and (1, 0), diameter 0.8 m, with route (-0.5, 0) to
+   (0.5, 0). The axis chord between their tangent points is collinear with the route and is not an ordinary crosscut.
+   The engine returned 1.2232174907 m as green. The independent infimum is 1.2 m, approached by tilted chords. The
+   correct band is amber, with a warning label.
+2. Interior waypoints, route contact, and the other items recorded above were fixed in the previous commit. This entry
+   adds independent regression pins for them, listed under Tests.
+
+### Change
+
+1. `RoomClearanceClosureLimits.swift` (new). For each leg, the boundary hits on its supporting line are gathered from
+   `RoomClearanceCrosscut.lineHits`, plus both endpoints of each collinear polygon edge. They are sorted and
+   deduplicated at `lengthTolerance`. Only consecutive hits form candidates. A candidate needs positive length, a closed
+   overlap of positive length with the leg's extent, and the ordinary free-crosscut rule for its open interior. Each
+   endpoint must also be approachable from strictly opposite sides. Boundary witnesses leave each endpoint along each
+   polygon edge through it, or along each circle tangent through it. For each opposite-side witness pair, an offset ratio
+   is solved so the chord crosses the leg's midpoint of overlap. That ratio is limited to 1e3, and the chord must pass
+   `crossesLeg` and `isFreeCrosscut`. The witness offset is 1e-7 m.
+2. `RoomClearanceCrosscut.minimum` appends those candidates, marked `isLimit`, to the ordinary candidates. They go through
+   the same `resolvedAxisChord`, uncertainty, sort, tie, and owner pipeline. No exact marker or parallel threshold
+   decision was added. The result carries `isLimitWitness`. `crossedLeg` for ordinary candidates is unchanged, and it
+   stays strict.
+3. The waypoint and contact code from the previous commit is unchanged.
+
+### Tests
+
+- `RoomClearanceClosureLimitTests.swift` (15 tests, 11 added in the earlier pass and 4 added here). Aligned columns
+  return 1.2 m as amber/warning with sorted owners `column.left` and `column.right` and a normalized witness. Engine and
+  oracle witness agree. Column order does not change the result. A micrometer-shifted column keeps the limit. The
+  limit oracle accepts the infimum and rejects off-line, endpoint-in-free-space, and inside-column segments. Diagonal
+  aligned columns keep the root-uncertainty enclosure. A diagonal limit inside the rounding band fails closed to
+  `uncertainWidth`. A limit 1e-9 m above or below the 48 inch threshold is decided green or amber. A turn-back width is not
+  reported as a limit. Facing edges on the route line form a 2 m limit. Facing flush edges on one side only have no
+  limit. A circle and a wall face form a 1.6 m limit. A 0.2 m column between two outer columns gives a 0.9 m limit that
+  runs from the left column's right tangent point to the small column's left tangent point, with owners `column.left`
+  and `column.small`, red. Staggered collinear edges on opposite sides give a 2 m limit. A collinear interior waypoint
+  gives one sorted owner set, not two.
+- `RoomClearanceRouteDifferentialTests.swift` (6 added, and the aligned-column test is now an assertion, not an expected
+  failure). Whole-route comparison with the independent oracle covers the two-triangle waypoint controls at x = -1e-6, 0,
+  and +1e-6 m, aligned columns across a reversal, through an interior collinear waypoint, with a partial overlap, with a
+  micrometer-shifted route, and the intervening 0.2 m column. The stale "expected failure" wording was removed from the
+  witness test's documentation.
+- `RoomClearanceRouteWaypointTests.swift` (1 added). The two-triangle controls return their derived limiting minima.
+  The triangles are (-0.3, -0.3), (-0.3, -1), (-1, -0.3) and (0.3, 0.3), (1, 0.3), (0.3, 1). Their nearest
+  corners are 0.6 sqrt(2) m apart. For x = 0 and x = +1e-6 m, the corner chord is valid, so the minimum is 0.6 sqrt(2)
+  m. For x = -1e-6 m, the corner chord passes 1e-6 m beyond the waypoint and is not valid. The best chord through the
+  waypoint reaches the upper edge at x = 0.3 and z = 0.3 + 2e-6 m, giving 0.6 sqrt(2) + sqrt(2) * 1e-6 m to first order.
+  This result is 1.4e-6 m above the corner value, not a jump to 1.3435 m. These controls already pass at HEAD, so they
+  are regression pins, not red controls.
+- `RoomClearanceRouteBruteForce.swift` is the independent oracle. It gains `isLimitWitness`, which checks boundary
+  endpoints, a free interior, room containment, collinearity with a leg, and approach by boundary samples at offsets
+  1e-3, 1e-4, and 1e-5. It reads no engine candidate family.
+
+### Red control
+
+Against HEAD sources (`git archive` of 04c9086), with the new and changed test files, plus a shim that stubs
+`Result.isLimitWitness` to `false`. The run executed 213 tests and failed 34 assertions in 15 test methods, exit 1
+(`red-head-2.log`). The failing methods are the 10 closure-limit tests and 5 differential tests. The earlier red run
+at 202 tests had 19 failures (`red-head-closure-tests.log`), kept as history. Methods that pass at HEAD are pins: the
+waypoint micrometer controls, the two-triangle controls, the turn-back width, aligned-column column order, the
+micrometer-shifted column, and the one-sided flush case.
+
+### Commands and results
+
+Commands ran from the repository root on macOS (arm64). Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-waypoint-contact-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter RoomClearance`, after the approach rewrite | 0 | 202 tests, 0 failures (`focus-2.log`) |
+| `swift test --filter RoomClearance`, after the new tests | 0 | 213 tests, 0 failures (`focus-3.log`) |
+| Same filter, HEAD sources plus the shim (red) | 1 | 213 tests, 34 assertion failures in 15 methods (`red-head-2.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 889 tests, 0 failures, 57.0 s (`full-core-2.log`). The prior count was 867, and 867 + 22 = 889 |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-2.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | Local targets and code references checked, 0 findings (`agent-guides-2.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest-2.log`) |
+| `git diff --check` | 0 | No whitespace errors (`diff-check-2.log`) |
+
+The four verifiers were run again after the last edit to this log. Each exited 0 (`scaffold-final.log`,
+`python-unittest-final.log`, `agent-guides-final.log`, `diff-check-final.log`).
+
+### Mutation controls
+
+Each control ran on a scratch copy of the final tree (`/private/tmp/m1-mut`, deleted afterwards). One rule changed per
+run, and the run used `swift test --filter RoomClearance`. Each file was then restored from the repository and checked
+with a byte comparison. Every restore was byte-identical. The unmutated baseline executed 213 tests with 0 failures.
+
+| Control | Change | Exit | Executed | Failures | Log |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | None | 0 | 213 | 0 | `mutation2-baseline.log` |
+| M1, neighbor predicate restored | Waypoints before and after must straddle the chord | 1 | 213 | 24 in 14 methods | `mutation2-neighbor-straddle.log` |
+| M2, tangent contact off | Circle branch returns `false` | 1 | 213 | 20 in 5 methods | `mutation2-tangent-contact-off.log` |
+| M3, flush branch falls through | Collinear branch skipped, segment distance decides | 0 | 213 | 0 | `mutation2-flush-contact-off.log` (equivalent, see below) |
+| M3b, flush decision off | Collinear branch returns `false` | 1 | 213 | 2 in 1 method (wall face) | `mutation2-flush-contact-returns-false.log` |
+| M4, vertex and edge contact off | Segment-distance branch returns `false` | 1 | 213 | 12 in 3 methods | `mutation2-vertex-edge-contact-off.log` |
+| M5, supporting-line family removed | No limit candidates | 1 | 213 | 34 in 15 methods | `mutation2-supporting-line-family-removed.log` |
+| M6, nonconsecutive pairs permitted | All hit pairs enumerated | 0 | 213 | 0 | `mutation2-nonconsecutive-pairs-permitted.log` (equivalent, see below) |
+| M7, opposite-side approachability omitted | `isLimit` skips `isApproachable` | 1 | 213 | 2 in 1 method | `mutation2-opposite-side-approachability-omitted.log` |
+| M8, collinear polygon endpoints omitted | Edge endpoints not added as hits | 0 | 213 | 0 | `mutation2-collinear-polygon-endpoints-omitted.log` (equivalent, see below) |
+| M9, crossedLeg relaxed | Touching endpoints count as separated | 1 | 213 | 4 in 4 methods | `mutation2-crossedLeg-relaxed.log` |
+| M10, over-broad contact | Contact tolerance 5e-3 m instead of 1e-9 m | 1 | 213 | 12 in 8 methods | `mutation2-contact-tolerance-broadened.log` |
+
+Results are in `mutation2-results.json` and `mutation2-results-b.json`.
+
+Three controls survive, and each is equivalent under the current rules, as follows.
+
+- M6. `RoomClearanceCrosscut.isFreeCrosscut` rejects any segment whose open interior contains another supporting-line
+  boundary hit. Such a hit is a point on a polygon edge or on a circle, so `touchesInterior` flags it. A nonconsecutive
+  pair therefore never passes the free-interior check. The consecutive restriction does not change the candidate set,
+  and it is kept as the specified enumeration.
+- M8. `lineHits` already includes each endpoint of a collinear edge through its non-parallel neighboring edge. The only
+  endpoints missed are interior vertices of a collinear chain. Such a vertex has no witness with a nonzero slope, so it
+  cannot be a limit endpoint. Any segment through it overlaps a collinear edge, so it is not free. It is kept as specified.
+- M3. The collinear-overlap case is also caught by `segmentDistance`, because an endpoint of one segment lies on the
+  other. Returning `false` inside the branch (M3b) is killed by the wall-face test. The earlier Limits statement in the
+  previous entry, that the flush branch is not redundant, is therefore not supported by this run. The wall-face test
+  still pins the flush outcome.
+
+### Evidence tier
+
+macOS Core XCTest on the final tree, scratch mutation controls, the static scaffold, the guide verifier, the Python
+verifier tests, and `git diff --check`. The differential oracle is test-side and independent of the engine's candidate
+families, but it shares the nearest-hit chord model and the validity rules, so its agreement bound is 1e-6 m. No Xcode
+app build, Simulator, physical device, or live provider run was performed. No app or PBX file changed, so the unsigned
+iOS build was not required.
+
+### Limits
+
+- Randomized probing. A scratch probe ran 400 disjoint random scenes against the grid oracle, and its files were deleted
+  afterwards. Its logs are `probe-random-2.log` and `probe-random-3.log`. The engine never returned a width above the
+  oracle. Its 33 lower engine values were 1e-4 to 5e-3 m under a coarse oracle, and each witness passed the validity
+  rules. A finer oracle agreed with the engine or lay between them. One scene (scene 48) returned 2.886 m from the engine
+  while the grid oracle found no valid crosscut at all. That witness was not validated, and the generator was not kept.
+  This is an open item for the next review.
+- A second-order witness gap for tangent circles is theoretical. No binding case was found in the probes. It is not
+  implemented.
+- M1R2-B2 and M1R2-B3 (rounded circle arithmetic and circle identity rebinding) remain owned by
+  `m1-route-exact-arithmetic-identity-fix`.
+- The three equivalent controls above are documented, not killed.
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-waypoint-contact-fix/`.
+They are not committed.

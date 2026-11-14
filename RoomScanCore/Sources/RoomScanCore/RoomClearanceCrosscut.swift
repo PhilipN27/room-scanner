@@ -53,6 +53,9 @@ enum RoomClearanceCrosscut {
         /// candidate is exact, and it widens only by the rounding bounds of root-isolated candidates.
         let lowerBoundMeters: Double
         let upperBoundMeters: Double
+        /// True when the witness is a closure-limit segment on a leg's supporting line. Such a segment is the
+        /// infimum of valid crosscuts that approach it, and it is not itself an ordinary valid crosscut.
+        let isLimitWitness: Bool
     }
 
     /// A candidate segment and a bound, in meters, on how far its computed length can differ from the exact length.
@@ -203,6 +206,25 @@ enum RoomClearanceCrosscut {
                 second: resolution.second,
                 length: length,
                 leg: leg,
+                isLimit: false,
+                uncertainty: resolution.isExact ? 0 : uncertainty(of: connector, shapes: shapes)
+            ))
+        }
+        // Closure-limit segments measure through the same pipeline. They are infimum witnesses, not crossings, so
+        // their leg comes from the enumeration rather than from `crossedLeg`.
+        for limit in RoomClearanceClosureLimits.candidates(legs: legs, shapes: shapes, isInRoom: isInRoom) {
+            let connector = Connector(first: limit.first, second: limit.second)
+            let resolution = resolvedAxisChord(connector, shapes: shapes)
+            let length = Geometry.distance(resolution.first, resolution.second)
+            guard length > tolerance else {
+                continue
+            }
+            candidates.append(Candidate(
+                first: resolution.first,
+                second: resolution.second,
+                length: length,
+                leg: limit.leg,
+                isLimit: true,
                 uncertainty: resolution.isExact ? 0 : uncertainty(of: connector, shapes: shapes)
             ))
         }
@@ -236,7 +258,8 @@ enum RoomClearanceCrosscut {
             owners: owners,
             segment: chosen.candidate.normalizedSegment,
             lowerBoundMeters: min(lowerBound, minimumLength),
-            upperBoundMeters: max(upperBound, minimumLength)
+            upperBoundMeters: max(upperBound, minimumLength),
+            isLimitWitness: chosen.candidate.isLimit
         )
     }
 
@@ -719,6 +742,8 @@ enum RoomClearanceCrosscut {
         let second: Point
         let length: Double
         let leg: Int
+        /// True for a closure-limit segment, which is measured but was not a leg crossing.
+        let isLimit: Bool
         let uncertainty: Double
 
         var normalizedSegment: RoomClearanceSegment {

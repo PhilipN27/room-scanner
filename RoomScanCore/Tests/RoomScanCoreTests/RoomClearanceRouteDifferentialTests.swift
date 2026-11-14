@@ -81,14 +81,25 @@ final class RoomClearanceRouteDifferentialTests: XCTestCase {
             file: file,
             line: line
         )
-        XCTAssertTrue(
-            RoomClearanceRouteBruteForce.isValidCrosscut(
+        // An ordinary witness is a valid crosscut. A closure-limit witness is a collinear infimum that the oracle
+        // checks by approach, because it is not itself a crosscut.
+        let witnessIsValid = engine.isLimitWitness
+            ? RoomClearanceRouteBruteForce.isLimitWitness(
                 engine.segment.start,
                 engine.segment.end,
                 waypoints: waypoints,
                 shapes: obstacles.shapes,
                 isInRoom: obstacles.isInRoom
-            ),
+            )
+            : RoomClearanceRouteBruteForce.isValidCrosscut(
+                engine.segment.start,
+                engine.segment.end,
+                waypoints: waypoints,
+                shapes: obstacles.shapes,
+                isInRoom: obstacles.isInRoom
+            )
+        XCTAssertTrue(
+            witnessIsValid,
             "\(label): the engine's witness segment fails the oracle's validity check",
             file: file,
             line: line
@@ -175,24 +186,23 @@ final class RoomClearanceRouteDifferentialTests: XCTestCase {
         compare("crossing", [p(-2, -1), p(0, 0.65), p(2, -1)], in: scene)
     }
 
-    /// Known open defect, tracked as a discovered issue of this feature and not fixed here. Two round columns sit on
-    /// the route's line. The axis chord is collinear with the route, so it is not a crosscut. Tilted chords with
-    /// endpoints at z = -0.001 m and +0.001 m cross the route inside its extent, and their lengths approach 1.2 m
-    /// from above. The engine's candidate families return 1.2232 m, which is above that valid chord. The expected
-    /// failure is strict, so fixing the engine turns this into a visible unexpected pass.
+    /// Two round columns sit on the route's line. The axis chord between their tangent points is collinear with the
+    /// route, so it is not a crosscut. Its infimum is 1.2 m, approached by tilted chords with endpoints at z = -0.001 m
+    /// and +0.001 m, whose lengths approach 1.2 m from above. The engine reports that limit segment, and the oracle
+    /// checks it by approach.
     func testAlignedColumnsNearTheRouteAgreeWithTheOracle() throws {
         let left = try RouteSceneSupport.roundColumn("column.left", center: p(-1, 0), diameterMeters: 0.8)
         let right = try RouteSceneSupport.roundColumn("column.right", center: p(1, 0), diameterMeters: 0.8)
         let scene = try RouteSceneSupport.scene(columns: [left, right])
 
-        XCTExpectFailure("Closure-limit crosscut between aligned columns is missing from the engine's candidates.", strict: true) {
-            compare("aligned columns", [p(-0.5, 0), p(0.5, 0)], in: scene)
-        }
+        let width = try XCTUnwrap(compare("aligned columns", [p(-0.5, 0), p(0.5, 0)], in: scene))
+
+        XCTAssertEqual(width, 1.2, accuracy: 1e-9)
     }
 
-    /// The counterexample behind the expected failure above, checked by the oracle's validity rules alone. The
-    /// endpoints sit on the two circles at angle 0.0025 rad, one on each side of the route, so the chord crosses
-    /// the route inside its extent and measures about 1.2000025 m.
+    /// A tilted chord that approaches the aligned infimum from above, checked by the oracle's ordinary validity rules
+    /// alone. The endpoints sit on the two circles at angle 0.0025 rad, one on each side of the route, so the chord
+    /// crosses the route inside its extent and measures about 1.2000025 m.
     func testAlignedColumnsTiltedWitnessIsAValidCrosscutNearOneMetreTwo() throws {
         let left = try RouteSceneSupport.roundColumn("column.left", center: p(-1, 0), diameterMeters: 0.8)
         let right = try RouteSceneSupport.roundColumn("column.right", center: p(1, 0), diameterMeters: 0.8)
@@ -210,5 +220,67 @@ final class RoomClearanceRouteDifferentialTests: XCTestCase {
             isInRoom: obstacles.isInRoom
         ))
         XCTAssertLessThan(RoomClearanceGeometry.distance(first, second), 1.2 + 1e-5)
+    }
+
+    // MARK: Interior waypoints at a micrometer offset
+
+    /// Two triangles across a turning route, one lower left and one upper right of the corner at the origin. Their
+    /// corners are 0.6 sqrt(2) m apart, and the chord between them passes through the waypoint only at x = 0.
+    func testTwoTriangleWaypointControlsAgreeWithTheOracle() throws {
+        let lower: (name: String, corners: [Point]) = ("hole.lower", [p(-0.3, -0.3), p(-0.3, -1), p(-1, -0.3)])
+        let upper: (name: String, corners: [Point]) = ("hole.upper", [p(0.3, 0.3), p(1, 0.3), p(0.3, 1)])
+        let scene = try RouteSceneSupport.scene(holes: [lower, upper])
+
+        for offset in [-1e-6, 0, 1e-6] {
+            compare("two triangles, waypoint x = \(offset)", [p(-1, 0), p(offset, 0), p(offset, 1)], in: scene)
+        }
+    }
+
+    // MARK: Aligned columns across other route shapes
+
+    func testAlignedColumnsAcrossAReversalAgreeWithTheOracle() throws {
+        let scene = try alignedColumnsScene()
+        let width = try XCTUnwrap(compare("reversal", [p(-0.5, 0), p(0.5, 0), p(-0.5, 0)], in: scene))
+
+        XCTAssertEqual(width, 1.2, accuracy: 1e-9)
+    }
+
+    func testAlignedColumnsThroughAnInteriorCollinearWaypointAgreeWithTheOracle() throws {
+        let scene = try alignedColumnsScene()
+        let width = try XCTUnwrap(compare("collinear waypoint", [p(-0.5, 0), p(0, 0), p(0.5, 0)], in: scene))
+
+        XCTAssertEqual(width, 1.2, accuracy: 1e-9)
+    }
+
+    func testAlignedColumnsWithAPartialOverlapAgreeWithTheOracle() throws {
+        let scene = try alignedColumnsScene()
+        let width = try XCTUnwrap(compare("partial overlap", [p(-0.2, 0), p(0.5, 0)], in: scene))
+
+        XCTAssertEqual(width, 1.2, accuracy: 1e-9)
+    }
+
+    func testMicrometerShiftedAlignedRouteAgreesWithTheOracle() throws {
+        let scene = try alignedColumnsScene()
+        let width = try XCTUnwrap(compare("micrometer route", [p(-0.5, 1e-6), p(0.5, 1e-6)], in: scene))
+
+        XCTAssertEqual(width, 1.2, accuracy: 1e-6)
+    }
+
+    /// A 0.2 m column between the outer columns cuts the aligned gap. The limit runs from the left column's right
+    /// tangent point to the small column's left tangent point, 0.9 m, and the leg lies inside that stretch.
+    func testInterveningColumnAgreesWithTheOracle() throws {
+        let left = try RouteSceneSupport.roundColumn("column.left", center: p(-1, 0), diameterMeters: 0.8)
+        let small = try RouteSceneSupport.roundColumn("column.small", center: p(0.4, 0), diameterMeters: 0.2)
+        let right = try RouteSceneSupport.roundColumn("column.right", center: p(1, 0), diameterMeters: 0.8)
+        let scene = try RouteSceneSupport.scene(columns: [left, small, right])
+        let width = try XCTUnwrap(compare("intervening column", [p(-0.5, 0), p(-0.2, 0)], in: scene))
+
+        XCTAssertEqual(width, 0.9, accuracy: 1e-9)
+    }
+
+    private func alignedColumnsScene() throws -> RoomArchitecturalScene {
+        let left = try RouteSceneSupport.roundColumn("column.left", center: p(-1, 0), diameterMeters: 0.8)
+        let right = try RouteSceneSupport.roundColumn("column.right", center: p(1, 0), diameterMeters: 0.8)
+        return try RouteSceneSupport.scene(columns: [left, right])
     }
 }
