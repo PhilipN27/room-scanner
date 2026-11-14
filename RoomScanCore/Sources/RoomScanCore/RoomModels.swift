@@ -40,6 +40,9 @@ public enum RoomProjectStoreError: Error, Sendable, Equatable {
     case invalidRescanProposal(String)
     case parentDoesNotMatchHead(projectID: String, expected: String, actual: String?)
     case invalidPackage(String)
+    /// A present `architectural-scene.json` failed closed. The associated value
+    /// names the exact decode, validation, or canonical-encoding rule.
+    case invalidArchitecturalScene(RoomArchitecturalSceneError)
     case injectedFailure(RoomProjectStoreFaultPoint)
     case storageFailure(String)
 }
@@ -783,10 +786,18 @@ public struct RoomPhotosDocument: Codable, Sendable, Equatable {
 public struct RoomRevisionPackage: Codable, Sendable, Equatable {
     public var manifest: RoomRevisionManifest
     public var payload: RoomRevisionPayload
+    /// Optional revision-owned architectural authority. `nil` is valid legacy
+    /// state; a present document is validated fail-closed by the store.
+    public var architecturalScene: RoomArchitecturalScene?
 
-    public init(manifest: RoomRevisionManifest, payload: RoomRevisionPayload) {
+    public init(
+        manifest: RoomRevisionManifest,
+        payload: RoomRevisionPayload,
+        architecturalScene: RoomArchitecturalScene? = nil
+    ) {
         self.manifest = manifest
         self.payload = payload
+        self.architecturalScene = architecturalScene
     }
 }
 

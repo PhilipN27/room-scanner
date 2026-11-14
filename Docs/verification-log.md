@@ -3064,3 +3064,96 @@ overlap in both span and height. Identifiers are ASCII, 1 to 128 characters.
 Evidence tier is Core XCTest only. No app or PBX file changed, so no Xcode
 build, Simulator, or device check applies to this feature. The pre-existing
 deprecation and unused-result warnings in older Core tests were not touched.
+
+## 2026-11-13 — ArchViz Milestone 1 additive architectural scene persistence (`m1-additive-scene-persistence`)
+
+Scope is the optional revision-owned `architectural-scene.json` in
+`LocalRoomProjectStore`. Changed files are `LocalRoomProjectStore.swift`,
+`RoomModels.swift` (an optional `architecturalScene` on `RoomRevisionPackage`
+with a defaulted initializer, and the `invalidArchitecturalScene` error case),
+and the new `LocalRoomProjectStoreArchitecturalSceneTests.swift`. No app, PBX,
+`Package.swift`, `HostedService/`, professional boundary, publication, or CI
+file changed. Raw capture, native USDZ, evidence, and legacy head ZIP bytes
+are not written by any new code path.
+
+Behavior, by the validation assertions it serves:
+
+- Absent scene: a legacy revision loads with `architecturalScene == nil`. Loading
+  writes nothing. Scene creation happens only through
+  `commitArchitecturalSceneRevision`, which is the explicit initialization path.
+- Present scene: must be a regular file, decode under the closed schema, and
+  re-encode to identical bytes. Truncated, unsupported-version, rule-violating,
+  and non-canonical (pretty-printed) documents throw
+  `invalidArchitecturalScene` and leave head and bytes unchanged. Non-canonical
+  bytes are rejected so copies and digests keep one scene identity.
+- Reserved name: `architectural-scene.json` at the revision root is rejected as
+  an input asset, including `Architectural-Scene.json` and Unicode-normalized
+  aliases. Nested `attachments/architectural-scene.json` stays an ordinary
+  attachment. A root alias found in a package is rejected rather than copied.
+- Expected-head CAS: `commitArchitecturalSceneRevision` checks the head under the
+  root lock before staging. A stale head throws `parentDoesNotMatchHead`. Each
+  accepted call creates exactly one `.edit` child that copies the parent's
+  non-scene files and captures the parent's evidence plan unchanged.
+- Carry rules: semantic edits (`commitEditRevision`, `appendEditRevision`,
+  `appendRevision` without a restore, and fixture rescan) carry the head scene.
+  Duplicate copies the source head's scene bytes into the new project. Revert
+  and restore (`restoreAsNewRevision`, and `appendRevision` with a
+  `restoredFromRevisionID`) carry the selected source's scene. A legacy source
+  yields a scene-free child.
+- Faults: two points are added. `afterRevisionStagingBeforeMarker` leaves no
+  marker and no staging residue, and the head stays at the parent.
+  `afterRevisionManifestBeforeMarkerRemoval` fires after the manifest names the
+  child. The call reports `injectedFailure`, but reconciliation keeps the child,
+  removes the marker, and a retry with the old expected head is rejected rather
+  than duplicating the child.
+- Backup and recovery: backups bind each revision's `architectural-scene.json`
+  byte-for-byte. Legacy backups keep their previous closure. Recovery validates
+  the restored scene through the staged package load. A malformed archived scene
+  promotes nothing and reports
+  `storageFailure("Recovered architectural scene failed validation: invalidArchitecturalScene(...)")`.
+
+Commands run from the repository root, on macOS, with output retained under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-additive-scene-persistence/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter LocalRoomProjectStoreArchitecturalSceneTests` (red, before store changes) | 1 | 10 new scene tests failed on the unimplemented commit stub: `Executed 10 tests, with 10 failures (9 unexpected)`. Log: `red-phase-scene-tests.log`. |
+| `swift test --filter LocalRoomProjectStoreArchitecturalSceneTests` (during development, 12 tests) | 0 | 12 tests passed after the malformed-archive and concurrent-completion tests were added. Earlier development runs are not retained. |
+| `swift test --filter LocalRoomProjectStoreArchitecturalSceneTests` (final) | 0 | `Executed 13 tests, with 0 failures (0 unexpected)`. Log: `focused-scene-tests.log`. |
+| `swift test` | 0 | `Executed 461 tests, with 0 failures (0 unexpected)`. This is the 448-test Core count recorded at HEAD `f4098c3`, plus the 13 new tests. Log: `full-swift-test.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Log: `scaffold.log`. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Mutation controls were applied one at a time to the store file, the target test
+ran, and the original bytes were restored and compared byte-for-byte. Each
+control failed the test written for its rule:
+
+| Control | Rule disabled | Test that failed |
+| --- | --- | --- |
+| M1 | Canonical-bytes check on load | `testMalformedPresentSceneFailsClosedWithoutHeadOrByteChange` |
+| M2 | Duplicate carries the source scene | `testDuplicateRevertAndEditCarryExactSceneBytesWithAppendOnlyLineage` |
+| M3 | Case/Unicode alias rejection for asset input | `testReservedSceneFilenameIsRejectedAsAssetInputWithoutPromotion` |
+| M4 | Backup binds the scene document | `testBackupRecoveryRetainsExactSceneBytesAndLineage` |
+| M5 | Fault before the marker | `testSceneCommitFaultMatrixLeavesTruthfulRecoverableState` |
+| M6 | Fault after the manifest, before marker removal | `testSceneCommitFaultMatrixLeavesTruthfulRecoverableState` |
+| M7 | Generic revert inherits the head scene | `testGenericRevertAppendCarriesTheRestoredSourceSceneNotTheHead` |
+| M8 | Typed scene diagnostic in recovery | `testBackupRecoveryFailsClosedForMalformedSceneInArchive` |
+
+Log: `mutation-controls.log`. Evidence tier is Core XCTest and static checks only.
+No Simulator, device, Xcode app build, or live-provider check was run. The unsigned
+iOS build was not run because no app or PBX file changed. The app has no
+exhaustive switch over `RoomProjectStoreError`, and its two
+`RoomRevisionPackage(manifest:payload:)` call sites still compile against the
+defaulted initializer.
+
+Limits and deferred work for later reviewers:
+
+- `VAL-CORE-016` is only partly covered. No scene-to-semantic compatibility
+  projection is derived in this feature. Architectural commits carry the parent's
+  legacy semantic snapshot byte-for-byte, and the scene is never written through
+  the payload. Projection regeneration and the projection write-path rejection
+  are owned by later Milestone 1 features.
+- The same-process actor and root lock serialize the racing-writer test. The
+  test makes no cross-process claim.
+- A `afterRevisionManifestBeforeMarkerRemoval` failure returns an error even
+  though the child is committed. Callers should reload before retrying.

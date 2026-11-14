@@ -106,7 +106,9 @@ final class DeterministicRoomProjectTransactionIDGenerator: RoomProjectTransacti
 
 public enum RoomProjectStoreFaultPoint: String, Sendable, Equatable {
     case beforeInitialPackagePromotion
+    case afterRevisionStagingBeforeMarker
     case afterRevisionPromotionBeforeManifest
+    case afterRevisionManifestBeforeMarkerRemoval
     case afterProfessionalWorkingCopyStageDirectoryCreationBeforeMarker
     case beforeProfessionalWorkingCopyPromotion
 }
@@ -238,10 +240,24 @@ private final class RoomProjectProcessLockRegistry: @unchecked Sendable {
     }
 }
 
+/// Chooses where a child revision's optional architectural scene comes from.
+/// `inherited` carries the head's scene into a semantic child, or the restored
+/// source's scene when the child names one. `explicit` uses a scene already
+/// resolved under the lock, including its absence for a legacy source.
+private enum RoomArchitecturalSceneCarry {
+    case inherited
+    case explicit(RoomArchitecturalScene?)
+}
+
 /// File packages are the authoritative library. Each operation uses a hidden
 /// staging directory and validates it before promotion. The in-memory lock is a
 /// single-process boundary only; an external process is not a supported writer.
 public actor LocalRoomProjectStore {
+    /// Revision-owned architectural authority. It is optional: a revision
+    /// without it is valid legacy state. The name is reserved at the revision
+    /// root so no input asset can collide with it.
+    private static let architecturalSceneFileName = "architectural-scene.json"
+
     private static let canonicalRevisionDocumentPaths: Set<String> = [
         "revision.json",
         "semantic-model.json",
@@ -249,6 +265,7 @@ public actor LocalRoomProjectStore {
         "measurements.json",
         "photos.json",
         ".roomscan-ownership.json",
+        architecturalSceneFileName,
     ]
 
     private let configuredRootURL: URL
@@ -370,6 +387,7 @@ public actor LocalRoomProjectStore {
                 assets: commit.assets,
                 captureEvidence: commit.evidence,
                 evidenceCompatibility: .strict,
+                architecturalScene: nil,
                 qualityReport: qualityReport
             )
         }
@@ -1154,6 +1172,13 @@ public actor LocalRoomProjectStore {
             if let backupError = error as? RoomBackupError {
                 throw backupError
             }
+            if let storeError = error as? RoomProjectStoreError,
+               case .invalidArchitecturalScene = storeError {
+                // Name the typed scene rule so a malformed archived scene is diagnosable.
+                throw RoomBackupError.storageFailure(
+                    "Recovered architectural scene failed validation: \(storeError)"
+                )
+            }
             throw RoomBackupError.storageFailure("Unable to prepare the backup recovery stage.")
         }
     }
@@ -1522,7 +1547,8 @@ public actor LocalRoomProjectStore {
                 createdAt: clock.now(),
                 assets: duplicateAssets,
                 captureEvidence: sourceHead.manifest.captureEvidence,
-                evidenceCompatibility: evidenceCompatibility
+                evidenceCompatibility: evidenceCompatibility,
+                architecturalScene: sourceHead.architecturalScene
             )
         }
     }
@@ -1622,6 +1648,7 @@ public actor LocalRoomProjectStore {
                 createdAt: clock.now(),
                 captureEvidence: captureEvidence,
                 evidenceCompatibility: .strict,
+                architecturalScene: .inherited,
                 allowsFixtureRescan: false
             )
         }
@@ -1661,6 +1688,7 @@ public actor LocalRoomProjectStore {
                 createdAt: clock.now(),
                 captureEvidence: captureEvidence,
                 evidenceCompatibility: .strict,
+                architecturalScene: .inherited,
                 allowsFixtureRescan: false
             )
         }
@@ -1733,6 +1761,77 @@ public actor LocalRoomProjectStore {
                 createdAt: clock.now(),
                 captureEvidence: source.manifest.captureEvidence,
                 evidenceCompatibility: evidenceCompatibility,
+                architecturalScene: .explicit(source.architecturalScene),
+                allowsFixtureRescan: false
+            )
+        }
+    }
+
+    /// The explicit architectural write path. It creates one immutable `.edit`
+    /// child of the expected head. The child carries the parent's non-scene
+    /// bytes unchanged and replaces only `architectural-scene.json`. Callers
+    /// that have already applied this scene must not retry with the old head.
+    @discardableResult
+    public func commitArchitecturalSceneRevision(
+        projectID: String,
+        expectedHeadRevisionID: String,
+        scene: RoomArchitecturalScene,
+        newRevisionID: String? = nil
+    ) async throws -> RoomRevisionManifest {
+        try validateIdentifier(projectID)
+        try validateIdentifier(expectedHeadRevisionID)
+        let revisionID: String
+        if let newRevisionID {
+            revisionID = newRevisionID
+        } else {
+            revisionID = await idGenerator.nextRevisionID()
+        }
+        try validateIdentifier(revisionID)
+        let root = try canonicalRootURL()
+
+        return try withRootLock(root) {
+            let package = try loadMutableProjectLocked(root: root, projectID: projectID)
+            guard package.manifest.headRevisionID == expectedHeadRevisionID else {
+                throw RoomProjectStoreError.parentDoesNotMatchHead(
+                    projectID: projectID,
+                    expected: package.manifest.headRevisionID,
+                    actual: expectedHeadRevisionID
+                )
+            }
+            guard let source = package.revisions.last,
+                  source.manifest.revisionID == expectedHeadRevisionID else {
+                throw RoomProjectStoreError.invalidPackage(
+                    "The package head does not resolve to a committed revision."
+                )
+            }
+
+            let sourceRevisionURL = try revisionDirectory(
+                root: root,
+                projectID: projectID,
+                revisionID: expectedHeadRevisionID
+            )
+            let sourceAssets = try restoredRevisionAssets(
+                from: sourceRevisionURL,
+                root: root
+            )
+            let evidenceCompatibility = try internalCopyEvidenceCompatibility(
+                sourceProjectManifest: package.manifest,
+                sourceRevisionManifest: source.manifest,
+                copiedRevisionAssets: sourceAssets
+            )
+            return try appendRevisionLocked(
+                root: root,
+                projectID: projectID,
+                revisionID: revisionID,
+                parentRevisionID: expectedHeadRevisionID,
+                reason: .edit,
+                payload: source.payload,
+                restoredFromRevisionID: nil,
+                assets: sourceAssets,
+                createdAt: clock.now(),
+                captureEvidence: source.manifest.captureEvidence,
+                evidenceCompatibility: evidenceCompatibility,
+                architecturalScene: .explicit(scene),
                 allowsFixtureRescan: false
             )
         }
@@ -1813,6 +1912,7 @@ public actor LocalRoomProjectStore {
                 createdAt: clock.now(),
                 captureEvidence: RoomRescanEngine.deterministicFixtureEvidencePlan(),
                 evidenceCompatibility: .strict,
+                architecturalScene: .inherited,
                 allowsFixtureRescan: true
             )
         }
@@ -1873,6 +1973,7 @@ public actor LocalRoomProjectStore {
                 createdAt: clock.now(),
                 captureEvidence: source.manifest.captureEvidence,
                 evidenceCompatibility: evidenceCompatibility,
+                architecturalScene: .explicit(source.architecturalScene),
                 allowsFixtureRescan: false
             )
         }
@@ -2410,6 +2511,7 @@ public actor LocalRoomProjectStore {
         assets: [RoomAssetInput],
         captureEvidence: RoomRevisionEvidencePlan?,
         evidenceCompatibility: RoomRevisionEvidenceCompatibility,
+        architecturalScene: RoomArchitecturalScene?,
         qualityReport: RoomQualityReport? = nil
     ) throws -> RoomProjectSummary {
         try validateIdentifier(projectID)
@@ -2458,7 +2560,8 @@ public actor LocalRoomProjectStore {
         )
         let revision = RoomRevisionPackage(
             manifest: revisionManifest,
-            payload: normalizedPayload
+            payload: normalizedPayload,
+            architecturalScene: architecturalScene
         )
         let manifest = RoomProjectManifest(
             schemaVersion: RoomProjectSchemaVersion.v2.rawValue,
@@ -2553,6 +2656,7 @@ public actor LocalRoomProjectStore {
         createdAt: Date,
         captureEvidence: RoomRevisionEvidencePlan?,
         evidenceCompatibility: RoomRevisionEvidenceCompatibility,
+        architecturalScene: RoomArchitecturalSceneCarry,
         allowsFixtureRescan: Bool
     ) throws -> RoomRevisionManifest {
         try validateIdentifier(projectID)
@@ -2572,6 +2676,16 @@ public actor LocalRoomProjectStore {
         let projectSchemaVersion = try validatedProjectSchemaVersion(
             package.manifest
         )
+        let resolvedScene: RoomArchitecturalScene?
+        switch architecturalScene {
+        case .inherited:
+            let inheritedFromID = restoredFromRevisionID ?? package.manifest.headRevisionID
+            resolvedScene = package.revisions.first(where: {
+                $0.manifest.revisionID == inheritedFromID
+            })?.architecturalScene
+        case let .explicit(scene):
+            resolvedScene = scene
+        }
 
         guard !package.manifest.revisionIDs.contains(revisionID) else {
             throw RoomProjectStoreError.duplicateRevisionID(revisionID)
@@ -2624,7 +2738,8 @@ public actor LocalRoomProjectStore {
         )
         let revision = RoomRevisionPackage(
             manifest: revisionManifest,
-            payload: normalizedPayload
+            payload: normalizedPayload,
+            architecturalScene: resolvedScene
         )
         try validate(
             revision: revision,
@@ -2683,6 +2798,7 @@ public actor LocalRoomProjectStore {
                 root: root,
                 projectSchemaVersion: projectSchemaVersion
             )
+            try faultInjector.throwIfNeeded(at: .afterRevisionStagingBeforeMarker)
 
             // The marker is the durable ownership proof before the promotion.
             try writeJSON(pending, to: markerURL, root: root)
@@ -2701,6 +2817,9 @@ public actor LocalRoomProjectStore {
                 to: projectURL.appendingPathComponent("manifest.json"),
                 root: root
             )
+            // The manifest now names the child. A failure here leaves the marker
+            // for reconciliation, which keeps the child rather than rolling back.
+            try faultInjector.throwIfNeeded(at: .afterRevisionManifestBeforeMarkerRemoval)
             try removePendingMarker(markerURL, root: root)
             return revisionManifest
         } catch let error as RoomProjectStoreError {
@@ -2960,6 +3079,10 @@ public actor LocalRoomProjectStore {
             throw RoomProjectStoreError.invalidPackage("Revision document identifiers do not match.")
         }
 
+        let architecturalScene = try readArchitecturalSceneIfPresent(
+            revisionURL: revisionURL,
+            root: root
+        )
         let revision = RoomRevisionPackage(
             manifest: manifest,
             payload: RoomRevisionPayload(
@@ -2967,7 +3090,8 @@ public actor LocalRoomProjectStore {
                 annotations: annotationsDocument.annotations,
                 measurements: measurementsDocument.measurements,
                 photos: photosDocument.photos
-            )
+            ),
+            architecturalScene: architecturalScene
         )
         try validate(
             revision: revision,
@@ -3043,6 +3167,13 @@ public actor LocalRoomProjectStore {
                 to: revisionURL.appendingPathComponent("photos.json"),
                 root: root
             )
+            if let architecturalScene = revision.architecturalScene {
+                try writeArchitecturalScene(
+                    architecturalScene,
+                    to: revisionURL.appendingPathComponent(Self.architecturalSceneFileName),
+                    root: root
+                )
+            }
             try writeJSON(
                 ownership,
                 to: revisionURL.appendingPathComponent(".roomscan-ownership.json"),
@@ -3053,6 +3184,76 @@ public actor LocalRoomProjectStore {
         } catch {
             throw RoomProjectStoreError.storageFailure("Unable to write staged room revision.")
         }
+    }
+
+    /// Writes only the canonical encoding. Decoding the same bytes later must
+    /// reproduce them exactly, so copies and digests keep one scene identity.
+    private func writeArchitecturalScene(
+        _ scene: RoomArchitecturalScene,
+        to url: URL,
+        root: URL
+    ) throws {
+        try assertNoSymbolicLinks(root: root, through: url)
+        let data: Data
+        do {
+            data = try RoomArchitecturalSceneCodec.encode(scene)
+        } catch let error as RoomArchitecturalSceneError {
+            throw RoomProjectStoreError.invalidArchitecturalScene(error)
+        } catch {
+            throw RoomProjectStoreError.storageFailure("Unable to encode the architectural scene.")
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            throw RoomProjectStoreError.storageFailure("Unable to write architectural-scene.json.")
+        }
+    }
+
+    /// An absent document is valid legacy state. A present document must be a
+    /// regular file, decode under the closed schema, and already be canonical.
+    private func readArchitecturalSceneIfPresent(
+        revisionURL: URL,
+        root: URL
+    ) throws -> RoomArchitecturalScene? {
+        let sceneURL = revisionURL.appendingPathComponent(Self.architecturalSceneFileName)
+        try assertNoSymbolicLinks(root: root, through: sceneURL)
+        guard pathExists(sceneURL) else {
+            return nil
+        }
+        guard try isRegularFile(sceneURL) else {
+            throw RoomProjectStoreError.invalidPackage(
+                "architectural-scene.json must be a regular file."
+            )
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: sceneURL)
+        } catch {
+            throw RoomProjectStoreError.storageFailure("Unable to read architectural-scene.json.")
+        }
+
+        let scene: RoomArchitecturalScene
+        do {
+            scene = try RoomArchitecturalSceneCodec.decode(data)
+        } catch let error as RoomArchitecturalSceneError {
+            throw RoomProjectStoreError.invalidArchitecturalScene(error)
+        } catch {
+            throw RoomProjectStoreError.invalidArchitecturalScene(
+                .malformedDocument(reason: "document does not match the schema")
+            )
+        }
+        let canonical: Data
+        do {
+            canonical = try RoomArchitecturalSceneCodec.encode(scene)
+        } catch let error as RoomArchitecturalSceneError {
+            throw RoomProjectStoreError.invalidArchitecturalScene(error)
+        } catch {
+            throw RoomProjectStoreError.storageFailure("Unable to encode the architectural scene.")
+        }
+        guard canonical == data else {
+            throw RoomProjectStoreError.invalidArchitecturalScene(.noncanonicalEncoding)
+        }
+        return scene
     }
 
     private func copyAssets(
@@ -3106,6 +3307,14 @@ public actor LocalRoomProjectStore {
         }
     }
 
+    /// Matches the revision-root scene name after Unicode and case folding.
+    /// Nested paths are ordinary attachments and never alias the root document.
+    private static func isArchitecturalSceneAlias(_ relativePath: String) -> Bool {
+        !relativePath.contains("/")
+            && relativePath.precomposedStringWithCanonicalMapping.lowercased()
+                == architecturalSceneFileName
+    }
+
     private func validate(asset: RoomAssetInput) throws {
         guard RoomPathValidation.isSafeRelativePath(asset.destination.value) else {
             throw RoomProjectStoreError.invalidRelativePath(asset.destination.value)
@@ -3119,7 +3328,8 @@ public actor LocalRoomProjectStore {
             // Evidence may gain new kinds (native USD/USDZ, raw mesh, or world
             // data) without changing this Foundation store. Canonical documents
             // are generated by writeRevision and may never be asset destinations.
-            guard !Self.canonicalRevisionDocumentPaths.contains(asset.destination.value) else {
+            guard !Self.canonicalRevisionDocumentPaths.contains(asset.destination.value),
+                  !Self.isArchitecturalSceneAlias(asset.destination.value) else {
                 throw RoomProjectStoreError.invalidRelativePath(asset.destination.value)
             }
         }
@@ -3509,6 +3719,13 @@ public actor LocalRoomProjectStore {
                 throw RoomProjectStoreError.invalidPackage(
                     "Revision evidence is not a regular file."
                 )
+            }
+            if relativeDirectory.isEmpty,
+               Self.isArchitecturalSceneAlias(relativePath),
+               relativePath != Self.architecturalSceneFileName {
+                // A case or Unicode alias could be mistaken for the scene on a
+                // case-insensitive volume, so it is rejected rather than copied.
+                throw RoomProjectStoreError.invalidRelativePath(relativePath)
             }
             if relativeDirectory.isEmpty,
                Self.canonicalRevisionDocumentPaths.contains(relativePath) {
@@ -4706,6 +4923,15 @@ public actor LocalRoomProjectStore {
                 try append(
                     revisionURL.appendingPathComponent(document),
                     packageRelativePath: "\(prefix)/\(document)"
+                )
+            }
+            // Legacy revisions have no scene document, so their backup closure
+            // is unchanged. A present scene is bound exactly like other documents.
+            let sceneURL = revisionURL.appendingPathComponent(Self.architecturalSceneFileName)
+            if pathExists(sceneURL) {
+                try append(
+                    sceneURL,
+                    packageRelativePath: "\(prefix)/\(Self.architecturalSceneFileName)"
                 )
             }
             let ownershipURL = revisionURL.appendingPathComponent(".roomscan-ownership.json")
