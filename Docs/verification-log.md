@@ -2963,3 +2963,46 @@ After the test and reconciliation edits,
 `python3 -B Scripts/verify_xcode_scaffold.py` returned `static structure
 passed` in 210.06 seconds. Its output is retained as `scaffold-final.log` in
 the same external evidence root.
+
+## 2026-11-13 — ArchViz Milestone 1 exact architectural units (`m1-exact-units`)
+
+Scope is Foundation-only Core code: `RoomArchitecturalUnits` (exact
+`0.0254 m/in` conversion, finite and bounded validation), `RoomUnitFormatter`
+with `RoomDisplayUnit` (US fractional quarter-inch, US decimal-inch, metric
+meters, metric centimeters), `RoomUnitError`, and internal exact-decimal
+parsing. No app, PBX, `Package.swift`, `HostedService/`, or professional
+boundary file changed. Scene persistence and app wiring remain for later
+features.
+
+Canonical storage is a finite `Double` in meters. Thirty-six, 42, 48, and 60
+inches convert to the exact literals `0.9144`, `1.0668`, `1.2192`, and `1.524`.
+The naive product `48 * 0.0254` rounds to `1.2191999999999998`, so the
+conversion multiplies by 254 and divides by 10,000 once. Parsed decimal text
+uses the same exact path. Display labels round only the printed text and never
+change the stored value.
+
+Commands run from the repository root, on macOS with Swift 6.2.4:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomArchitecturalUnitsTests\|RoomUnitFormatterTests'` | 0 | 30 new tests passed, 0 failures. Covers exact thresholds, JSON literals, golden labels, parse cases, malformed and overflow inputs, precision failures, and unit-switch identity. |
+| `swift test` | 0 | 396 Core tests passed, 0 failures. Log: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-exact-units/swift-test-full.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Log: `.../m1-exact-units/scaffold.log`. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Mutation controls were applied temporarily, then the source files were restored
+byte-for-byte. A naive `inches * 0.0254` conversion failed two threshold test
+methods. Accepting a bare fraction in metric mode failed one malformed-input
+test method. Removing the non-finite guard failed two test methods, with six
+assertion failures.
+
+Evidence tier is Core XCTest only. No Simulator, device, Xcode app build, or
+live-provider check was run for this feature, because it changes no app or PBX
+membership. The unsigned generic iOS build is owed by the first app-integrating
+feature.
+
+Parser and formatter choices for later reviewers: bare numbers use the display
+unit, explicit `m`/`cm`/`mm`/`'`/`"` markers win, fractions allow only
+denominators 2, 4, 8, and 16, and `3'-13"` is accepted as 49 inches. Labels use
+`3'-6 1/4"`, `0'-0 1/4"`, `3'-6.25"`, `0.914 m`, and `91.4 cm`. Canonical values
+must stay within 100,000 m in magnitude.
