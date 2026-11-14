@@ -3986,3 +3986,87 @@ Limits:
   separation.
 - Route widths along round columns still use numerical refinement within each
   station interval, as the clearance-engine entry records.
+
+## 2026-11-14 — ArchViz Milestone 1 exact threshold reconciliation, angled boundary (`m1-clearance-exact-thresholds`)
+
+This entry reconciles the 2026-11-14 exact-threshold entry above. It does not
+rewrite that entry. Its note 2 said exact acceptance at a 30 degree bay was not
+claimed. This entry replaces that statement for a canonical-meter construction.
+Arbitrary inch-space angled placements remain subject to double rounding.
+
+Repository state. The validator, `Package.swift`, PBX, app, `HostedService/`,
+publication V1, and CI are unchanged from commit `0f18bbd`. The validator matches
+`HEAD` byte-for-byte after every mutation control. This pass changes only Core
+test sources and this log:
+
+- `RoomClearanceWorkflowLaneTests.swift`. The inch-space 30 degree test with
+  1e-10 m offsets is replaced by four tests. Two build the bay from a canonical
+  target. One keeps the inch-space 42 inch fixture red. One moves the stored
+  bay one ULP toward the bench.
+- `RoomClearanceExactThresholdTests.swift`. Adds one direct `closestPair` control.
+- `RoomClearanceTestSupport.swift`. Adds a fixture overload that accepts a
+  canonical center in meters and a rotation in radians.
+
+Canonical 30 degree construction. The bench face is the stored south edge of the
+bench footprint, 1.905 m. The target nearest corner is that face plus the
+configured minimum in meters. The bay center is the target minus the stored
+offset of the bay's nearest corner, using the same rotation terms as the plan
+geometry. Results:
+
+- 42 inch and 48 inch minima: the stored bay measures exactly 1.0668 m and
+  1.2192 m. The lane is green and passes. The assertion uses exact equality.
+- Target minus 1e-10 m: red, measured within 1e-12 m of the target.
+- Target plus 1e-10 m: green, measured within 1e-12 m of the target.
+- Inch-space 42 inch fixture at 30 degrees (`laneScene(gapInches: 42, rotationDegrees: 30)`):
+  red, with measured exactly `1.0668.nextDown.nextDown`. This is a genuine
+  shortfall of two ULP, and it stays red.
+- Stored bay center moved one ULP toward the bench: red and below 1.0668 m.
+
+A target one ULP below 1.0668 rounds back to 1.0668 at this placement, so
+a sub-ULP stored shortfall is not built from the target. That boundary is shown
+by the direct `closestPair` control, and by the one-ULP nudge above.
+
+Direct `closestPair` control. The bench edge lies on z = 0. The rack is an
+angled quadrilateral with explicit coordinates. Its nearest vertex is
+`(0.25, 1.0668)`, and the closest pair is that vertex and its foot on the bench
+edge. The distance equals `1.0668` exactly. With `1.0668.nextDown` as the
+vertex z, the distance equals `1.0668.nextDown` exactly. The lane decision is
+true for the first and false for the second. The control uses no scene, no
+placement, no trigonometry, and no comparison tolerance.
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-clearance-exact-thresholds/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearance(Route\|WorkflowLane\|TurningSpace\|Swing\|Disclaimer\|ExactThreshold)Tests'` | 0 | 72 tests, 0 failures (`focused-run-2.log`). Earlier focused run recorded 68. |
+| `swift test` (full Core suite, final tree) | 0 | 737 tests, 0 failures, no compiler warnings (`full-swift-test-2.log`). Earlier entry recorded 733. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify-2.log`). No PBX change was needed. |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-verifier-unittest.log`). |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Mutation controls. Each control edited the repository validator, ran the route,
+lane, and exact-threshold tests, and restored the file from a backup. Each
+restore was confirmed byte-identical to the backup and to `HEAD` with `cmp`:
+
+| Control | Change | Result |
+| --- | --- | --- |
+| M1 | `width + lengthTolerance < publicRouteMinimumMeters` in the route minimum band | 7 failures in 35 tests (`mutation-logs/M1-route-minimum-tolerance-run.log`). Four are in the canonical band test. Three are in the 1e-10 m route geometry test. |
+| M2 | `distanceMeters + lengthTolerance >= minimumMeters` in the lane minimum | 55 failures in 35 tests (`mutation-logs/M2-lane-minimum-tolerance-run.log`). Failures cover the lane shortfall tests, the closest-pair neighbor check, and the 30 degree canonical and inch-space tests. The inch-space 42 inch fixture turns green. |
+| HEAD `402e9f6` validator | Pre-fix validator with the new tests | Compile failure (`mutation-logs/HEAD-402e9f6-validator-run.log`). The pre-fix file has no `publicRouteBand` or `workflowLanePasses`, so this is a compile-level red and not a behavioral one. |
+
+Evidence tier. macOS Core XCTest, Python verifier tests, the static scaffold,
+and repository mutation controls. No Xcode app build, Simulator, physical
+device, or live-provider run was performed. The app does not reference these
+types, and no app or PBX file changed, so the unsigned iOS build was not
+required.
+
+Limits:
+
+- The 30 degree exact assertions depend on the platform `sin` and `cos` for the
+  fixture's rotation. They are exact on this macOS host. Another libm could move
+  a stored corner by an ULP, and that would fail the exact assertion.
+- Other angled placements built from inch values are still subject to double
+  rounding. A stored shortfall of one or two ULP reads red by design.
+- Route widths along round columns still use numerical refinement within each
+  station interval, as the clearance-engine entry records.

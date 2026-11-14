@@ -87,19 +87,77 @@ final class RoomClearanceWorkflowLaneTests: XCTestCase {
 
     // MARK: Angled footprints
 
-    func testRotatedBayIsMeasuredAtItsTrueCornerSeparation() throws {
-        // At 30 degrees, the nearest bay corner is not the center of an edge. Its coordinates carry
-        // double rounding, measured at 2e-16 to 7e-16 m for gaps near 42 inches, so an exact 42 inch
-        // gap cannot be placed reliably. The decision is therefore checked at 1e-10 m either side of
-        // the minimum, and the measured separation is checked against the requested gap at 1e-12 m.
-        let minimumMeters = try requirement(42).minimumMeters
-        let passing = try laneScene(gapInches: (minimumMeters + 1e-10) / 0.0254, rotationDegrees: 30)
-        let pass = Support.assertEvaluated(try evaluate(passing, minimum: 42), color: .green, label: .pass)
-        XCTAssertEqual(pass?.measuredMeters ?? -1, minimumMeters + 1e-10, accuracy: 1e-12)
+    /// A bay rotated 30 degrees whose nearest corner lies `separationMeters` south of the bench face.
+    ///
+    /// The target is canonical. The bench face is the stored south edge of the bench footprint. The bay
+    /// center is the target minus the stored offset of the bay's nearest corner, so the stored corner
+    /// carries the target. The offset uses the fixture's rotation and the rectangle's corner order. No
+    /// inch-space trigonometry sets the separation.
+    private func canonicalAngledLaneScene(
+        separationMeters: Double,
+        centerZAdjustment: (Double) -> Double = { $0 }
+    ) throws -> RoomArchitecturalScene {
+        let rotation = Support.radians(30)
+        let bench = try Support.fixture(.rxWorkstation, name: benchName, x: 120, z: 60)
+        let benchOnly = try Support.room(depthInches: 200, fixtures: [bench])
+        let benchFaceZ = (RoomClearanceObstacles(scene: benchOnly).fixtureBodies[bench.id] ?? [])
+            .flatMap { $0 }
+            .map(\.z)
+            .max() ?? .nan
+        let halfWidth = try Support.inches(36) / 2
+        let halfDepth = try Support.inches(16) / 2
+        // The nearest corner is local (+halfWidth, -halfDepth), the smallest z after rotation.
+        let nearestCornerOffsetZ = -halfWidth * sin(rotation) + (-halfDepth) * cos(rotation)
+        let centerZ = centerZAdjustment((benchFaceZ + separationMeters) - nearestCornerOffsetZ)
+        let bay = try Support.fixture(
+            .rxDrugBay,
+            name: bayName,
+            centerMeters: RoomArchitecturalPlanPoint(x: try Support.inches(120), z: centerZ),
+            rotationRadians: rotation,
+            variant: try RoomPharmacyFixtureTestSupport.variant(.rxDrugBay, depthInches: 16)
+        )
+        return try Support.room(depthInches: 200, fixtures: [bench, bay])
+    }
 
-        let failing = try laneScene(gapInches: (minimumMeters - 1e-10) / 0.0254, rotationDegrees: 30)
-        let fail = Support.assertEvaluated(try evaluate(failing, minimum: 42), color: .red, label: .minimumFailure)
-        XCTAssertEqual(fail?.measuredMeters ?? -1, minimumMeters - 1e-10, accuracy: 1e-12)
+    func testAngledBayAtCanonicalNearestCornerPassesAtTheExactConfiguredMinimum() throws {
+        for minimum in [42.0, 48.0] {
+            let minimumMeters = try requirement(minimum).minimumMeters
+            let scene = try canonicalAngledLaneScene(separationMeters: minimumMeters)
+            let result = try evaluate(scene, minimum: minimum)
+            let measurement = Support.assertEvaluated(result, color: .green, label: .pass)
+            XCTAssertEqual(measurement?.measuredMeters ?? -1, minimumMeters, "minimum \(minimum)")
+        }
+    }
+
+    func testAngledBayOneTenthNanometerAroundTheCanonicalMinimumDecidesRedAndGreen() throws {
+        for minimum in [42.0, 48.0] {
+            let minimumMeters = try requirement(minimum).minimumMeters
+            let short = try canonicalAngledLaneScene(separationMeters: minimumMeters - 1e-10)
+            let shortMeasurement = Support.assertEvaluated(try evaluate(short, minimum: minimum), color: .red, label: .minimumFailure)
+            XCTAssertEqual(shortMeasurement?.measuredMeters ?? -1, minimumMeters - 1e-10, accuracy: 1e-12, "minimum \(minimum)")
+
+            let long = try canonicalAngledLaneScene(separationMeters: minimumMeters + 1e-10)
+            let longMeasurement = Support.assertEvaluated(try evaluate(long, minimum: minimum), color: .green, label: .pass)
+            XCTAssertEqual(longMeasurement?.measuredMeters ?? -1, minimumMeters + 1e-10, accuracy: 1e-12, "minimum \(minimum)")
+        }
+    }
+
+    func testInchSpaceAngledBayIsTwoUlpsShortOfTheMinimumAndStaysRed() throws {
+        // A 42 inch gap built in inch space, with trigonometric placement, stores its nearest corner
+        // 2 ULP below 1.0668 m. That is a genuine positive shortfall, so the decision must stay red.
+        let minimumMeters = try requirement(42).minimumMeters
+        let scene = try laneScene(gapInches: 42, rotationDegrees: 30)
+        let measurement = Support.assertEvaluated(try evaluate(scene, minimum: 42), color: .red, label: .minimumFailure)
+        XCTAssertEqual(measurement?.measuredMeters ?? -1, minimumMeters.nextDown.nextDown)
+    }
+
+    func testAngledBayCenterOneUlpLowerThanTheCanonicalTargetStaysRed() throws {
+        // Moving the stored bay one ULP toward the bench stores a nearest corner below the canonical
+        // target. The stored geometry is a genuine positive shortfall, so it must be red.
+        let minimumMeters = try requirement(42).minimumMeters
+        let scene = try canonicalAngledLaneScene(separationMeters: minimumMeters, centerZAdjustment: { $0.nextDown })
+        let measurement = Support.assertEvaluated(try evaluate(scene, minimum: 42), color: .red, label: .minimumFailure)
+        XCTAssertLessThan(measurement?.measuredMeters ?? .infinity, minimumMeters)
     }
 
     func testQuarterTurnedBayPassesAtExactConfiguredMinimumAndFailsOneTenthNanometerShort() throws {

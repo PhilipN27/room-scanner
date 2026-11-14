@@ -78,4 +78,33 @@ final class RoomClearanceExactThresholdTests: XCTestCase {
             )
         }
     }
+
+    /// A direct control on stored polygons, with no scene, placement, or trigonometry. The bench edge lies
+    /// on z = 0. The rack is an angled quadrilateral whose nearest vertex is `(0.25, nearestZ)`. Its other
+    /// vertices lie at z 1.4 or higher, so the closest pair is that vertex and its foot on the bench edge.
+    func testClosestPairDistinguishesExactAngledBoundaryFromItsNextDownNeighbor() {
+        let bench = [
+            RoomArchitecturalPlanPoint(x: -1, z: -1),
+            RoomArchitecturalPlanPoint(x: 1, z: -1),
+            RoomArchitecturalPlanPoint(x: 1, z: 0),
+            RoomArchitecturalPlanPoint(x: -1, z: 0)
+        ]
+        let boundary = 1.0668
+        func rack(nearestZ: Double) -> [RoomArchitecturalPlanPoint] {
+            [
+                RoomArchitecturalPlanPoint(x: 0.25, z: nearestZ),
+                RoomArchitecturalPlanPoint(x: 0.75, z: 1.5),
+                RoomArchitecturalPlanPoint(x: -0.5, z: 2.0),
+                RoomArchitecturalPlanPoint(x: -0.9, z: 1.4)
+            ]
+        }
+
+        let exact = RoomClearanceGeometry.closestPair(bench, rack(nearestZ: boundary))
+        XCTAssertEqual(exact.distance, boundary)
+        XCTAssertTrue(RoomClearanceValidator.workflowLanePasses(distanceMeters: exact.distance, minimumMeters: boundary))
+
+        let neighbor = RoomClearanceGeometry.closestPair(bench, rack(nearestZ: boundary.nextDown))
+        XCTAssertEqual(neighbor.distance, boundary.nextDown)
+        XCTAssertFalse(RoomClearanceValidator.workflowLanePasses(distanceMeters: neighbor.distance, minimumMeters: boundary))
+    }
 }

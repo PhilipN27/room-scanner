@@ -221,6 +221,27 @@ enum RoomClearanceTestSupport {
         )
     }
 
+    /// A placed catalog fixture whose center and rotation are already canonical: meters and radians.
+    static func fixture(
+        _ id: RoomPharmacyFixtureID,
+        name: String,
+        centerMeters: RoomArchitecturalPlanPoint,
+        rotationRadians: Double,
+        variant: RoomPharmacyFixtureVariant
+    ) throws -> RoomPlacedFixture {
+        try RoomPlacedFixture(
+            id: identifier(name),
+            fixtureID: id,
+            placement: RoomPlacedFixturePlacement(
+                center: centerMeters,
+                elevationMeters: 0,
+                rotationRadians: rotationRadians
+            ),
+            variant: variant,
+            materialAssignments: RoomPharmacyFixtureTestSupport.assignments(for: id)
+        )
+    }
+
     /// The catalog Rx counter with its shape and return leg replaced. Other dimensions keep the catalog default.
     static func rxCounterVariant(
         shape: RoomPharmacyRxCounterShape = .straight,
