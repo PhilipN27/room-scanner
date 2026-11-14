@@ -5685,4 +5685,74 @@ run was performed. No app or PBX file changed, so the unsigned app build was not
   generated it. A candidate that breaks that assumption would lose its interval and fall back to the symmetric bound.
 - A threshold within one ulp of an inexact subtraction fails closed, as described in the decision above.
 - Scene 48 of the discarded probe is still unrecoverable and remains open, as recorded above.
+
+## 2026-11-14 — M1 route constructive-approach infimum fix (partial)
+
+Evidence tier: macOS Swift package XCTest on the working tree based on `827c4b2`, a pre-feature red control from
+`git archive 827c4b2`, scratch-free in-place mutation controls with byte-for-byte restore, static scaffold, Python
+verifier tests, and `git diff --check`. No app, PBX, dependency, HostedService, or professional-boundary file changed,
+so no Xcode build was run.
+
+What changed: `maximumOffsetRatio` (1e3) and `slopeFloor` (1e-12) are removed. A free boundary connector that ordinary
+crossing rejects is offered to the closure-limit path with its own endpoints, and it is a limit only when a free chord
+with endpoints sliding on the actual incident edges or circles crosses the leg strictly inside its extent. Each witness
+offset is solved from the crossing relation and must stay within `witnessOffsetMeters` (1e-7). Witness sides and
+stations are evaluated from the edge or circle formulas, not from rounded points.
+
+Commands from the repository root:
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter RoomClearanceConstructiveLimitTests` | 0 | 8 tests, 0 failures (`constructive-tests-final.log`) |
+| `swift test --filter RoomClearance` (before the new test file existed) | 0 | 237 tests, 0 failures (`focused-analytic.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 921 tests, 0 failures, 172.0 s (`full-swift-test-final.log`) |
+| Red control: the same new evaluate-based tests against `git archive 827c4b2` | 1 | 5 tests, 53 failures. Aligned short legs gave 1.2308664 and 1.2300593 green. Near-vertex short legs gave 0.9640439 amber for d from 0 to 1e-6, and the centered route gave 1.3311800 green at d = 1e-9. Shallow wedge gave 1.24 green at h = 1e-6 and 1e-4 (`red-head.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 guides, 0 findings (`agent-guides.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`unittest.log`) |
+| `git diff --check` | 0 | No whitespace errors |
+
+New tests in `RoomClearanceConstructiveLimitTests.swift`: short aligned legs return 1.2 m amber with sorted owners
+`column.left`, `column.right`; the near-vertex counterexample returns 0.83 m red at every offset in
+{0, 1e-12, 5e-10, 1e-9, 1.5e-9, 2e-9, 1e-8, 1e-7, 1e-6, 2e-6} for both routes, with a 1e-5 tolerance; exact 0.83 at
+d = 0; the valid crosscut of length 0.8300010105 at d = 1e-6 bounds the infimum from above; the centered wedge
+returns 0.83 m (rectangle) and 0.91 m (round) red at h in {1e-4, 1e-3, 1e-2, 1e-6}; `approachLeg` accepts the
+on-line apex-to-corner connector and rejects one-sided tangent chords, free-space endpoints, and leg-disjoint
+projections.
+
+Mutation controls (`mutation-results.json`; each mutation run on the filter `RoomClearanceConstructiveLimitTests|RoomClearanceClosureLimitTests|RoomClearanceRouteSeededDifferentialTests`, 31 tests in the baseline):
+
+| Mutation | Exit | Executed / failures | Outcome |
+| --- | --- | --- | --- |
+| Baseline (unmutated) | 0 | 31 / 0 | Clean |
+| Restore 1e3 offset-ratio cap | 1 | 31 / 31 | Killed |
+| Omit rejected-connector seeds | 1 | 31 / 26 | Killed |
+| Drop opposite-side witness requirement | 0 | 31 / 0 | Survived |
+| Drop free-crosscut check on witness chords | 0 | 31 / 0 | Survived |
+| Drop crossing check on witness chords | 0 | 31 / 0 | Survived |
+
+The three survivors are not yet covered by a behavioral control. For linear witnesses, the crossing relation with
+positive offsets already implies opposite sides and the crossing, so the explicit checks guard only circular
+second-order and rounding cases. No scene in the suite exercises those cases. The free-check survivor means no test has
+a witness chord blocked by a third obstruction. Those controls are still needed.
+
+The slope-floor, global-separation, contact-bypass, and fixed-slid-chord controls were not reproduced. This tree has no
+slope filter to restore. No executable scene with edge slope below 1e-12 has an independently derived expected value
+yet, because a wedge at that slope needs a long hole edge that the scene validator accepts.
+
+Limits, reported rather than hidden:
+
+- Ultra-shallow wedges are still wrong. The wedge at h = 1e-8 returns 1.24 m green (rectangle) and 1.32 m green
+  (round). At h = 1e-9 the rectangle returns 1.24 m green and the round column returns 2.6068 m green, where the
+  independent infimums are 0.83 m and 0.91 m red. The cause is `touchesInterior` in `RoomClearanceCrosscut`. It
+  intersects a chord that starts about 2e-16 off a nearly parallel edge, so the computed crossing parameter is about
+  2e-16 divided by the edge slope. That is inside the epsilon window once the slope is below about 1e-7. Fixing it
+  needs exact orthogonal predicates or a change to the ordinary free predicate, which this feature did not make. The
+  probes are in `probe-analytic.log` and `probe-wedge2.log`.
+- The near-vertex sweep reports 0.8300010 m at d = 1e-6 and 0.8300020 m at d = 2e-6, a drift of about 2e-6 m with
+  the geometry. Both are red, with no upward jump to amber or green.
+- The seeded differential was not extended with short overlaps, shallow edges, or near-alignment offsets. The
+  existing 16-scene seed 20261114 differential still passes, with `agreed=15 oracleInconclusive=1 failed=0`.
+- The exact-certification findings M1R3-B3 and M1R3-B4 (circle exactness provenance and non-axis hypot chords) are
+  owned by other features and were not touched.
 - `Scripts/verify_agent_guides.py` was not run, because no guide changed.

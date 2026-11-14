@@ -8,14 +8,21 @@ import Foundation
 /// This file only proposes those limit segments. `RoomClearanceCrosscut.minimum` measures them with the same
 /// resolved-axis, uncertainty, sorting, tie, and owner pipeline as ordinary candidates.
 ///
-/// For each leg, the boundary hits on its supporting line are sorted and deduplicated, and both endpoints of each
-/// collinear polygon edge are added. Only consecutive hits form candidates, so nonconsecutive and disjoint pairs are
-/// never proposed. A candidate is accepted when:
+/// Two sources propose limits, and both use the same approach test:
+/// - For each leg, the boundary hits on its supporting line are sorted and deduplicated, and both endpoints of each
+///   collinear polygon edge are added. Only consecutive hits form candidates, so nonconsecutive and disjoint pairs
+///   are never proposed.
+/// - A free boundary connector that ordinary crossing rejects is offered unchanged. Its endpoints stay where they are,
+///   and they are never projected onto a leg or another boundary. The connector is a limit only when it has positive
+///   projected overlap with the leg and passes the approach test.
+///
+/// A candidate is accepted when:
 /// - its length is positive and its interval overlaps the leg's extent in a closed interval of positive length;
 /// - its open interior is free and inside the room, under the ordinary free-crosscut rules;
 /// - each endpoint is approached from both sides. Boundary witnesses leave each endpoint along each boundary
-///   direction through it. Some pair of witnesses on strictly opposite sides must form a free crosscut that crosses
-///   the leg inside its extent.
+///   direction through it: linear witnesses stay on their edge and circular witnesses stay on their circle. Some
+///   pair of witnesses on strictly opposite sides must form a free crosscut that crosses the leg inside its extent.
+///   The offsets are solved from the crossing relation within `witnessOffsetMeters`, and no ratio between them is capped.
 enum RoomClearanceClosureLimits {
     typealias Point = RoomArchitecturalPlanPoint
     typealias Geometry = RoomClearanceGeometry
@@ -33,11 +40,6 @@ enum RoomClearanceClosureLimits {
     static let witnessOffsetMeters = 1e-7
 
     private static let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
-    /// Witness pairs whose offsets differ by more than this ratio are not used. Their chord would then be far from one
-    /// endpoint compared with the other, so it would not approach the limit at a common scale.
-    private static let maximumOffsetRatio = 1e3
-    /// A witness whose side of the leg's line changes slower than this is collinear with the line, not a side.
-    private static let slopeFloor = 1e-12
 
     /// Limit segments for every leg, in leg order and then station order.
     static func candidates(
@@ -56,6 +58,37 @@ enum RoomClearanceClosureLimits {
             }
         }
         return result
+    }
+
+    /// The first leg that a free connector approaches as a closure limit, or nil.
+    ///
+    /// The connector must not be an ordinary crosscut of that leg, and the caller has already checked that it is
+    /// free. This function only asks whether its own endpoints are approached from opposite sides of the leg, with
+    /// positive projected overlap. The endpoints are used as given, so an endpoint that lies within the tolerance band
+    /// of the leg's line still qualifies when the approach is real.
+    static func approachLeg(
+        _ first: Point,
+        _ second: Point,
+        legs: [RoomClearanceCrosscut.Leg],
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Int? {
+        for (index, leg) in legs.enumerated() {
+            let alongFirst = Geometry.dot(Geometry.subtract(first, leg.origin), leg.direction)
+            let alongSecond = Geometry.dot(Geometry.subtract(second, leg.origin), leg.direction)
+            if isApproachable(
+                first,
+                second,
+                alongFirst: alongFirst,
+                alongSecond: alongSecond,
+                leg: leg,
+                shapes: shapes,
+                isInRoom: isInRoom
+            ) {
+                return index
+            }
+        }
+        return nil
     }
 
     private struct Hit {
@@ -109,73 +142,125 @@ enum RoomClearanceClosureLimits {
         else {
             return false
         }
-        return isApproachable(first, second, leg: leg, shapes: shapes, isInRoom: isInRoom)
+        return isApproachable(
+            first.point,
+            second.point,
+            alongFirst: first.along,
+            alongSecond: second.along,
+            leg: leg,
+            shapes: shapes,
+            isInRoom: isInRoom
+        )
     }
 
     // MARK: Approach
 
     /// A boundary direction through a limit endpoint. `point(offset)` is the boundary point that lies `offset`
-    /// meters away along that direction. `slope` is how fast that point moves off the leg's supporting line per
-    /// meter of offset, so its sign is the side it approaches from.
+    /// meters away along that edge or circle. `side(offset)` and `along(offset)` give that point's signed distance
+    /// from the leg's supporting line and its station along the leg. Both are evaluated from the edge or circle
+    /// itself, not from the rounded `point`, so a shallow edge keeps its sign at offsets far below the rounding of a
+    /// coordinate. `slope` is the rate of `side` at offset zero, and its sign is the side the witness approaches from.
     private struct Witness {
         let point: (Double) -> Point
+        let side: (Double) -> Double
+        let along: (Double) -> Double
         let slope: Double
     }
 
-    /// True when some pair of witnesses on opposite sides forms a free crosscut that crosses the leg inside its extent.
+    /// True when some pair of witnesses on strictly opposite sides forms a free crosscut that crosses the leg inside its
+    /// extent, for chords that approach `first` and `second`.
     ///
-    /// The overlap of the limit with the leg is `low...high`. A chord whose endpoints recede from the limit by
-    /// offsets `s` and `e` crosses the supporting line at a fraction `s * a / (s * a - e * b)` of the way along,
-    /// where `a` and `b` are the endpoints' slopes. The offset ratio alone sets that fraction, so each pair is
-    /// solved for the ratio that crosses at the middle of the overlap. Its chord is then checked by the ordinary
-    /// free-crosscut rules, so the test never assumes that a crossing exists.
+    /// The overlap of the segment's projection with the leg is `low...high`, and its midpoint is the station the
+    /// approach aims at. Let `g` be the fraction of the way from `first` to `second` at that station, and let `side`
+    /// be the signed distance from the leg's line. A witness leaves `first` with slope `a` and `second` with slope
+    /// `b`, where `a * b < 0`. Moving the endpoints by offsets `s` and `e` along those witnesses gives a chord that
+    /// crosses the line at fraction `g` exactly when
+    /// `(1 - g) * (side(first) + a * s) + g * (side(second) + b * e) = 0`.
+    /// That relation is linear in `(s, e)`. One offset is set to `witnessOffsetMeters` and the other is solved, so the
+    /// ratio of the offsets is whatever the relation requires. Both offsets of a solution must be positive, finite,
+    /// and no larger than `witnessOffsetMeters`, which is the neighborhood in which the witness is checked. Its chord
+    /// is then checked by exact opposite-side crossing inside the leg and by the ordinary free-crosscut rules, so the
+    /// test never assumes that a crossing exists. The ratio is never capped, because either parametrization covers
+    /// every positive ratio.
+    ///
+    /// For a limit on the supporting line both sides are zero, so the relation is homogeneous and any solution scales
+    /// down. An endpoint off the line adds its own side to the relation, so a connector whose endpoints are on opposite
+    /// sides is approached through the crossing it already has, as long as the solved chord stays within that
+    /// neighborhood.
     private static func isApproachable(
-        _ first: Hit,
-        _ second: Hit,
+        _ first: Point,
+        _ second: Point,
+        alongFirst: Double,
+        alongSecond: Double,
         leg: RoomClearanceCrosscut.Leg,
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
     ) -> Bool {
-        let low = max(first.along, 0)
-        let high = min(second.along, leg.length)
-        guard high - low > tolerance else {
+        let low = max(min(alongFirst, alongSecond), 0)
+        let high = min(max(alongFirst, alongSecond), leg.length)
+        guard high - low > tolerance, alongFirst != alongSecond else {
             return false
         }
-        let target = ((low + high) / 2 - first.along) / (second.along - first.along)
-        let firstWitnesses = witnesses(at: first.point, leg: leg, shapes: shapes)
-        let secondWitnesses = witnesses(at: second.point, leg: leg, shapes: shapes)
+        let target = ((low + high) / 2 - alongFirst) / (alongSecond - alongFirst)
+        guard target > 0, target < 1 else {
+            return false
+        }
+        let base = (1 - target) * side(of: first, leg: leg) + target * side(of: second, leg: leg)
+        let offset = witnessOffsetMeters
+        let firstWitnesses = witnesses(at: first, leg: leg, shapes: shapes)
+        let secondWitnesses = witnesses(at: second, leg: leg, shapes: shapes)
         for start in firstWitnesses {
             for end in secondWitnesses where start.slope * end.slope < 0 {
-                let ratio = -target * end.slope / (start.slope * (1 - target))
-                guard ratio.isFinite, ratio > 0, ratio <= maximumOffsetRatio, 1 / ratio <= maximumOffsetRatio else {
-                    continue
+                // Each solution sets one offset to `offset` and solves the other from the crossing relation.
+                let solutions = [
+                    (
+                        -(base + target * end.slope * offset) / ((1 - target) * start.slope),
+                        offset
+                    ),
+                    (
+                        offset,
+                        -(base + (1 - target) * start.slope * offset) / (target * end.slope)
+                    )
+                ]
+                for (startOffset, endOffset) in solutions {
+                    guard startOffset > 0, startOffset <= offset, endOffset > 0, endOffset <= offset else {
+                        continue
+                    }
+                    guard crossesLeg(start, startOffset, end, endOffset, leg: leg) else {
+                        continue
+                    }
+                    let startPoint = start.point(startOffset)
+                    let endPoint = end.point(endOffset)
+                    guard startPoint.x.isFinite, startPoint.z.isFinite, endPoint.x.isFinite, endPoint.z.isFinite,
+                          RoomClearanceCrosscut.isFreeCrosscut(startPoint, endPoint, shapes: shapes, isInRoom: isInRoom)
+                    else {
+                        continue
+                    }
+                    return true
                 }
-                let startOffset = ratio <= 1 ? witnessOffsetMeters * ratio : witnessOffsetMeters
-                let endOffset = ratio <= 1 ? witnessOffsetMeters : witnessOffsetMeters / ratio
-                let startPoint = start.point(startOffset)
-                let endPoint = end.point(endOffset)
-                guard crossesLeg(startPoint, endPoint, leg: leg),
-                      RoomClearanceCrosscut.isFreeCrosscut(startPoint, endPoint, shapes: shapes, isInRoom: isInRoom)
-                else {
-                    continue
-                }
-                return true
             }
         }
         return false
     }
 
-    /// True when the chord's endpoints lie strictly on opposite sides of the leg's line and the crossing lies within
-    /// the leg's extent.
-    private static func crossesLeg(_ start: Point, _ end: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
-        let startSide = side(of: start, leg: leg)
-        let endSide = side(of: end, leg: leg)
-        guard startSide * endSide < 0 else {
+    /// True when the witness points at the given offsets lie strictly on opposite sides of the leg's line and the
+    /// crossing lies within the leg's extent. The sides and stations come from the witnesses' exact formulas, so a
+    /// sign survives at offsets where rounding the points to doubles would lose it.
+    private static func crossesLeg(
+        _ start: Witness,
+        _ startOffset: Double,
+        _ end: Witness,
+        _ endOffset: Double,
+        leg: RoomClearanceCrosscut.Leg
+    ) -> Bool {
+        let startSide = start.side(startOffset)
+        let endSide = end.side(endOffset)
+        guard (startSide > 0 && endSide < 0) || (startSide < 0 && endSide > 0) else {
             return false
         }
+        let startAlong = start.along(startOffset)
         let fraction = startSide / (startSide - endSide)
-        let crossing = Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), fraction))
-        let along = Geometry.dot(Geometry.subtract(crossing, leg.origin), leg.direction)
+        let along = startAlong + fraction * (end.along(endOffset) - startAlong)
         return along >= -tolerance && along <= leg.length + tolerance
     }
 
@@ -188,22 +273,41 @@ enum RoomClearanceClosureLimits {
     /// contributes both tangent directions, and its witnesses are projected back onto the circle.
     private static func witnesses(at point: Point, leg: RoomClearanceCrosscut.Leg, shapes: [RoomClearanceShape]) -> [Witness] {
         var result: [Witness] = []
+        let anchorSide = side(of: point, leg: leg)
+        let anchorAlong = Geometry.dot(Geometry.subtract(point, leg.origin), leg.direction)
         func appendLinear(_ direction: Point) {
             let slope = Geometry.cross(leg.direction, direction)
-            guard abs(slope) > slopeFloor else {
-                return
-            }
-            result.append(Witness(point: { offset in Geometry.add(point, Geometry.scale(direction, offset)) }, slope: slope))
+            let alongRate = Geometry.dot(direction, leg.direction)
+            result.append(Witness(
+                point: { offset in Geometry.add(point, Geometry.scale(direction, offset)) },
+                side: { offset in anchorSide + slope * offset },
+                along: { offset in anchorAlong + alongRate * offset },
+                slope: slope
+            ))
         }
         func appendCircular(_ direction: Point, center: Point, radius: Double) {
+            let radial = Geometry.scale(Geometry.subtract(point, center), 1 / radius)
+            // The arc turns counterclockwise when the direction agrees with the counterclockwise tangent of the radial.
+            let turn: Double = Geometry.dot(direction, Point(x: -radial.z, z: radial.x)) >= 0 ? 1 : -1
             let slope = Geometry.cross(leg.direction, direction)
-            guard abs(slope) > slopeFloor else {
-                return
+            // Moving an arc length `offset` along the circle turns the radial by `half * 2`. The chord from `point` is
+            // then `2 * radius * sin(half)` times the unit vector perpendicular to the mid-angle radial. Writing it this
+            // way keeps the side and station changes exact, rather than differences of rounded coordinates.
+            func chord(_ offset: Double) -> Point {
+                let half = turn * offset / (2 * radius)
+                let cosHalf = cos(half)
+                let sinHalf = sin(half)
+                let cosMid = radial.x * cosHalf - radial.z * sinHalf
+                let sinMid = radial.z * cosHalf + radial.x * sinHalf
+                let scale = 2 * radius * sinHalf
+                return Point(x: -scale * sinMid, z: scale * cosMid)
             }
-            result.append(Witness(point: { offset in
-                let moved = Geometry.subtract(Geometry.add(point, Geometry.scale(direction, offset)), center)
-                return Geometry.add(center, Geometry.scale(moved, radius / Geometry.length(moved)))
-            }, slope: slope))
+            result.append(Witness(
+                point: { offset in Geometry.add(point, chord(offset)) },
+                side: { offset in anchorSide + Geometry.cross(leg.direction, chord(offset)) },
+                along: { offset in anchorAlong + Geometry.dot(chord(offset), leg.direction) },
+                slope: slope
+            ))
         }
         for shape in shapes {
             switch shape {

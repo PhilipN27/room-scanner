@@ -54,8 +54,9 @@ enum RoomClearanceCrosscut {
         /// stored-double subtraction is not exact, and `rootUncertainty` for root-isolated candidates.
         let lowerBoundMeters: Double
         let upperBoundMeters: Double
-        /// True when the witness is a closure-limit segment on a leg's supporting line. Such a segment is the
-        /// infimum of valid crosscuts that approach it, and it is not itself an ordinary valid crosscut.
+        /// True when the witness is a closure-limit segment. It is either collinear with a leg's supporting line or a
+        /// free boundary connector that ordinary crossing rejects. Either way it is the infimum of valid crosscuts
+        /// that approach it, and it is not itself an ordinary valid crosscut.
         let isLimitWitness: Bool
     }
 
@@ -342,7 +343,34 @@ enum RoomClearanceCrosscut {
         for connector in connectors(shapes, legs: legs) {
             let resolution = resolvedAxisChord(connector, shapes: shapes)
             let length = Geometry.distance(resolution.first, resolution.second)
-            guard length > tolerance, let leg = crossedLeg(resolution.first, resolution.second, legs: legs) else {
+            guard length > tolerance else {
+                continue
+            }
+            if let leg = crossedLeg(resolution.first, resolution.second, legs: legs) {
+                let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
+                candidates.append(Candidate(
+                    first: resolution.first,
+                    second: resolution.second,
+                    length: length,
+                    leg: leg,
+                    isLimit: false,
+                    lowerLength: bounds.lower,
+                    upperLength: bounds.upper
+                ))
+                continue
+            }
+            // A free connector that ordinary crossing rejects is offered to the closure-limit path unchanged. Its own
+            // endpoints are reported, never projected onto a leg or another boundary, and it is a limit only when its
+            // endpoints approach the leg from opposite sides.
+            guard isFreeCrosscut(resolution.first, resolution.second, shapes: shapes, isInRoom: isInRoom),
+                  let limitLeg = RoomClearanceClosureLimits.approachLeg(
+                      resolution.first,
+                      resolution.second,
+                      legs: legs,
+                      shapes: shapes,
+                      isInRoom: isInRoom
+                  )
+            else {
                 continue
             }
             let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
@@ -350,14 +378,14 @@ enum RoomClearanceCrosscut {
                 first: resolution.first,
                 second: resolution.second,
                 length: length,
-                leg: leg,
-                isLimit: false,
+                leg: limitLeg,
+                isLimit: true,
                 lowerLength: bounds.lower,
                 upperLength: bounds.upper
             ))
         }
-        // Closure-limit segments measure through the same pipeline. They are infimum witnesses, not crossings, so
-        // their leg comes from the enumeration rather than from `crossedLeg`.
+        // Closure-limit segments on a leg's supporting line measure through the same pipeline. They are infimum
+        // witnesses, not crossings, so their leg comes from the enumeration rather than from `crossedLeg`.
         for limit in RoomClearanceClosureLimits.candidates(legs: legs, shapes: shapes, isInRoom: isInRoom) {
             let connector = Connector(first: limit.first, second: limit.second)
             let resolution = resolvedAxisChord(connector, shapes: shapes)
