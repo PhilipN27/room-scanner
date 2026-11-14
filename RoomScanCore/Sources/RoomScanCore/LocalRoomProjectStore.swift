@@ -2707,6 +2707,17 @@ public actor LocalRoomProjectStore {
                 )
             }
         }
+        if resolvedScene != nil {
+            // A scene-bearing child inherits its semantics from the revision that supplied the
+            // payload. Changing them here would persist a projection as the write path.
+            try requireUnchangedSemanticsForArchitecturalChild(
+                revisions: package.revisions,
+                candidate: payload.semanticSnapshot,
+                projectID: projectID,
+                revisionID: revisionID,
+                supplyingRevisionID: restoredFromRevisionID ?? package.manifest.headRevisionID
+            )
+        }
 
         let projectURL = try projectDirectory(root: root, projectID: projectID)
         let revisionsURL = projectURL.appendingPathComponent("revisions", isDirectory: true)
@@ -2846,6 +2857,37 @@ public actor LocalRoomProjectStore {
                 )
             }
             throw RoomProjectStoreError.storageFailure("Unable to append room revision.")
+        }
+    }
+
+    /// Compares a candidate semantic snapshot with the raw stored snapshot of the revision that
+    /// supplied the payload. Only identifiers are normalized, so an unchanged projection and any
+    /// other semantic difference both fail before staging. Nonsemantic payload edits still pass.
+    private func requireUnchangedSemanticsForArchitecturalChild(
+        revisions: [RoomRevisionPackage],
+        candidate: RoomSemanticSnapshot,
+        projectID: String,
+        revisionID: String,
+        supplyingRevisionID: String
+    ) throws {
+        guard let supplying = revisions.first(where: {
+            $0.manifest.revisionID == supplyingRevisionID
+        }) else {
+            throw RoomProjectStoreError.revisionNotFound(
+                projectID: projectID,
+                revisionID: supplyingRevisionID
+            )
+        }
+        var expected = supplying.payload.semanticSnapshot
+        expected.projectID = projectID
+        expected.revisionID = revisionID
+        var proposed = candidate
+        proposed.projectID = projectID
+        proposed.revisionID = revisionID
+        guard proposed == expected else {
+            throw RoomProjectStoreError.readOnlyArchitecturalProjection(
+                revisionID: supplyingRevisionID
+            )
         }
     }
 

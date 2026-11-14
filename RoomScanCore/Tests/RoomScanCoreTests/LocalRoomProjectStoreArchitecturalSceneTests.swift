@@ -753,6 +753,493 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
 
     // MARK: Helpers
 
+    // MARK: VAL-CORE-016 read-only projection rejects semantic writes before staging
+
+    func testSemanticWritesOnSceneBearingHeadFailBeforeStagingWithTypedError() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
+        let saved = try await saveLegacyProject(store)
+        let scene = try RoomArchitecturalSceneFixtures.pharmacyBay()
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: scene,
+            newRevisionID: "revision-002"
+        )
+        let loaded = try await store.load(projectID: saved.projectID)
+        let head = try XCTUnwrap(loaded.revisions.last)
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let before = try byteSnapshot(at: projectDirectory)
+        let expectedError = RoomProjectStoreError.readOnlyArchitecturalProjection(revisionID: "revision-002")
+
+        // Persisting the unchanged derived view is a projection write, not a nonsemantic edit.
+        var derivedPayload = head.payload
+        derivedPayload.semanticSnapshot = head.compatibilitySemanticSnapshot
+        // Removing or relabeling any raw semantic element is equally forbidden.
+        var removedObject = head.payload
+        removedObject.semanticSnapshot.objectElements = []
+        var relabeled = head.payload
+        relabeled.semanticSnapshot.structuralElements[0].label = "Relabeled"
+
+        for (name, payload) in [
+            ("derived projection", derivedPayload),
+            ("removed object", removedObject),
+            ("relabeled structure", relabeled),
+        ] {
+            do {
+                _ = try await store.commitEditRevision(
+                    projectID: saved.projectID,
+                    expectedHeadRevisionID: "revision-002",
+                    payload: payload,
+                    newRevisionID: "revision-003"
+                )
+                XCTFail("Expected the \(name) edit to fail as a read-only projection.")
+            } catch let error as RoomProjectStoreError {
+                XCTAssertEqual(error, expectedError, name)
+            }
+            XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, name)
+            XCTAssertEqual(try stagingEntries(in: projectDirectory), [], name)
+        }
+
+        do {
+            _ = try await store.appendEditRevision(
+                projectID: saved.projectID,
+                payload: derivedPayload,
+                newRevisionID: "revision-003"
+            )
+            XCTFail("Expected the append-edit path to reject the derived projection.")
+        } catch let error as RoomProjectStoreError {
+            XCTAssertEqual(error, expectedError)
+        }
+
+        do {
+            _ = try await store.appendRevision(
+                projectID: saved.projectID,
+                revisionID: "revision-003",
+                parentRevisionID: "revision-002",
+                reason: .edit,
+                payload: derivedPayload,
+                restoredFromRevisionID: nil
+            )
+            XCTFail("Expected the generic append to reject the derived projection.")
+        } catch let error as RoomProjectStoreError {
+            XCTAssertEqual(error, expectedError)
+        }
+
+        // A revert supplies its own raw payload. Changing it still changes the restored semantics.
+        do {
+            _ = try await store.appendRevision(
+                projectID: saved.projectID,
+                revisionID: "revision-003",
+                parentRevisionID: "revision-002",
+                reason: .revert,
+                payload: removedObject,
+                restoredFromRevisionID: "revision-002"
+            )
+            XCTFail("Expected a revert with changed semantics to be rejected.")
+        } catch let error as RoomProjectStoreError {
+            XCTAssertEqual(error, expectedError)
+        }
+
+        XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, "Rejected writes must leave every byte unchanged.")
+        XCTAssertFalse(pathExists(revisionURL(root, saved.projectID, "revision-003")))
+        let reloaded = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(reloaded.manifest.headRevisionID, "revision-002")
+        XCTAssertEqual(reloaded.manifest.revisionIDs, ["revision-001", "revision-002"])
+    }
+
+    func testFixtureRescanCannotChangeSemanticsOfSceneBearingHeadAndStagesNothing() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
+        let saved = try await saveLegacyProject(store)
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: try RoomArchitecturalSceneFixtures.pharmacyBay(),
+            newRevisionID: "revision-002"
+        )
+        let loaded = try await store.load(projectID: saved.projectID)
+        let head = try XCTUnwrap(loaded.revisions.last)
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let before = try byteSnapshot(at: projectDirectory)
+        let proposal = try rescanProposal(base: head.payload, baseRevisionID: "revision-002")
+
+        do {
+            _ = try await store.acceptFixtureRescan(
+                projectID: saved.projectID,
+                expectedHeadRevisionID: "revision-002",
+                proposal: proposal,
+                newRevisionID: "revision-003"
+            )
+            XCTFail("A rescan may not replace the semantics of a scene-bearing head.")
+        } catch let error as RoomProjectStoreError {
+            XCTAssertEqual(error, .readOnlyArchitecturalProjection(revisionID: "revision-002"))
+        }
+        XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, "A rejected rescan must leave every byte unchanged.")
+        XCTAssertEqual(try stagingEntries(in: projectDirectory), [])
+        XCTAssertFalse(pathExists(revisionURL(root, saved.projectID, "revision-003")))
+    }
+
+    func testFixtureRescanOnSceneFreeHeadKeepsUnrestrictedLegacySemantics() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002"])
+        let saved = try await saveLegacyProject(store)
+        let loaded = try await store.load(projectID: saved.projectID)
+        let base = try XCTUnwrap(loaded.revisions.last)
+        let proposal = try rescanProposal(base: base.payload, baseRevisionID: "revision-001")
+
+        _ = try await store.acceptFixtureRescan(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            proposal: proposal,
+            newRevisionID: "revision-002"
+        )
+        let reloaded = try await store.load(projectID: saved.projectID)
+        XCTAssertNil(reloaded.revisions[1].architecturalScene)
+        XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot.objectElements.map(\.id), ["object-001"])
+        XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot.objectElements.first?.dimensionsMeters.width, 1.5)
+    }
+
+    func testNonsemanticEditAndArchitecturalCommitRemainSupportedOnSceneBearingHead() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003", "revision-004"])
+        let saved = try await saveLegacyProject(store)
+        let scene = try RoomArchitecturalSceneFixtures.pharmacyBay()
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: scene,
+            newRevisionID: "revision-002"
+        )
+        let loaded = try await store.load(projectID: saved.projectID)
+        let head = try XCTUnwrap(loaded.revisions.last)
+        let parentBytes = try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-002"))
+
+        var annotated = head.payload
+        annotated.annotations = [
+            RoomAnnotation(id: "annotation-001", createdAt: date, text: "Confirm counter height.")
+        ]
+        _ = try await store.commitEditRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-002",
+            payload: annotated,
+            newRevisionID: "revision-003"
+        )
+        var expectedSemantics = head.payload.semanticSnapshot
+        expectedSemantics.revisionID = "revision-003"
+        let afterEdit = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(afterEdit.revisions[2].payload.annotations, annotated.annotations)
+        XCTAssertEqual(afterEdit.revisions[2].payload.semanticSnapshot, expectedSemantics)
+        XCTAssertEqual(afterEdit.revisions[2].architecturalScene, scene)
+        XCTAssertEqual(try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-002")), parentBytes)
+
+        // An expected-head architectural commit replaces only the scene and keeps raw semantics.
+        let revisedScene = try RoomArchitecturalSceneFixtures.makeScene(
+            planning: RoomArchitecturalSceneFixtures.planning(note: "Second pass.")
+        )
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-003",
+            scene: revisedScene,
+            newRevisionID: "revision-004"
+        )
+        let afterScene = try await store.load(projectID: saved.projectID)
+        var expectedRawAfterScene = afterEdit.revisions[2].payload.semanticSnapshot
+        expectedRawAfterScene.revisionID = "revision-004"
+        XCTAssertEqual(afterScene.revisions[3].architecturalScene, revisedScene)
+        XCTAssertEqual(afterScene.revisions[3].payload.semanticSnapshot, expectedRawAfterScene)
+        XCTAssertTrue(afterScene.revisions[3].compatibilitySemanticSnapshot.structuralElements.isEmpty)
+    }
+
+    func testSceneFreeHeadKeepsUnrestrictedSemanticEditsAndStaysSceneFree() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002"])
+        let saved = try await saveLegacyProject(store)
+        let loaded = try await store.load(projectID: saved.projectID)
+        let legacy = try XCTUnwrap(loaded.revisions.last)
+
+        var edited = legacy.payload
+        edited.semanticSnapshot.objectElements = []
+        edited.semanticSnapshot.structuralElements.append(
+            RoomSemanticElement(
+                id: "legacy-added-wall",
+                kind: "wall",
+                label: "Added legacy wall",
+                dimensionsMeters: RoomDimensions(width: 2, height: 2.4, depth: 0.15),
+                mobility: .structural
+            )
+        )
+        _ = try await store.commitEditRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            payload: edited,
+            newRevisionID: "revision-002"
+        )
+        let reloaded = try await store.load(projectID: saved.projectID)
+        XCTAssertNil(reloaded.revisions[1].architecturalScene)
+        XCTAssertFalse(pathExists(sceneURL(root, saved.projectID, "revision-002")))
+        XCTAssertEqual(reloaded.revisions[1].compatibilitySemanticSnapshot, reloaded.revisions[1].payload.semanticSnapshot)
+        XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot.objectElements, [])
+    }
+
+    func testProjectionGeometryPassesTheStoreSemanticRulesOnceIdentifiersUseStoreGrammar() async throws {
+        // Control only. Scene IDs keep their dotted architectural form in the projection, and the
+        // legacy semantic grammar (`[A-Za-z0-9_-]`) rejects them. Projections are never persisted,
+        // so this test proves the rest of the projected geometry and provenance would pass the
+        // store's ordinary rules when the same elements use store-grammar IDs.
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
+        let saved = try await saveLegacyProject(store)
+        let projected = RoomArchitecturalSemanticProjection.structuralSnapshot(
+            scene: try RoomArchitecturalSceneFixtures.pharmacyBay(),
+            projectID: saved.projectID,
+            revisionID: "revision-002",
+            captureEvidence: nil
+        )
+        do {
+            _ = try await store.appendRevision(
+                projectID: saved.projectID,
+                revisionID: "revision-002",
+                parentRevisionID: "revision-001",
+                reason: .edit,
+                payload: RoomRevisionPayload(
+                    semanticSnapshot: projected,
+                    annotations: [],
+                    measurements: [],
+                    photos: []
+                ),
+                restoredFromRevisionID: nil
+            )
+            XCTFail("Dotted scene IDs must not persist through the legacy semantic grammar.")
+        } catch let error as RoomProjectStoreError {
+            let firstDottedID = try XCTUnwrap(projected.structuralElements.first?.id)
+            XCTAssertEqual(error, .invalidIdentifier(firstDottedID), "Projection IDs are never persisted.")
+        }
+
+        var storeGrammar = projected
+        storeGrammar.structuralElements = projected.structuralElements.map { element in
+            var normalized = element
+            normalized.id = element.id.replacingOccurrences(of: ".", with: "-")
+            return normalized
+        }
+        _ = try await store.appendRevision(
+            projectID: saved.projectID,
+            revisionID: "revision-002",
+            parentRevisionID: "revision-001",
+            reason: .edit,
+            payload: RoomRevisionPayload(
+                semanticSnapshot: storeGrammar,
+                annotations: [],
+                measurements: [],
+                photos: []
+            ),
+            restoredFromRevisionID: nil
+        )
+        let reloaded = try await store.load(projectID: saved.projectID)
+        XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot, storeGrammar)
+    }
+
+    // MARK: VAL-CORE-016 derived view leaves persisted bytes alone
+
+    func testSceneChildStoresRawSemanticsAndReadingTheViewWritesNothing() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002"])
+        let saved = try await saveLegacyProject(store)
+        let parentLoaded = try await store.load(projectID: saved.projectID)
+        let parent = try XCTUnwrap(parentLoaded.revisions.last)
+        let scene = try RoomArchitecturalSceneFixtures.pharmacyBay()
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: scene,
+            newRevisionID: "revision-002"
+        )
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let loaded = try await store.load(projectID: saved.projectID)
+        let child = try XCTUnwrap(loaded.revisions.last)
+        let before = try byteSnapshot(at: projectDirectory)
+
+        let view = child.compatibilitySemanticSnapshot
+        XCTAssertEqual(view, RoomArchitecturalSemanticProjection.structuralSnapshot(
+            scene: scene,
+            projectID: saved.projectID,
+            revisionID: "revision-002",
+            captureEvidence: nil
+        ))
+        XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, "Reading the view must not write.")
+
+        let storedSemantics = try JSONDecoder().decode(
+            RoomSemanticSnapshot.self,
+            from: Data(contentsOf: revisionURL(root, saved.projectID, "revision-002").appendingPathComponent("semantic-model.json"))
+        )
+        var expectedRaw = parent.payload.semanticSnapshot
+        expectedRaw.revisionID = "revision-002"
+        XCTAssertEqual(storedSemantics, expectedRaw, "semantic-model.json keeps the raw inherited snapshot.")
+        XCTAssertNotEqual(storedSemantics, view, "The derived view is never written as semantic-model.json.")
+    }
+
+    // MARK: VAL-CORE-012 concurrent readers during staged promotion
+
+    func testConcurrentReaderDuringStagedPromotionObservesOnlyCompleteChild() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let setup = makeStore(root: root, revisionIDs: ["revision-001"])
+        let saved = try await saveLegacyProject(setup)
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let parentManifestBytes = try Data(contentsOf: projectDirectory.appendingPathComponent("manifest.json"))
+        let parentBytes = try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-001"))
+        let scene = try RoomArchitecturalSceneFixtures.pharmacyBay()
+
+        let pause = PausingRoomProjectStoreFaultInjector(pausingAt: .afterRevisionPromotionBeforeManifest)
+        defer { pause.resume.signal() }
+        let writer = makeStore(root: root, revisionIDs: [], faultInjector: pause)
+        let commit = Task.detached {
+            try await writer.commitArchitecturalSceneRevision(
+                projectID: saved.projectID,
+                expectedHeadRevisionID: "revision-001",
+                scene: scene,
+                newRevisionID: "revision-002"
+            )
+        }
+        let paused = await waitForSignal(pause.reached)
+        XCTAssertTrue(paused, "The commit must reach the staged-promotion pause.")
+
+        // The child is promoted on disk, but the manifest still names the parent.
+        XCTAssertTrue(pathExists(revisionURL(root, saved.projectID, "revision-002")))
+        XCTAssertEqual(
+            try Data(contentsOf: projectDirectory.appendingPathComponent("manifest.json")),
+            parentManifestBytes,
+            "Before the manifest update, the head must still name the parent."
+        )
+
+        let readerBox = ResultBox<RoomProjectPackage>()
+        let readerDone = DispatchSemaphore(value: 0)
+        let reader = Task.detached {
+            do {
+                readerBox.store(.success(try await setup.load(projectID: saved.projectID)))
+            } catch {
+                readerBox.store(.failure(error))
+            }
+            readerDone.signal()
+        }
+        let readerFinishedDuringPause = await waitForSignal(readerDone, timeout: 0.5)
+        XCTAssertFalse(readerFinishedDuringPause, "A reader must wait for the locked commit instead of seeing a mixed state.")
+
+        pause.resume.signal()
+        let readerFinished = await waitForSignal(readerDone)
+        XCTAssertTrue(readerFinished, "The reader must finish once the commit releases the lock.")
+        await reader.value
+        let committed = try await commit.value
+        XCTAssertEqual(committed.revisionID, "revision-002")
+
+        let observed = try XCTUnwrap(readerBox.value).get()
+        XCTAssertEqual(observed.manifest.headRevisionID, "revision-002")
+        XCTAssertEqual(observed.manifest.revisionIDs, ["revision-001", "revision-002"])
+        XCTAssertEqual(observed.revisions[1].manifest.parentRevisionID, "revision-001")
+        XCTAssertEqual(observed.revisions[1].architecturalScene, scene)
+        XCTAssertEqual(
+            try Data(contentsOf: sceneURL(root, saved.projectID, "revision-002")),
+            try RoomArchitecturalSceneCodec.encode(scene)
+        )
+        XCTAssertEqual(
+            observed.revisions[1].compatibilitySemanticSnapshot,
+            RoomArchitecturalSemanticProjection.structuralSnapshot(
+                scene: scene,
+                projectID: saved.projectID,
+                revisionID: "revision-002",
+                captureEvidence: nil
+            )
+        )
+        XCTAssertEqual(
+            try byteSnapshot(at: revisionURL(root, saved.projectID, "revision-001")),
+            parentBytes,
+            "The parent revision stays byte-identical."
+        )
+        XCTAssertEqual(try stagingEntries(in: projectDirectory), [])
+    }
+
+    /// A deterministic fixture rescan that replaces the legacy floor and desk, widening the desk.
+    private func rescanProposal(
+        base: RoomRevisionPayload,
+        baseRevisionID: String
+    ) throws -> RoomFixtureRescanProposal {
+        let candidate = RoomSemanticSnapshot(
+            projectID: "project-001",
+            revisionID: "candidate-revision-v1",
+            units: "meters",
+            accuracyDisclaimer: "Simulated candidate values remain estimates and are not survey-grade measurements.",
+            structuralElements: [
+                RoomSemanticElement(
+                    id: "candidate-floor-001",
+                    kind: "floor",
+                    label: "Floor",
+                    dimensionsMeters: RoomDimensions(width: 5, height: 0, depth: 4),
+                    transform: identityTransform(),
+                    provenance: RoomElementProvenance(
+                        framework: "deterministic-fixture",
+                        sourceIdentifier: "candidate-surface-floor-001",
+                        classificationConfidence: .unknown
+                    ),
+                    mobility: .structural,
+                    origin: .deterministicFixture
+                ),
+            ],
+            objectElements: [
+                RoomSemanticElement(
+                    id: "candidate-desk-001",
+                    kind: "desk",
+                    label: "Desk",
+                    dimensionsMeters: RoomDimensions(width: 1.5, height: 1, depth: 1),
+                    transform: identityTransform(),
+                    provenance: RoomElementProvenance(
+                        framework: "deterministic-fixture",
+                        sourceIdentifier: "candidate-object-desk-001",
+                        classificationConfidence: .unknown
+                    ),
+                    mobility: .fixed,
+                    origin: .deterministicFixture
+                ),
+            ]
+        )
+        return try RoomRescanEngine.makeFixtureProposal(
+            basePayload: base,
+            expectedHeadRevisionID: baseRevisionID,
+            registrationProof: RoomDeterministicRescanRegistrationProof(
+                fixtureID: RoomDeterministicRescanRegistrationProof.fixtureV1ID,
+                projectID: "project-001",
+                baseRevisionID: baseRevisionID,
+                coordinateFrameID: RoomDeterministicRescanRegistrationProof.fixtureV1FrameID,
+                proofToken: RoomDeterministicRescanRegistrationProof.fixtureV1ProofToken
+            ),
+            candidateSnapshot: candidate,
+            matches: [
+                RoomRescanElementMatch(
+                    baseElementID: "floor-001",
+                    candidateElementID: "candidate-floor-001",
+                    baseLayer: .structural,
+                    candidateLayer: .structural,
+                    baseKind: "floor",
+                    candidateKind: "floor"
+                ),
+                RoomRescanElementMatch(
+                    baseElementID: "object-001",
+                    candidateElementID: "candidate-desk-001",
+                    baseLayer: .object,
+                    candidateLayer: .object,
+                    baseKind: "desk",
+                    candidateKind: "desk"
+                ),
+            ]
+        )
+    }
+
     private func makeStore(
         root: URL,
         revisionIDs: [String] = ["revision-001"],
@@ -944,5 +1431,53 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
             bytes[relative] = try Data(contentsOf: fileURL)
         }
         return bytes
+    }
+
+    /// Waits off the cooperative pool so a blocked commit cannot starve the test runtime.
+    private func waitForSignal(_ semaphore: DispatchSemaphore, timeout: TimeInterval = 10) async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: semaphore.wait(timeout: .now() + timeout) == .success)
+            }
+        }
+    }
+}
+
+/// Holds one commit at a named fault point until the test releases it. Test-only instrumentation.
+private final class PausingRoomProjectStoreFaultInjector: RoomProjectStoreFaultInjecting, @unchecked Sendable {
+    let pausingPoint: RoomProjectStoreFaultPoint
+    /// Signaled once the commit reaches the pause, before it blocks.
+    let reached = DispatchSemaphore(value: 0)
+    /// Signaled by the test to let the commit continue.
+    let resume = DispatchSemaphore(value: 0)
+
+    init(pausingAt point: RoomProjectStoreFaultPoint) {
+        pausingPoint = point
+    }
+
+    func throwIfNeeded(at point: RoomProjectStoreFaultPoint) throws {
+        guard point == pausingPoint else {
+            return
+        }
+        reached.signal()
+        resume.wait()
+    }
+}
+
+/// Carries a reader's result across threads without sharing unsynchronized state.
+private final class ResultBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Result<Value, Error>?
+
+    func store(_ result: Result<Value, Error>) {
+        lock.lock()
+        stored = result
+        lock.unlock()
+    }
+
+    var value: Result<Value, Error>? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
     }
 }

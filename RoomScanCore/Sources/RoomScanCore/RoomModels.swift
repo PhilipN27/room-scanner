@@ -43,6 +43,10 @@ public enum RoomProjectStoreError: Error, Sendable, Equatable {
     /// A present `architectural-scene.json` failed closed. The associated value
     /// names the exact decode, validation, or canonical-encoding rule.
     case invalidArchitecturalScene(RoomArchitecturalSceneError)
+    /// A scene-bearing revision exposes its semantic content only as a derived, read-only
+    /// compatibility view. A generic append, edit, or rescan may not persist a changed semantic
+    /// snapshot on top of it. The associated value names the revision whose semantics it supplies.
+    case readOnlyArchitecturalProjection(revisionID: String)
     case injectedFailure(RoomProjectStoreFaultPoint)
     case storageFailure(String)
 }

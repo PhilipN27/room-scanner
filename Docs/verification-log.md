@@ -3184,3 +3184,100 @@ feature. Choosing the mapping rules, the provenance labels, and whether
 projections are persisted in the payload or derived on read needs an
 orchestrator decision. This is recorded as an open item for that decision, not
 as a passing check.
+
+### 2026-11-13 addendum — read-only compatibility projection (`m1-additive-scene-persistence`)
+
+Scope: a scene-bearing revision exposes a derived semantic compatibility view,
+and every generic semantic write on it is rejected before staging. Core only. No
+app, PBX, publication V1, HostedService, raw-evidence, or legacy-archive code
+changed.
+
+Implemented:
+
+- `RoomProjectStoreError.readOnlyArchitecturalProjection(revisionID:)`, naming
+  the revision whose raw semantics a write tried to change.
+- A guard in `appendRevisionLocked`, after the expected-head and restore checks
+  and before any directory or staging work. For a scene-bearing child, the
+  candidate semantic snapshot must equal the raw snapshot of the supplying
+  revision (`restoredFromRevisionID`, or the head), after projectID and
+  revisionID are normalized. The guard covers `appendRevision`,
+  `appendEditRevision`, `commitEditRevision`, and `acceptFixtureRescan`.
+  `commitArchitecturalSceneRevision` and `restoreAsNewRevision` pass the
+  supplying revision's raw payload, so they remain allowed. Scene-free children
+  keep unrestricted legacy behavior.
+- `RoomArchitecturalSemanticProjection.structuralSnapshot(scene:projectID:revisionID:captureEvidence:)`
+  and `RoomRevisionPackage.compatibilitySemanticSnapshot`. A scene-free revision
+  returns `payload.semanticSnapshot` exactly. A scene-bearing revision
+  regenerates the view on every call, and nothing is cached or written. The
+  mapping follows architecture §3.3: walls to `wall`; doors to `door`; windows
+  and drive-thru windows to `window`; Rx pass-throughs and cased portals to
+  `opening`; slabs to `floor`; ceilings to zero-height `ceiling`; columns to
+  `column`. Elements use manual origin, structural mobility, unknown
+  classification confidence, empty flattened attributes, and the
+  `RoomArchitecturalScene` framework. Capture IDs are copied only as a pair from
+  the revision's evidence plan. `objectElements` stays empty.
+
+Tests added:
+
+- `LocalRoomProjectStoreArchitecturalSceneTests` (8 new):
+  `testSemanticWritesOnSceneBearingHeadFailBeforeStagingWithTypedError`,
+  `testNonsemanticEditAndArchitecturalCommitRemainSupportedOnSceneBearingHead`,
+  `testSceneFreeHeadKeepsUnrestrictedSemanticEditsAndStaysSceneFree`,
+  `testProjectionGeometryPassesTheStoreSemanticRulesOnceIdentifiersUseStoreGrammar`,
+  `testSceneChildStoresRawSemanticsAndReadingTheViewWritesNothing`,
+  `testConcurrentReaderDuringStagedPromotionObservesOnlyCompleteChild`,
+  `testFixtureRescanCannotChangeSemanticsOfSceneBearingHeadAndStagesNothing`,
+  `testFixtureRescanOnSceneFreeHeadKeepsUnrestrictedLegacySemantics`.
+- `RoomArchitecturalSemanticProjectionTests` (new file, 13 tests): structural
+  mapping and omissions, manual provenance, wall, opening, slab, ceiling, and
+  column transforms and contours, a raised host base, determinism through a
+  canonical round trip, an empty scene, capture binding, and the compatibility
+  view for scene-free and scene-bearing revisions.
+
+Commands run from the repository root. Output is under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-additive-scene-persistence/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'LocalRoomProjectStoreArchitecturalSceneTests\|RoomArchitecturalSemanticProjectionTests'` (first run) | 1 | Test target did not compile: missing `await` on actor calls and awaits inside autoclosures. Log `focused-green-1.log`. This is a compile failure, not a behavioral red. |
+| same, second run | 1 | 3 failures. Two were test bugs (a stale revision ID in an expected value and a material name missing from the fixture table). One showed that dotted scene IDs are rejected by the store grammar. Log `focused-green-2.log`. |
+| same, third run | 1 | Only the two rescan tests failed: the hand-built candidate lacked fixture origin and provenance, so it threw `invalidCandidateGeometry`. Log `focused-green-4.log`. |
+| same, fourth run | 0 | `Executed 34 tests, with 0 failures`: 21 store tests and 13 projection tests. Log `focused-green-5.log`. |
+| Mutation G1: guard disabled with `if false, resolvedScene != nil`, filter `testSemanticWritesOn\|testFixtureRescanCannot\|testNonsemanticEdit\|testProjectionGeometry\|testSceneFreeHead` | 1 | 15 failures in `testSemanticWritesOnSceneBearingHeadFailBeforeStagingWithTypedError` and `testFixtureRescanCannotChangeSemanticsOfSceneBearingHeadAndStagesNothing`. The other three passed. Log `mutation-guard-disabled.log`. The file was restored from a saved copy and compared byte-for-byte (`RESTORED_IDENTICAL`). |
+| `swift test` | 0 | `Executed 482 tests, with 0 failures (0 unexpected)`. Log `full-swift-test.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Log `scaffold.log`. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Evidence tier: macOS Core XCTest and static checks only. No Simulator, device,
+Xcode app build, or live-provider check was run, and no app or PBX file changed.
+
+Limits and open items:
+
+- Payload versus derived. The implementation derives the view on read and
+  never persists it, as architecture §3.3 specifies. That section also gives the
+  mapping rules, so the earlier open item is answered by the architecture
+  document. No separate orchestrator confirmation was obtained. Treat the
+  decision as unconfirmed until one is recorded.
+- Identifier grammar mismatch. Scene IDs contain dots, for example
+  `wall.north.west`. The legacy semantic grammar,
+  `RoomPathValidation.isSafeStableIdentifier` (`[A-Za-z0-9_-]`), rejects them.
+  `RoomViewerEditor` element validation rejects them too. The projection keeps
+  scene IDs, following the spec's "stable architectural IDs". No current path
+  persists a projection, so the mismatch is not hit. A future consumer that
+  validates projected elements with the legacy grammar will reject them. This
+  needs an orchestrator decision: keep dotted IDs, or map them to store-grammar
+  IDs.
+- Oracle change. The first version of the store-rule control test expected the
+  full projection to persist. It failed on the identifier mismatch above. The
+  test now asserts that dotted IDs are rejected, and that the same geometry with
+  normalized IDs passes the other store rules. The change is disclosed here.
+- Order of work. The guard and projection were written before these tests.
+  The behavioral control is mutation G1, not a run before implementation.
+- No app code reads `compatibilitySemanticSnapshot` yet.
+- The rescan tests build their own deterministic proposal, because the helpers
+  in `RoomRescanTests` are private.
+- The concurrent-reader test uses the same-process lock and makes no
+  cross-process claim.
+- The new tests compare raw evidence and `semantic-model.json` bytes with
+  `byteSnapshot`. They do not compare legacy ZIP bytes directly. The full-suite
+  pass covers the existing legacy export tests.
