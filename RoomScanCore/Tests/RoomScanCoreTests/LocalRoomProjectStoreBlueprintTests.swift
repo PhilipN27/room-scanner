@@ -45,18 +45,8 @@ final class LocalRoomProjectStoreBlueprintTests: XCTestCase {
         let files = try relativeFiles(under: projectDirectory(root))
         print("BLUEPRINT_PACKAGE_FILES \(files)")
         XCTAssertEqual(
-            files,
-            [
-                "manifest.json",
-                "metadata.json",
-                "revisions/\(firstRevisionID)/.roomscan-ownership.json",
-                "revisions/\(firstRevisionID)/annotations.json",
-                "revisions/\(firstRevisionID)/\(sceneFileName)",
-                "revisions/\(firstRevisionID)/measurements.json",
-                "revisions/\(firstRevisionID)/photos.json",
-                "revisions/\(firstRevisionID)/revision.json",
-                "revisions/\(firstRevisionID)/semantic-model.json",
-            ],
+            files.sorted(),
+            canonicalCaptureFreePackageFiles(revisionID: firstRevisionID),
             "A capture-free room has only canonical documents: no evidence, USDZ, world map, mesh, or photos."
         )
     }
@@ -336,6 +326,11 @@ final class LocalRoomProjectStoreBlueprintTests: XCTestCase {
             "Snapped corners land on exact canonical inch values."
         )
         XCTAssertEqual(loaded, scene)
+        XCTAssertNil(package.revisions.first?.manifest.captureEvidence, "Freehand walls need no capture evidence.")
+        XCTAssertEqual(
+            try relativeFiles(under: projectDirectory(root)).sorted(),
+            canonicalCaptureFreePackageFiles(revisionID: firstRevisionID)
+        )
     }
 
     func testCalibratedUnderlayTracingCreatesMeterSceneAndCanceledTracingCreatesNoRevision() async throws {
@@ -416,6 +411,15 @@ final class LocalRoomProjectStoreBlueprintTests: XCTestCase {
             )
         }
         XCTAssertEqual(loaded.underlays, [underlay])
+        XCTAssertNil(package.revisions.first?.manifest.captureEvidence, "Tracing needs no capture evidence.")
+        XCTAssertEqual(
+            try relativeFiles(under: projectDirectory(root)).sorted(),
+            canonicalCaptureFreePackageFiles(
+                revisionID: firstRevisionID,
+                extra: ["revisions/\(firstRevisionID)/underlays/lease-plan.png"]
+            ),
+            "The only non-canonical entry is the calibrated underlay resource the scene names."
+        )
     }
 
     // MARK: Edits and revision granularity
@@ -501,6 +505,119 @@ final class LocalRoomProjectStoreBlueprintTests: XCTestCase {
         )
         let headAfterRejection = try await store.load(projectID: projectID).manifest.headRevisionID
         XCTAssertEqual(headAfterRejection, "revision-004")
+    }
+
+    func testHostedOpeningAddAndRemoveCommitChildrenAndKeepEveryParentByteIdentical() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
+        _ = try await store.saveBlueprintDraft(RoomBlueprintDraft(metadata: metadata(), scene: try bayScene()), decision: .save)
+        let base = try await store.load(projectID: projectID).revisions[0].architecturalScene!
+
+        let door = try Fixtures.opening(
+            "opening.south.door",
+            host: "wall.south",
+            offsetInches: 24,
+            widthInches: 36,
+            kind: .singleSwingDoor(
+                RoomDoorSpecification(
+                    frame: .hollowMetal,
+                    swing: RoomDoorSwing(side: .leftHand, direction: .intoRoom, arcDegrees: 90)
+                )
+            )
+        )
+        let withDoor = try Editor.setOpening(door, in: base)
+        try await commitAndAssertChild(
+            store: store,
+            root: root,
+            parentRevisionID: firstRevisionID,
+            childRevisionID: "revision-002",
+            scene: withDoor
+        )
+
+        // Removing the opening is one child. The door-bearing parent keeps every byte.
+        let removed = try Editor.removeOpening(id: door.id, in: withDoor)
+        try await commitAndAssertChild(
+            store: store,
+            root: root,
+            parentRevisionID: "revision-002",
+            childRevisionID: "revision-003",
+            scene: removed
+        )
+        let package = try await store.load(projectID: projectID)
+        XCTAssertEqual(
+            try XCTUnwrap(package.revisions.first { $0.manifest.revisionID == "revision-002" }?.architecturalScene).wallOpenings,
+            [door]
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(package.revisions.first { $0.manifest.revisionID == "revision-003" }?.architecturalScene).wallOpenings,
+            []
+        )
+    }
+
+    func testDeletingAHostedWallRemovesItsOpeningAndOrphanedNodesOnlyInTheChild() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
+        _ = try await store.saveBlueprintDraft(RoomBlueprintDraft(metadata: metadata(), scene: try bayScene()), decision: .save)
+        let base = try await store.load(projectID: projectID).revisions[0].architecturalScene!
+        let paint = try Fixtures.identifier(RoomArchitecturalRoomFactory.Palette.paintMaterialID)
+
+        // A free-standing partition has two endpoints no room wall uses, plus a hosted door.
+        let partition = try Editor.addWall(
+            RoomArchitecturalWallSpecification(
+                id: Fixtures.identifier("wall.partition"),
+                start: .new(Fixtures.node("node.p1", 48, 60)),
+                end: .new(Fixtures.node("node.p2", 96, 60)),
+                heightMeters: Fixtures.inches(96),
+                thickness: .interior,
+                leftFaceMaterialID: paint,
+                rightFaceMaterialID: paint
+            ),
+            to: base
+        )
+        let partitionDoor = try Fixtures.opening(
+            "opening.partition.door",
+            host: "wall.partition",
+            offsetInches: 12,
+            widthInches: 30,
+            kind: .singleSwingDoor(
+                RoomDoorSpecification(
+                    frame: .hollowMetal,
+                    swing: RoomDoorSwing(side: .leftHand, direction: .intoRoom, arcDegrees: 90)
+                )
+            )
+        )
+        let partitioned = try Editor.setOpening(partitionDoor, in: partition)
+        try await commitAndAssertChild(
+            store: store,
+            root: root,
+            parentRevisionID: firstRevisionID,
+            childRevisionID: "revision-002",
+            scene: partitioned
+        )
+        let parentBefore = try byteSnapshot(at: revisionDirectory(root, revisionID: "revision-002"))
+
+        let deleted = try Editor.deleteWall(id: Fixtures.identifier("wall.partition"), in: partitioned)
+        XCTAssertEqual(deleted.walls, base.walls, "Room walls keep their identity and geometry.")
+        XCTAssertEqual(deleted.floorNodes, base.floorNodes, "Only the partition's orphaned endpoints are removed.")
+        XCTAssertEqual(deleted.wallOpenings, [], "The hosted door is removed with its wall.")
+        try await commitAndAssertChild(
+            store: store,
+            root: root,
+            parentRevisionID: "revision-002",
+            childRevisionID: "revision-003",
+            scene: deleted
+        )
+        XCTAssertEqual(
+            try byteSnapshot(at: revisionDirectory(root, revisionID: "revision-002")),
+            parentBefore,
+            "The parent keeps the partition, its door, and its endpoints."
+        )
+        let package = try await store.load(projectID: projectID)
+        let parent = try XCTUnwrap(package.revisions.first { $0.manifest.revisionID == "revision-002" }?.architecturalScene)
+        XCTAssertEqual(parent.wallOpenings, [partitionDoor])
+        XCTAssertTrue(parent.floorNodes.contains { $0.id.rawValue == "node.p1" })
     }
 
     func testUnderlayRecalibrationAddAndRemoveCommitAsChildrenWithCorrectResources() async throws {
@@ -681,6 +798,22 @@ final class LocalRoomProjectStoreBlueprintTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// Every file a capture-free revision may hold: the package manifest and metadata plus the
+    /// canonical revision documents. `extra` lists resources a scene legitimately carries.
+    private func canonicalCaptureFreePackageFiles(revisionID: String, extra: [String] = []) -> [String] {
+        ([
+            "manifest.json",
+            "metadata.json",
+            "revisions/\(revisionID)/.roomscan-ownership.json",
+            "revisions/\(revisionID)/annotations.json",
+            "revisions/\(revisionID)/\(sceneFileName)",
+            "revisions/\(revisionID)/measurements.json",
+            "revisions/\(revisionID)/photos.json",
+            "revisions/\(revisionID)/revision.json",
+            "revisions/\(revisionID)/semantic-model.json",
+        ] + extra).sorted()
+    }
 
     private func bayScene() throws -> RoomArchitecturalScene {
         try RoomArchitecturalRoomFactory.scene(

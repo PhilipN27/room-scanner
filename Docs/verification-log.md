@@ -3488,3 +3488,51 @@ Limits and open items:
 - Debug `print` lines in the new tests (`RECTANGLE`, `SPLIT`, `OPENING`,
   `CALIBRATION`, `COINCIDENT_FREE_NODE`, `BLUEPRINT_PACKAGE_FILES`) are kept as
   identity evidence.
+
+## 2026-11-13 M1 blueprint revision editor reconciliation (re-verification)
+
+Scope: Core and store verification for `m1-blueprint-revision-editor`, assertions
+VAL-CORE-004, 005, 007, 008, and 009. The implementation commit `d6f4197` (base
+`7f9a63f`) was reviewed at HEAD and re-verified. This reconciliation adds two
+store-boundary regression tests and capture-free package assertions. No app, UI,
+PBX, or HostedService file changed. The entry above is unchanged.
+
+Commands, run from the repository root. Build output went to an external
+scratch path, `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-blueprint-revision-editor/worker-build`.
+Logs are in the same directory, named `worker-*`.
+
+- `swift test --scratch-path <scratch>`: exit 0. 534 tests, 0 failures. Before the
+  two new tests were added, the same command reported 532 tests, 0 failures.
+- `swift test --filter LocalRoomProjectStoreBlueprintTests`: exit 0. 14 tests,
+  0 failures.
+- Mutation M12: the orphaned-node removal in `deleteWall` was disabled on a
+  scratch edit. `testDeletingAHostedWallRemovesItsOpeningAndOrphanedNodesOnlyInTheChild`
+  failed with the partition endpoints still present. The editor file was restored
+  and compared byte-for-byte with its pre-mutation copy.
+- `swift build --target RoomScanCore --triple arm64-apple-ios17.0 --sdk iPhoneOS26.2.sdk`:
+  exit 0. The Core library compiles for an iOS device.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 9 tracked guides, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests, OK.
+- `git diff --check`: exit 0.
+
+Exact-value check. `RoomArchitecturalUnits.meters(fromInches:)` computes
+`(inches * 254) / 10000`, one correctly rounded division. That yields 0.12065 m for
+4.75 in, 0.1524 m for 6 in, 0.2032 m for 8 in, and 0.9144, 1.0668, 1.2192, and
+1.524 m for 36, 42, 48, and 60 in. Plain `inches * 0.0254` does not give the 6 in
+or 48 in values exactly (it gives 0.15239999999999998 and 1.2191999999999998), so
+the multiply-then-divide form is required.
+
+Evidence tier: macOS Core XCTest, static checks, and a Core-only iOS device
+compile. No app build, Simulator, physical device, or live-provider run was
+performed.
+
+Limits and open items:
+
+- VAL-CORE-004 names "delete/hide". Delete is implemented. Hide is not: the scene
+  schema has no hidden state, and this change adds none. A non-destructive hide
+  needs a schema decision first.
+- Core provides both rescale and underlay-only recalibration operations. Choosing
+  between them is app UI work.
+- Underlay decoding and rendering are app-side and are not exercised here.
+- Underlay resources in export and backup paths are not exercised by these tests.
