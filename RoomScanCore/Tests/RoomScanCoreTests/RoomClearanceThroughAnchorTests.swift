@@ -5,10 +5,11 @@ import XCTest
 /// Complete through-anchor enumeration for one pair of polygon edges.
 ///
 /// The counterexample edges are AB and CD with the anchor at the origin. Their through-anchor minimum is an
-/// interior stationary point at u = 0.2772379878..., not a sampled basin. The expected 50-digit values come
-/// from an exact-rational sympy solve of the stationary quartic F'M - 2FM' = 0 on the valid interval, checked
-/// by a 50-digit mpmath evaluation of the length. They do not come from this implementation. The method and
-/// the disclosed-value check are recorded in Docs/verification-log.md.
+/// interior stationary point at u = 0.2772379878..., not a sampled basin. The expected values come from an
+/// exact-rational sympy solve on the valid interval, and they agree with the exact root to about 1e-16. The raw numerator of d(L^2)/du is quartic and factors
+/// as a linear term times the reduced stationary cubic T(u) = q'(u)H(u)M(u) + 2Kq(u) = 0, which is the polynomial
+/// the enumeration solves. The values are checked by a 50-digit mpmath evaluation of the length. They do not come
+/// from this implementation. The method and the disclosed-value check are recorded in Docs/verification-log.md.
 final class RoomClearanceThroughAnchorTests: XCTestCase {
     private typealias Point = RoomArchitecturalPlanPoint
     private typealias Enumeration = RoomClearanceThroughAnchor
@@ -19,7 +20,8 @@ final class RoomClearanceThroughAnchorTests: XCTestCase {
     private let edgeC = Point(x: 3.7171730936087943, z: -2.0830161492803416)
     private let edgeD = Point(x: 0.26385479992352145, z: 3.9273941879011220)
 
-    /// Oracle values from the exact-rational sympy stationary solve, 50 significant digits.
+    /// Oracle values from the exact-rational sympy stationary solve. Digits beyond about 16 places are not exact,
+    /// so the length is asserted to 1e-12 and the witnesses to 1e-9.
     private let oracleLength = 2.186503911720120199568114004016771513726
     private let oracleU = 0.2772379878029561317635819598046919978583
     private let oracleP = Point(x: -0.001010826346559819554796791034669905664110, z: -0.0005811258548042911192086128843863597308986)
@@ -42,7 +44,9 @@ final class RoomClearanceThroughAnchorTests: XCTestCase {
         XCTAssertLessThan(best.first.z, 0, "the first witness lies on the edge AB near the anchor")
     }
 
-    func testCounterexampleParameterIsTheRootOfTheStationaryQuartic() {
+    /// The stationary parameter is a root of the reduced cubic, not of the raw quartic, so it must be one of the
+    /// enumerated breakpoints or stationary roots. Its location must match the oracle root.
+    func testCounterexampleParameterIsTheRootOfTheStationaryCubic() {
         let pairs = Enumeration.candidates(anchor: anchor, first: (edgeA, edgeB), second: (edgeC, edgeD))
         let parameters = pairs.map { pair -> Double in
             let dx = pair.0.x - edgeA.x

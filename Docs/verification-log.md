@@ -4501,3 +4501,128 @@ gave 789 tests and 0 failures (`final-full.log`). It is superseded.
   mpmath and sympy oracles, and a sampled ray-cast. No Xcode app build, Simulator, physical device,
   or live provider was run. No app or PBX file changed, so the unsigned iOS build was not required.
 - No timing was measured for this change.
+
+## 2026-11-14 — ArchViz Milestone 1 route-global flat-family witnesses (`m1-route-global-edge-optimum-fix`, reconciliation)
+
+Reconciliation with the entry above, which stays as written. Three statements there are superseded or
+corrected here:
+
+- The limit "route-constrained connectors are evaluated at route stations: each leg's endpoints and
+  midpoint" is superseded. The leg midpoint anchor is removed. Flat families of parallel crosscuts now
+  come from a cell decomposition of each leg.
+- The table row for u, which calls 0.2772379878029561317635819598 the "exact root of the degree-4
+  stationary polynomial", is corrected below. The exact root is of the reduced cubic, and that u is
+  about 1e-17 from it.
+- The full Core suite count is now 793 tests, up from 790.
+
+Scope: Core only. Changed: `RoomClearanceCrosscut.swift` (midpoint anchor removed, flat-family witnesses
+added, `lineHits` made internal), new `RoomClearanceFlatFamilies.swift`, new
+`RoomClearanceFlatFamilyTests.swift` (3 tests), and comment and name edits in
+`RoomClearanceThroughAnchorTests.swift` (cubic wording, accurate precision claim). The app, PBX,
+`Package.swift`, `HostedService/`, publication V1, schema version, and threshold constants did not change.
+
+### Method change
+
+- Every leg is anchored at its origin and its end. Each interior waypoint is the end of one leg and the
+  origin of the next, so every waypoint is an anchor. Through-anchor enumeration is unchanged.
+- For each family normal n, where two non-collinear parallel edges share the direction, a leg is
+  O + s d for s in [0, L]. The line through the leg point at station s in direction n contains a vertex
+  w at s = cross(w - O, n) / cross(d, n). It is tangent to a circle (c, r) at
+  s = (cross(c - O, n) -/+ r) / cross(d, n). A leg parallel to n is skipped.
+- Those stations, with 0 and L, split the leg into cells. Each station gets the chord through it, which is
+  the free interval containing the station. Each open cell gets the chord through its midpoint. In an open
+  cell the line set is fixed, so every chord there has one length and one validity, and the midpoint
+  represents the whole cell. Completeness comes from the decomposition. The midpoint is a representative,
+  not a sample used as a proof.
+- Every witness is only a candidate. `RoomClearanceCrosscut.minimum` still checks each one in the original
+  geometry: free interior, room containment, and crossing the leg.
+
+### Oracle
+
+`oracle/cubic_check.py`, run this session (log in `logs/cubic-oracle.log`, exit 0):
+
+- The raw d(L^2)/du numerator has degree 4. Its quotient by T(u) = q'(u)H(u)M(u) + 2Kq(u) has zero
+  remainder, so the numerator is a linear factor times the reduced stationary cubic T.
+- The only real root of T in [0, 1] is u* = 0.2772379878029561213272978740341907180730.
+- T at the disclosed-feature u = 0.2772379878029561317635819598 is about 3.1e-17, and T' is about 3.0.
+  That u differs from u* by about 1.0e-17, so it is not an exact root.
+- The length at u* is 2.186503911720120121102041. The feature's 2.186503911720120199568114 differs by
+  about 8e-17. Thirteen times the length gives 28.42455085236156..., which agrees with the feature's
+  28.424550852361562594 to about 1e-15.
+- Witness coordinates at u* differ from the feature's witnesses by about 4e-17 in unit coordinates.
+
+The expected digits in the feature and the tests are accurate to about 16 places. The tests assert the
+length to 1e-12 and the witnesses to 1e-9.
+
+### Flat-family regression
+
+Scene: `hole.a` at x 10.2 to 10.3, z 61 to 62 inches, and `hole.b` at x 10.2 to 10.3, z 58 to 59 inches,
+with the route from (10, 60) to (11, 60). Both edges are at 10.2 to 10.3 inches.
+
+- `testFlatFamilyWitnessAtInteriorStationIsGenerated` calls `RoomClearanceCrosscut.connectors`. It must
+  contain a chord at station 10.25 inches, from z 59 to z 61, of length 2 inches. No vertex, projection,
+  or waypoint connector produces it.
+- `testFlatFamilyMeasuresTwoInchesThroughTheInteriorStation` checks the public route. The minimum is
+  2 inches, owned by `hole.a` and `hole.b`. The reported witness starts at x 10.2 inches, the smallest-start
+  tie among the chords at 10.2, 10.25, and 10.3 inches.
+- Limit: the public minimum does not depend on the flat witnesses here. The chords at 10.2 and 10.3 inches
+  are valid endpoint chords, so vertex connectors also give 2 inches. The public test still passed with
+  every flat witness removed.
+
+### Non-flat interior-station minimum
+
+`testNonFlatInteriorStationMinimumIsARouteIndependentProjection`: a wall edge `hole.wall` at z 61 over
+x 100 to 140, and a diamond `hole.diamond` whose top vertex is (120.3, 58.5), with the route from (119, 60)
+to (121, 60). The minimum is 2.5 inches between (120.3, 58.5) and (120.3, 61), owned by the diamond and the
+wall. No diamond edge is parallel to the wall edge, so the family is not flat. This test has not been run
+as a mutation control.
+
+### Mutation controls
+
+`backup/mutate.py` applied one change at a time to the worktree sources. Each run used the focused filter
+`RoomClearance(ThroughAnchor|TerminalStation|FlatFamily|Crosscut)Tests`, or the flat-family class for C.
+Each restore was confirmed with `cmp` (exit 0 for all three files).
+
+| Control | Change | Exit | Failures | Restore |
+| --- | --- | --- | --- | --- |
+| A sampler | d1e9eab 32-sample `throughAnchorOptimum` called in place of the enumeration | 1 | 12 assertions in 3 terminal-station tests (scaled counterexample, centered short leg, behind-start) of 38 | byte-identical |
+| B roots | Stationary roots removed from `RoomClearanceThroughAnchor.candidates` | 1 | 118 assertions in 7 tests (3 terminal-station, 4 through-anchor) of 38 | byte-identical |
+| C flat | `RoomClearanceFlatFamilies.connectors` call removed from `RoomClearanceCrosscut.connectors` | 1 | 2 assertions in 1 test (`testFlatFamilyWitnessAtInteriorStationIsGenerated`, 208 pairs, no 10.25 witness) of 3 | byte-identical |
+
+The first version of the C regression called `RoomClearanceFlatFamilies.connectors` directly. Under C it
+still passed, so it did not test the candidate set. It now calls `RoomClearanceCrosscut.connectors`, and C
+fails as shown.
+
+Removing only the midpoint anchor, before the flat file existed, left all 114 RoomClearance tests green
+(`logs/midpoint-removed.log`). No existing test needed the midpoint.
+
+### Verification commands (final tree)
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter RoomClearance` (final code, before mutations) | 0 | 117 tests, 0 failures (`logs/roomclearance-flat-witnesses.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 793 tests, 0 failures (`full-swift-test-final.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK |
+| `git diff --check` | 0 | no whitespace errors |
+
+The scaffold, guide, unittest, and diff checks ran on the tree before this entry was added. The entry is
+documentation only. The verifiers were rerun after the edit, and those results are in the handoff.
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-global-edge-optimum-fix/`
+(`logs/`, `backup/`, `oracle/`). They are not committed.
+
+### Limits
+
+- Non-flat minima are argued to come from vertex, projection, edge-pair, and circle connectors, plus
+  waypoint anchors. The argument is that non-parallel edge pairs have no interior stationary chord. One
+  scene tests the vertex-projection case, and no mutation control was run for it.
+- Circles still use radial and tangent connectors. Full circle enumeration belongs to
+  `m1-route-global-circle-optimum-fix`.
+- The public flat-family result does not change if the flat witnesses are removed in the tested scene.
+  The candidate-level test is the regression that catches their removal.
+- Evidence tier: macOS Core XCTest, static scaffold and guide checks, Python verifier tests, sympy and
+  mpmath oracles, and the sampled ray-cast from the entry above. No Xcode app build, Simulator, physical
+  device, or live provider was run. No app or PBX file changed, so the unsigned iOS build was not required.
+- No timing was measured for this change.

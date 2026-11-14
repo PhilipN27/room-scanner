@@ -350,12 +350,12 @@ enum RoomClearanceCrosscut {
     /// route and free-space rules before it can be measured.
     ///
     /// Route-independent connectors join vertices, projections, edge pairs, and circles. Route-constrained
-    /// connectors pass through a leg endpoint or the leg's midpoint, because the minimum over crosscuts
-    /// that cross a leg can sit at that leg's constraint boundary rather than at a vertex. They are
-    /// perpendicular crosscuts through the anchor, lines from vertices through the anchor, and every
-    /// crosscut through the anchor between each two edges, from the complete algebraic enumeration. The
-    /// midpoint anchor supplies an interior crossing for flat families of parallel crosscuts, whose ends
-    /// are both outside the leg.
+    /// connectors pass through a leg endpoint, a terminal waypoint or an interior waypoint, because the minimum
+    /// over crosscuts that cross a leg can sit at that leg's constraint boundary rather than at a vertex. They
+    /// are perpendicular crosscuts through the anchor, lines from vertices through the anchor, and every
+    /// crosscut through the anchor between each two edges, from the complete algebraic enumeration.
+    /// Flat families of parallel crosscuts along each leg come from `RoomClearanceFlatFamilies`, a cell
+    /// decomposition by route, domain, and third-feature stations, not from sampled stations.
     static func connectors(_ shapes: [RoomClearanceShape], legs: [Leg]) -> [(Point, Point)] {
         var vertices: [Point] = []
         var edges: [(Point, Point)] = []
@@ -412,11 +412,11 @@ enum RoomClearanceCrosscut {
         }
         for leg in legs {
             let end = Geometry.add(leg.origin, Geometry.scale(leg.direction, leg.length))
-            let middle = Geometry.add(leg.origin, Geometry.scale(leg.direction, leg.length / 2))
-            for anchor in [leg.origin, end, middle] {
+            for anchor in [leg.origin, end] {
                 pairs += anchoredConnectors(anchor: anchor, leg: leg, vertices: vertices, edges: edges, shapes: shapes)
             }
         }
+        pairs += RoomClearanceFlatFamilies.connectors(shapes, legs: legs)
         return pairs
     }
 
@@ -458,7 +458,7 @@ enum RoomClearanceCrosscut {
     }
 
     /// Every boundary hit of the line `origin + t * direction` with a polygon edge or circle, sorted by `t`.
-    private static func lineHits(
+    static func lineHits(
         origin: Point,
         direction: Point,
         shapes: [RoomClearanceShape]
