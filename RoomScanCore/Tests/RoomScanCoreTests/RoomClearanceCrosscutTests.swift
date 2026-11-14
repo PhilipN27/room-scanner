@@ -234,8 +234,9 @@ final class RoomClearanceCrosscutTests: XCTestCase {
     }
 
     /// A corridor whose faces differ by exactly `width` in canonical meters, with a 50 degree leg across it.
-    /// Both faces are searched over whole ulps around a base value, so that the south face minus the north
-    /// face is the target double exactly. The first pair found is used.
+    /// Both faces are searched over whole ulps around a base value. The integer oracle decides the difference, so
+    /// the south face minus the north face is the target double exactly. A rounded `$0 - northFace == width` test
+    /// is not proof. The first pair found is used.
     private func diagonalCorridor(width: Double) throws -> (RoomArchitecturalScene, [RoomArchitecturalPlanPoint]) {
         func neighbours(of value: Double, steps: Int) -> [Double] {
             var values = [value]
@@ -248,9 +249,14 @@ final class RoomClearanceCrosscutTests: XCTestCase {
             }
             return values
         }
+        guard let target = RoomClearanceExactOracle.units(width) else {
+            throw Support.SetupError.missingFace
+        }
         for northBase in [0.5, 0.25, 0.75, 1.0, 0.125, 0.375, 0.625] {
             for northFace in neighbours(of: northBase, steps: 16) {
-                guard let southFace = neighbours(of: northFace + width, steps: 4).first(where: { $0 - northFace == width }) else {
+                guard let southFace = neighbours(of: northFace + width, steps: 4).first(where: {
+                    RoomClearanceExactOracle.difference($0, minus: northFace) == target
+                }) else {
                     continue
                 }
                 let scene = try corridorScene(northFace: northFace, southFace: southFace)

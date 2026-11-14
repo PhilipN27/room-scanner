@@ -208,9 +208,10 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
         )
     }
 
-    /// The edge for a chord of exactly `width`. Centers are searched by whole ulps from `bandCenterNear`, and the first
-    /// center whose top `centerZ + radius` gives `edge - top == width` in binary arithmetic is used. The crosscut takes
-    /// the top from the same expression, so its stored width is `width` itself.
+    /// The edge for a chord whose stored width is exactly `width`. Centers are searched by whole ulps from
+    /// `bandCenterNear`. The first center is used whose top `centerZ + radius` and whose edge `top + width` are both exact
+    /// stored doubles, so the stored width is `width` itself. The integer oracle decides exactness. A rounded
+    /// `edge - top == width` comparison is not proof, because it accepts widths that are off by a sub-ulp residual.
     private func bandEdge(width: Double) -> (centerZ: Double, edgeZ: Double)? {
         var candidates = [bandCenterNear]
         var up = bandCenterNear
@@ -223,7 +224,15 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
         for centerZ in candidates {
             let top = centerZ + bandRadius
             let edgeZ = top + width
-            if edgeZ - top == width {
+            guard let centerUnits = RoomClearanceExactOracle.units(centerZ),
+                  let radiusUnits = RoomClearanceExactOracle.units(bandRadius),
+                  let topUnits = RoomClearanceExactOracle.units(top),
+                  let edgeUnits = RoomClearanceExactOracle.units(edgeZ),
+                  let widthUnits = RoomClearanceExactOracle.units(width)
+            else {
+                continue
+            }
+            if centerUnits + radiusUnits == topUnits, edgeUnits - topUnits == widthUnits {
                 return (centerZ, edgeZ)
             }
         }

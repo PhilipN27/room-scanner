@@ -50,7 +50,8 @@ enum RoomClearanceCrosscut {
         let owners: [RoomClearanceObstructionID]
         let segment: RoomClearanceSegment
         /// A closed interval that contains the exact minimum width. It is a single point when every valid
-        /// candidate is exact, and it widens only by the rounding bounds of root-isolated candidates.
+        /// candidate is exact. It widens only by rounding: one unit in the last place for an axis chord whose
+        /// stored-double subtraction is not exact, and `rootUncertainty` for root-isolated candidates.
         let lowerBoundMeters: Double
         let upperBoundMeters: Double
         /// True when the witness is a closure-limit segment on a leg's supporting line. Such a segment is the
@@ -71,17 +72,121 @@ enum RoomClearanceCrosscut {
         }
     }
 
-    /// The rounding bound for a candidate whose endpoint lies on a circle or comes from polynomial root isolation.
-    /// Double-double roots and double-precision lengths are far inside it. It is also the only width that such a
-    /// candidate can move, so it never decides a band unless a threshold lies within it.
+    /// The rounding bound for a candidate whose endpoint lies on a circle, whose axis chord is not proven exact, or
+    /// that comes from polynomial root isolation. Double-double roots and double-precision lengths are far inside it.
+    /// It is also the only width that such a candidate can move, so it never decides a band unless a threshold lies
+    /// within it.
     static let rootUncertainty = 1e-12
 
-    /// The rounding bound of a candidate. An endpoint on a circle boundary comes from square roots, trigonometry,
-    /// or root isolation, so the candidate carries `rootUncertainty` even when its family assigned none. Candidates
-    /// whose endpoints are all polygon vertices or edge points are exact and carry none.
-    private static func uncertainty(of connector: Connector, shapes: [RoomClearanceShape]) -> Double {
-        if connector.uncertainty > 0 || touchesCircle(connector.first, shapes) || touchesCircle(connector.second, shapes) {
+    /// The rounding bound of a candidate. An axis chord that `resolvedAxisChord` proves exact carries none. An axis
+    /// chord that is not proven exact carries `rootUncertainty`, even when its endpoints are polygon vertices, because
+    /// its rounded subtraction is not proof. Its enclosure still comes from `enclosure`, which is tighter when the
+    /// endpoints have exact provenance. An endpoint on a circle boundary comes from square roots, trigonometry,
+    /// or root isolation, so the candidate carries `rootUncertainty` even when its family assigned none. Other
+    /// candidates whose endpoints are all polygon vertices or edge points carry none.
+    private static func uncertainty(
+        of connector: Connector,
+        resolution: AxisResolution,
+        shapes: [RoomClearanceShape]
+    ) -> Double {
+        if resolution.isExact {
+            return 0
+        }
+        if resolution.isAxis || connector.uncertainty > 0 || touchesCircle(connector.first, shapes) || touchesCircle(connector.second, shapes) {
             return max(connector.uncertainty, rootUncertainty)
+        }
+        return 0
+    }
+
+    /// The enclosure of a candidate's exact length, as lower and upper bounds in meters.
+    ///
+    /// - An exact axis chord has a point enclosure.
+    /// - A chord with exact provenance and a common fixed coordinate has exact length `|later - earlier|` on its free
+    ///   coordinate, even when that subtraction is not exact. Compensated arithmetic encloses it to one unit in the last
+    ///   place, so the rounding is not a symmetric bound.
+    /// - Any other candidate keeps its computed length, widened by its rounding bound. Its lower bound is raised to the
+    ///   separation of its endpoints along one coordinate when each endpoint has a known interval there. Each such
+    ///   separation is a lower bound on the exact length, so the enclosure stays certified.
+    private static func enclosure(
+        of connector: Connector,
+        resolution: AxisResolution,
+        length: Double,
+        shapes: [RoomClearanceShape]
+    ) -> (lower: Double, upper: Double) {
+        if resolution.isExact {
+            return (length, length)
+        }
+        // The fixed coordinate agrees within `rootUncertainty`, and a candidate is longer than `tolerance`, so the free
+        // axis is the one that carries the length.
+        let free: PlanAxis = abs(resolution.second.x - resolution.first.x) > abs(resolution.second.z - resolution.first.z) ? .x : .z
+        if resolution.hasExactProvenance, resolution.first.coordinate(free.other) == resolution.second.coordinate(free.other) {
+            let later = max(resolution.first.coordinate(free), resolution.second.coordinate(free))
+            let earlier = min(resolution.first.coordinate(free), resolution.second.coordinate(free))
+            return RoomClearanceDoubleDouble.sumEnclosure(later, -earlier)
+        }
+        let bound = uncertainty(of: connector, resolution: resolution, shapes: shapes)
+        guard bound > 0 else {
+            return (length, length)
+        }
+        var lower = length - bound
+        for axis in [PlanAxis.x, PlanAxis.z] {
+            let proven = resolution.hasExactProvenance && axis == free
+            guard let first = coordinateInterval(of: resolution.first, axis: axis, proven: proven, shapes: shapes),
+                  let second = coordinateInterval(of: resolution.second, axis: axis, proven: proven, shapes: shapes)
+            else {
+                continue
+            }
+            lower = max(lower, separation(first, second))
+        }
+        return (min(lower, length + bound), length + bound)
+    }
+
+    /// A closed interval that contains an endpoint's exact coordinate along `axis`, or nil when none is known. The
+    /// coordinate is exact when `proven` says so, or when the endpoint is a polygon vertex or an edge point whose
+    /// constant coordinate is `axis`. Otherwise the endpoint lies on the boundary of some circle that it matches within
+    /// `rootUncertainty`, so its coordinate lies in the hull of those circles' `center ± radius` extents. Identical
+    /// circles give the same extent, and the hull never depends on shape order.
+    private static func coordinateInterval(
+        of endpoint: Point,
+        axis: PlanAxis,
+        proven: Bool,
+        shapes: [RoomClearanceShape]
+    ) -> (lower: Double, upper: Double)? {
+        let value = endpoint.coordinate(axis)
+        if proven || hasExactFreeCoordinate(endpoint, fixed: axis.other, shapes: shapes) {
+            return (value, value)
+        }
+        var interval: (lower: Double, upper: Double)?
+        for shape in shapes {
+            guard case let .circle(center, radius, _) = shape,
+                  abs(Geometry.distance(endpoint, center) - radius) <= rootUncertainty
+            else {
+                continue
+            }
+            let extent = (
+                lower: RoomClearanceDoubleDouble.sumEnclosure(center.coordinate(axis), -radius).lower,
+                upper: RoomClearanceDoubleDouble.sumEnclosure(center.coordinate(axis), radius).upper
+            )
+            if let current = interval {
+                interval = (min(current.lower, extent.lower), max(current.upper, extent.upper))
+            } else {
+                interval = extent
+            }
+        }
+        return interval
+    }
+
+    /// A lower bound on the separation of two coordinates that lie in the given closed intervals. It is zero when the
+    /// intervals overlap, and otherwise the rounded-down gap between the nearer ends.
+    private static func separation(
+        _ first: (lower: Double, upper: Double),
+        _ second: (lower: Double, upper: Double)
+    ) -> Double {
+        if first.lower > second.upper {
+            return RoomClearanceDoubleDouble.sumEnclosure(first.lower, -second.upper).lower
+        }
+        if second.lower > first.upper {
+            return RoomClearanceDoubleDouble.sumEnclosure(second.lower, -first.upper).lower
         }
         return 0
     }
@@ -97,54 +202,85 @@ enum RoomClearanceCrosscut {
 
     // MARK: Exact axis chords
 
-    /// A candidate's endpoints after axis reconstruction. `isExact` is true only when both endpoints are exact
-    /// canonical values, so the measured length carries no rounding bound. Otherwise the endpoints are unchanged.
-    private struct AxisResolution {
+    /// A candidate's endpoints after axis reconstruction. `isExact` is true only when the chord is an exact axis chord on
+    /// stored doubles, so the measured length carries no rounding bound. `isAxis` is true when the fixed coordinates
+    /// agree within `rootUncertainty`, so the axis rule governs the chord even when its exactness is not proven.
+    /// `hasExactProvenance` is true when both endpoints are exact points of the geometry, a polygon point or an exact
+    /// circle point, so only the transverse or subtraction proof failed. Otherwise the endpoints are unchanged.
+    struct AxisResolution {
         let first: Point
         let second: Point
+        let isAxis: Bool
+        let hasExactProvenance: Bool
         let isExact: Bool
     }
 
     /// Reconstructs an axis-aligned chord from original canonical geometry, so that it can be exact.
     ///
-    /// A chord is axis-aligned when both endpoints share one coordinate within `rootUncertainty`. Along that line, a
-    /// circle whose center shares the coordinate has boundary points exactly at `center ± radius` on the free coordinate. An
-    /// endpoint whose free coordinate is proven by polygon provenance keeps its own coordinates. Only an endpoint
-    /// without that proof is replaced by the reconstructed circle point, because the rounding of a root or a
-    /// trigonometric endpoint is not part of the geometry. A nearby circle therefore cannot rebind an exact polygon
-    /// edge. The chord is exact when each endpoint's free coordinate is exact: a polygon vertex, a point on a polygon
-    /// edge that is constant along the free coordinate, or a reconstructed circle point. Any other chord is returned
-    /// unchanged, so it keeps its rounding bound.
-    private static func resolvedAxisChord(_ connector: Connector, shapes: [RoomClearanceShape]) -> AxisResolution {
-        for fixed in [PlanAxis.x, PlanAxis.z] {
-            guard abs(connector.first.coordinate(fixed) - connector.second.coordinate(fixed)) <= rootUncertainty else {
-                continue
-            }
-            var endpoints: [Point] = []
-            var isExact = true
-            for endpoint in [connector.first, connector.second] {
-                if hasExactFreeCoordinate(endpoint, fixed: fixed, shapes: shapes) {
-                    endpoints.append(endpoint)
-                } else if let reconstructed = circleAxisPoint(of: endpoint, fixed: fixed, shapes: shapes) {
-                    endpoints.append(reconstructed)
-                } else {
-                    endpoints.append(endpoint)
-                    isExact = false
-                }
-            }
-            if isExact {
-                return AxisResolution(first: endpoints[0], second: endpoints[1], isExact: true)
-            }
+    /// A chord is an axis chord when both endpoints share one coordinate within `rootUncertainty`. It is exact only when
+    /// each of these is proven on stored doubles:
+    /// - the fixed coordinates are identical, so the chord has no transverse component;
+    /// - each endpoint has eligible provenance: a polygon vertex, a point on an axis-aligned polygon edge whose free
+    ///   coordinate is that edge's constant, or the boundary point of one unique circle with an exact `center ± radius`;
+    /// - the free-coordinate subtraction is exact, by compensated arithmetic. Polygon-only chords get the same proof.
+    ///
+    /// Polygon provenance is authoritative. An endpoint that has it keeps its own coordinates, so no circle can rebind
+    /// it. Only an endpoint without that provenance may be replaced by a circle point, and only when exactly one circle
+    /// matches it. Several matches decline reconstruction in any order. A chord that fails a proof keeps its endpoints,
+    /// is not exact, and keeps a rounding bound.
+    static func resolvedAxisChord(_ connector: Connector, shapes: [RoomClearanceShape]) -> AxisResolution {
+        let axes = [PlanAxis.x, PlanAxis.z].filter { fixed in
+            abs(connector.first.coordinate(fixed) - connector.second.coordinate(fixed)) <= rootUncertainty
         }
-        return AxisResolution(first: connector.first, second: connector.second, isExact: false)
+        let resolutions = axes.map { exactAxisChord(connector, fixed: $0, shapes: shapes) }
+        if let exact = resolutions.first(where: \.isExact) {
+            return exact
+        }
+        return resolutions.first ?? AxisResolution(
+            first: connector.first,
+            second: connector.second,
+            isAxis: false,
+            hasExactProvenance: false,
+            isExact: false
+        )
     }
 
-    /// The exact boundary point of a circle on the center line through `endpoint`, or nil when no circle's center
-    /// line passes through it. An endpoint within `rootUncertainty` of that line and of the boundary is the same
-    /// point, so it is replaced by the exact point on the line: the center's coordinate on the fixed axis and
-    /// `center ± radius` on the free coordinate.
-    private static func circleAxisPoint(of endpoint: Point, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> Point? {
+    /// The chord resolved along one fixed axis. Each endpoint with eligible provenance keeps or takes its exact point,
+    /// and the chord is exact only when the transverse and subtraction proofs also hold. An endpoint without provenance
+    /// leaves the chord unchanged, with no provenance.
+    private static func exactAxisChord(_ connector: Connector, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> AxisResolution {
         let free = fixed.other
+        var endpoints: [Point] = []
+        for endpoint in [connector.first, connector.second] {
+            if hasExactFreeCoordinate(endpoint, fixed: fixed, shapes: shapes) {
+                endpoints.append(endpoint)
+            } else if let reconstructed = uniqueExactCircleAxisPoint(of: endpoint, fixed: fixed, shapes: shapes) {
+                endpoints.append(reconstructed)
+            } else {
+                return AxisResolution(
+                    first: connector.first,
+                    second: connector.second,
+                    isAxis: true,
+                    hasExactProvenance: false,
+                    isExact: false
+                )
+            }
+        }
+        let first = endpoints[0]
+        let second = endpoints[1]
+        let isExact = first.coordinate(fixed) == second.coordinate(fixed)
+            && RoomClearanceDoubleDouble.isExactSum(second.coordinate(free), -first.coordinate(free))
+        return AxisResolution(first: first, second: second, isAxis: true, hasExactProvenance: true, isExact: isExact)
+    }
+
+    /// The exact boundary point of the one circle that matches `endpoint` on its center line, or nil. A circle matches
+    /// when its center shares the endpoint's fixed coordinate and the endpoint lies on its boundary, both within
+    /// `rootUncertainty`. Every matching circle counts, exact or not, so reconstruction needs exactly one match and never
+    /// depends on shape order. The point is exact only when `center ± radius` has a zero compensated residual. Its fixed
+    /// coordinate is the center's, and its free coordinate is `center ± radius`.
+    private static func uniqueExactCircleAxisPoint(of endpoint: Point, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> Point? {
+        let free = fixed.other
+        var matches: [(center: Point, radius: Double, offset: Double)] = []
         for shape in shapes {
             guard case let .circle(center, radius, _) = shape,
                   abs(center.coordinate(fixed) - endpoint.coordinate(fixed)) <= rootUncertainty
@@ -152,13 +288,21 @@ enum RoomClearanceCrosscut {
                 continue
             }
             let offset = endpoint.coordinate(free) - center.coordinate(free)
-            guard abs(abs(offset) - radius) <= rootUncertainty else {
-                continue
+            if abs(abs(offset) - radius) <= rootUncertainty {
+                matches.append((center: center, radius: radius, offset: offset))
             }
-            let boundary = offset >= 0 ? center.coordinate(free) + radius : center.coordinate(free) - radius
-            return endpoint.replacing(fixed, with: center.coordinate(fixed)).replacing(free, with: boundary)
         }
-        return nil
+        guard matches.count == 1, let match = matches.first else {
+            return nil
+        }
+        let signedRadius = match.offset >= 0 ? match.radius : -match.radius
+        let centerFree = match.center.coordinate(free)
+        guard RoomClearanceDoubleDouble.isExactSum(centerFree, signedRadius) else {
+            return nil
+        }
+        return endpoint
+            .replacing(fixed, with: match.center.coordinate(fixed))
+            .replacing(free, with: centerFree + signedRadius)
     }
 
     /// True when the endpoint's free coordinate is an exact canonical value: it is a polygon vertex, or it lies on a
@@ -201,13 +345,15 @@ enum RoomClearanceCrosscut {
             guard length > tolerance, let leg = crossedLeg(resolution.first, resolution.second, legs: legs) else {
                 continue
             }
+            let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
             candidates.append(Candidate(
                 first: resolution.first,
                 second: resolution.second,
                 length: length,
                 leg: leg,
                 isLimit: false,
-                uncertainty: resolution.isExact ? 0 : uncertainty(of: connector, shapes: shapes)
+                lowerLength: bounds.lower,
+                upperLength: bounds.upper
             ))
         }
         // Closure-limit segments measure through the same pipeline. They are infimum witnesses, not crossings, so
@@ -219,13 +365,15 @@ enum RoomClearanceCrosscut {
             guard length > tolerance else {
                 continue
             }
+            let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
             candidates.append(Candidate(
                 first: resolution.first,
                 second: resolution.second,
                 length: length,
                 leg: limit.leg,
                 isLimit: true,
-                uncertainty: resolution.isExact ? 0 : uncertainty(of: connector, shapes: shapes)
+                lowerLength: bounds.lower,
+                upperLength: bounds.upper
             ))
         }
         candidates.sort(by: Candidate.isOrderedBefore)
@@ -243,8 +391,8 @@ enum RoomClearanceCrosscut {
             }
             let shortest = minimumLength ?? candidate.length
             minimumLength = shortest
-            lowerBound = min(lowerBound, candidate.length - candidate.uncertainty)
-            upperBound = min(upperBound, candidate.length + candidate.uncertainty)
+            lowerBound = min(lowerBound, candidate.lowerLength)
+            upperBound = min(upperBound, candidate.upperLength)
             if candidate.length <= shortest + tieTolerance {
                 ties.append(Tie(candidate: candidate, owners: ownersOfCrosscut(candidate, shapes: shapes)))
             }
@@ -744,7 +892,9 @@ enum RoomClearanceCrosscut {
         let leg: Int
         /// True for a closure-limit segment, which is measured but was not a leg crossing.
         let isLimit: Bool
-        let uncertainty: Double
+        /// Bounds on the candidate's exact length, in meters. They are equal when the length is exact.
+        let lowerLength: Double
+        let upperLength: Double
 
         var normalizedSegment: RoomClearanceSegment {
             let (start, end) = Candidate.normalized(first, second)

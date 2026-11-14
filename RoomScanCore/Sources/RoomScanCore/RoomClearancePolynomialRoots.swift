@@ -52,6 +52,23 @@ struct RoomClearanceDoubleDouble: Equatable {
         high + low
     }
 
+    /// True when `a + b` is exactly representable, so the rounded sum is the exact sum. Knuth's TwoSum gives a zero
+    /// error exactly in that case. A difference is `isExactSum(later, -earlier)`.
+    static func isExactSum(_ a: Double, _ b: Double) -> Bool {
+        twoSum(a, b).1 == 0
+    }
+
+    /// The one or two adjacent doubles that enclose the exact sum `a + b`. TwoSum gives the rounded sum and its exact
+    /// error, and the sign of the error says on which side of the rounded sum the exact value lies. Rounding moves the
+    /// exact sum by at most half a unit in the last place, so the enclosure is at most one unit wide.
+    static func sumEnclosure(_ a: Double, _ b: Double) -> (lower: Double, upper: Double) {
+        let (sum, error) = twoSum(a, b)
+        if error == 0 {
+            return (sum, sum)
+        }
+        return error < 0 ? (sum.nextDown, sum) : (sum, sum.nextUp)
+    }
+
     private static func twoSum(_ a: Double, _ b: Double) -> (Double, Double) {
         let s = a + b
         let bb = s - a

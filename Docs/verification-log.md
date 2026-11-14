@@ -5523,3 +5523,166 @@ not rerun. No Xcode app build, Simulator, physical device, or live provider run 
 
 Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-reproducible-differential-fix/`.
 They are not committed.
+
+## 2026-11-14 — ArchViz Milestone 1 exact arithmetic identity addendum (`m1-route-exact-arithmetic-identity-fix`)
+
+This dated addendum closes the arithmetic part of M1R2-B2 (rounded circle arithmetic) and M1R2-B3 (circle identity
+rebinding). It does not rewrite the entries above. Scope is VAL-CORE-025 (exact band decisions) and VAL-CORE-026 (no
+false approval from an unproven or rebound endpoint). Core only. The app, PBX, `Package.swift`, `HostedService/`,
+publication V1, schema version, and threshold constants did not change. Scrutiny round 2 owns the final closure
+decision. This entry supplies the evidence listed below.
+
+### Correction
+
+The entry headed `m1-route-exact-certification-fix` (line 4758) says, in its Change section, "That bound only identifies
+the endpoint. The replacement is exact." That statement is not correct as written. A circle replacement is exact only
+when all three of these hold:
+
+1. The endpoint matches exactly one circle. Two or more matches decline reconstruction, in either order.
+2. `center ± radius` has a zero compensated residual, so the sum is a stored double.
+3. The chord's free-coordinate subtraction has a zero compensated residual, so the difference is a stored double.
+
+Condition 3 also applies to polygon-only axis chords. A rounded subtraction is never taken as exact. The round-1 rule
+that "exact chords carry zero enclosure" stands only under these three proofs. The earlier entry's text is left as it
+was.
+
+### Defect
+
+Scrutiny round 2 supplied exact-rational counterexamples. Each one was rebuilt and checked against the integer oracle.
+
+- Circle center plus radius: center 69 in, radius 10 in, face 115 in. The exact stored width is `nextDown(0.9144)`,
+  which is red. The rounded `center + radius` gave 0.9144000000000001 and amber.
+- Polygon-only subtraction: faces at 1 in and 37 in. The exact stored difference is `0.9144` minus 12 units of 2^-59 m,
+  which is red. The rounded subtraction gave exactly 0.9144 and amber.
+- Circle identity: two overlapping circles whose boundaries both match the chord endpoint. First-match
+  reconstruction gave an amber result that depended on column order.
+
+The red-phase run (`red-identity.log`) failed the 69-inch, polygon 1/37, inch-grid, overlap, circle-gate,
+multi-match, fixed-coordinate, and polygon-subtraction gates before the production change.
+
+### Change
+
+Production, `RoomClearancePolynomialRoots.swift`:
+
+- `RoomClearanceDoubleDouble.isExactSum(a, b)` is true when TwoSum has zero error.
+- `RoomClearanceDoubleDouble.sumEnclosure(a, b)` returns the one or two adjacent doubles that bracket the exact sum.
+
+Production, `RoomClearanceCrosscut.swift`:
+
+- `resolvedAxisChord` is internal, as a test seam. A chord is exact only when the fixed coordinates are identical, both
+  endpoints have eligible provenance, and the free subtraction passes `isExactSum`.
+- `uniqueExactCircleAxisPoint` gathers every circle whose center shares the fixed coordinate and whose boundary matches
+  the endpoint within `rootUncertainty`. It reconstructs only when exactly one circle matches and the residual is zero.
+  Polygon provenance is checked first and is never overridden by a circle.
+- Enclosure, for a chord that is not exact:
+  - Exact provenance with identical fixed coordinates, and an inexact subtraction: the exact difference is enclosed by
+    `sumEnclosure`, one unit in the last place. No 1e-12 bound is applied.
+  - Otherwise: the computed length keeps its `rootUncertainty` bound, and the lower bound is raised to the separation
+    of the endpoints along one coordinate. Each endpoint has an interval on that coordinate. A polygon or edge
+    coordinate is a point. A circle endpoint's interval is the hull of the `center ± radius` extents of the circles it
+    matches. Each separation is a rigorous lower bound on the exact length. The enclosure only narrows; the upper
+    bound does not move down.
+- `Candidate` carries `lowerLength` and `upperLength`. `minimum` takes the minimum of the lower bounds and the upper
+  bounds over valid candidates.
+
+Test side:
+
+- `RoomClearanceExactOracle.swift` (new). Decides stored-double widths in integer units of 2^-59 m, with `difference`
+  and `band`. It shares no arithmetic with the production code.
+- `RoomClearanceExactIdentityTests.swift` (new, 13 tests): the 69-inch counterexample; the polygon 1/37 shortfall; the
+  inch-grid starts 1, 2, 3, 5, 8, 13, and 21 inches at 36, 42, and 48 inches; the overlapping circles in both orders;
+  the near-only red and far-only amber controls; the ambiguous circles that keep the polygon edge; the zero-residual
+  gate; the multi-match gate in both orders; the polygon-only subtraction gate; the fixed-coordinate gate; the exact
+  polygon endpoint gate; and a single exact circle one ulp from an exact polygon edge, which must not rebind it.
+- `RoomClearanceCircleRouteTests.swift`: `bandEdge` now requires `centerUnits + radiusUnits == topUnits` and
+  `edgeUnits - topUnits == widthUnits` in the oracle, not a rounded `edge - top == width`. The assertions are unchanged.
+- `RoomClearanceCrosscutTests.swift`: `diagonalCorridor` selects its faces with the oracle difference, not a rounded
+  `$0 - northFace == width`. The assertions are unchanged.
+
+### Decision: stored doubles and sub-ulp
+
+- Zero uncertainty requires that the chord's stored endpoints are exact and that the free subtraction has zero TwoSum
+  error. A rounded subtraction is never proof.
+- An exact-provenance axis chord whose subtraction is not exact has an exact stored-double width within one ulp of its
+  rounded value. Its enclosure is the pair of adjacent doubles that bracket that width. A threshold inside that
+  enclosure is reported as `uncertainWidth`. For example, the polygon 1/37 case encloses
+  `[nextDown(0.9144), 0.9144]`, which contains the 36-inch threshold. The test accepts red or `uncertainWidth`. No
+  tolerance is added to a width or a threshold, and the route never reports amber or green on an unproven width.
+- The decision is recorded here. It does not change the M1R2 history above.
+
+### Tests
+
+- `RoomClearanceExactIdentityTests.swift`: 13 added, as listed above.
+- `RoomClearanceCircleRouteTests.swift`: 0 added, 1 oracle predicate changed (`bandEdge`). The nearby-circle test
+  `testNearbyCircleCannotRebindSubThresholdEdgeEndpoint` is green with its original assertions.
+- `RoomClearanceCrosscutTests.swift`: 0 added, 1 fixture predicate changed (`diagonalCorridor`). Its 9 tests pass.
+- The full Core suite is 913 tests, 0 failures.
+
+### Red and mutation controls
+
+Each control changed one rule in place on the production file. The file was backed up first, and after each run it was
+restored and checked with `cmp` and SHA-256. Every restore matched the pre-mutation digest
+`15a21fac508fd6d90d01c509a97c71c0f2d9e5d285876f566c2c48ca58c25c9d`. The focused filter is
+`RoomClearanceExactIdentityTests|RoomClearanceCircleRouteTests|RoomClearanceCrosscutTests`. The unmutated run has 31
+tests, and 32 after the single-circle gate was added.
+
+After the mutation runs, two `///` doc comments in `RoomClearanceCrosscut.swift` were reworded. The code is unchanged.
+A diff against the pre-mutation backup shows only comment lines differ. The final full suite below runs on the
+reworded file, so the mutation digests above describe the code the controls tested, not the file's final bytes.
+
+| Control | Change | Exit | Executed | Failures | Log |
+| --- | --- | --- | --- | --- | --- |
+| Unmutated baseline | none | 0 | 31 | 0 | `mutation-unmutated.log` |
+| M1 unchecked center plus radius | Removes the zero-residual guard | 1 | 31 | 4 | `mutation-M1-unchecked-center-radius.log` |
+| M2 omitted subtraction proof | `isExact` ignores `isExactSum` on the free coordinate | 1 | 31 | 55 | `mutation-M2-omit-subtraction-proof.log` |
+| M3 first-match circle | Accepts the first of several matches | 1 | 31 | 8 | `mutation-M3-first-match-circle.log` |
+| M4 circle first, first run | Reconstructs from a circle before polygon provenance | 0 | 31 | 0 | `mutation-M4-circle-first.log` |
+| Unmutated after new gate | none | 0 | 32 | 0 | `mutation-unmutated-2.log` |
+| M4 circle first, retest | Same as M4 | 1 | 32 | 1 | `mutation-M4-circle-first-retest.log` |
+| M5 separation bound removed | Drops the endpoint-interval lower bound | 1 | 32 | 3 | `mutation-M5-no-separation-bound.log` |
+
+M4 survived its first run. No existing test had a single exact circle one ulp from an exact polygon edge. The residual
+and uniqueness guards hid the rebind. The new gate test catches it, and M4 is red on the retest. Its logs are the first
+run and the retest. M1 includes the 69-inch case reproducing `0.9144000000000001` and amber. M2 includes the polygon
+1/37 case reproducing amber. M3 includes the overlap case reproducing amber in both orders. M5 shows that the separation
+bound is required for the nearby-circle, ambiguous-circle, and diagonal fixtures.
+
+### Commands and results
+
+Commands ran from the repository root on macOS (arm64). Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-exact-arithmetic-identity-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearanceExactIdentityTests\|RoomClearanceCircleRouteTests'` | 0 | 22 tests, 0 failures (`green-identity-3.log`), before the single-circle gate was added |
+| `swift test --filter RoomClearance` | 0 | 236 tests, 0 failures (`clearance-run-3.log`), before the single-circle gate was added |
+| `swift test --filter RoomClearance` (final tree) | 0 | 237 tests, 0 failures, 133.5 s (`clearance-run-final.log`) |
+| `swift test --filter RoomClearanceCrosscutTests` | 0 | 9 tests, 0 failures, with the oracle fixture (`crosscut-oracle-fixture.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 913 tests, 0 failures, 164.6 s (`full-swift-test.log`) and 168.5 s on the final rerun (`full-swift-test-final.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-final-2.log`, run after the final doc edit) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`verifier-tests-final-2.log`) |
+| `git diff --check` | 0 | No whitespace errors in tracked files |
+| `rg` for trailing whitespace in the new and edited Core files | 1 | No matches |
+
+The 22-test and 236-test runs (14:22 and 14:24) came before the single-circle gate test was added at 14:27. The
+237-test row is the clearance filter on the final tree. Both full-suite runs (14:29, and the final rerun) started after
+that test was added, and each executed 913 tests with 0 failures.
+
+### Evidence tier
+
+macOS Core XCTest on the final tree, scratch mutation controls on production source with byte-for-byte restore,
+the static scaffold, the Python verifier tests, and `git diff --check`. The exact-rational oracle is test-side and
+integer-based. It does not reuse the engine's candidate families. The enclosure logic is the engine's, so the oracle
+checks stored-double values, not the enclosure rules. No Xcode app build, Simulator, physical device, or live provider
+run was performed. No app or PBX file changed, so the unsigned app build was not required.
+
+### Limits
+
+- The arithmetic gates cover the named counterexamples, the inch-grid starts listed above, and the circle and polygon
+  fixtures in the new test files. No randomized exact-rational differential for slanted circle chords was added. The
+  seeded differential from the entry above still runs in the full suite and passed.
+- An endpoint's circle interval assumes that the stored endpoint lies within `rootUncertainty` of the circle that
+  generated it. A candidate that breaks that assumption would lose its interval and fall back to the symmetric bound.
+- A threshold within one ulp of an inexact subtraction fails closed, as described in the decision above.
+- Scene 48 of the discarded probe is still unrecoverable and remains open, as recorded above.
+- `Scripts/verify_agent_guides.py` was not run, because no guide changed.
