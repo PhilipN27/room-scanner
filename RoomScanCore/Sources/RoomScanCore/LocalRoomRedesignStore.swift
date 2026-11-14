@@ -341,6 +341,8 @@ public actor LocalRoomPropertyStore {
         var detached: [String] = []
         for var property in properties where property.roomProjectIDs.contains(projectID) {
             property.roomProjectIDs.removeAll { $0 == projectID }
+            // A registration or portal naming the detached room would be an orphan, so it is pruned with it.
+            property.spatialGraph = property.spatialGraph?.removingRoom(projectID)
             try property.validate()
             let fileURL = try propertyURL(property.propertyID)
             try requireDirectoryNonSymlink(rootURL)
@@ -374,6 +376,8 @@ public actor LocalRoomPropertyStore {
                 property = try RoomJSONCoding.makeDecoder().decode(RoomPropertyContainerV1.self, from: data)
                 try property.validate()
             } catch let error as RoomRedesignContractValidationError {
+                throw error
+            } catch let error as RoomPropertySpatialGraphError {
                 throw error
             } catch {
                 throw RoomProjectStoreError.invalidPackage("Property container JSON is invalid.")

@@ -3712,3 +3712,94 @@ Limits and open items:
 - The index-of-refraction range (1 to 3) and the emission cap (1,000,000 nits)
   are validator bounds chosen for this schema. They are not quoted from the spec.
 - Camera poses are not yet checked against room geometry.
+
+## 2026-11-14 — ArchViz Milestone 1 multi-room registration (`m1-multi-room-registration`)
+
+Scope is Foundation-only Core registration for VAL-CORE-023 and VAL-CORE-024.
+Nothing in the app, PBX, `HostedService/`, or publication V1 changed.
+
+- `RoomPropertyContainerV1` gains an optional `spatialGraph`
+  (`RoomPropertySpatialGraphV1`, schema `roomscan-property-spatial-graph-v1`).
+  Synthesized optional encoding omits it when nil, so legacy property bytes are
+  unchanged. Property identity, name, membership, and room references are unchanged.
+- A room registration holds a finite, nonsingular room-to-property affine
+  transform, the exact head revision ID, and the lowercase SHA-256 of that head's
+  scene. Transforms are rejected as non-finite, non-affine, out of bounds
+  (translation over 10 km), or singular (determinant at or below 1e-9). Each
+  failure has its own `RoomPropertySpatialGraphError` case.
+- Traversal walks registered portals only. A breadth-first search from a
+  registered root composes each room once from its tree parent, visits neighbors
+  in sorted order, and ignores closing edges. Inverses use the cofactor formula.
+  An unregistered root throws `unregisteredRoom`. Unregistered portals produce no
+  transform.
+- `RoomPropertyPortalSnapper.snapTarget` places a target room from an opening
+  already placed in property space. It needs no world map. The result is planar
+  (yaw and translation), so floors stay level.
+- `RoomPropertySpatialBinding.requireCurrent` checks each registration against the
+  exact current head and scene digest. It also checks portal openings and, for
+  registered portal pairs, coincidence within 1 mm and a facing dot product at or
+  below -0.9999. `LocalRoomPropertyStore.saveSpatialGraph` verifies against the
+  room store before any write. `verifiedSpatialGraph` repeats the check on read.
+- `RoomPropertyOpaqueWorldMap` carries `Data` plus its SHA-256, up to 64 MiB.
+  Core never decodes it. Validation rechecks the digest and rejects empty payloads.
+- `LocalRoomPropertyStore.detach` prunes registrations and portals that name the
+  detached room. A graph that becomes empty is dropped.
+
+Reconciliation notes:
+
+1. The first focused run after implementation (`green-run1.log`, exit 1) had one
+   wrong expectation. `testSnapRejectsMissingOpeningsAndSingularSourceTransforms`
+   expected `invalidValue` for an all-zero source transform. The code returns
+   `singularTransform(roomProjectID:)`, which is the explicit singular case the
+   contract needs. The assertion was made exact. Its oracle is stronger, not weaker.
+2. Snapping and coherence tests use the factory rectangular room, whose wall
+   direction puts the interior on the left of start-to-end. Other wall layouts
+   have no test. The snapping rule assumes that convention.
+3. Each room holds one property-space transform, so every closed portal loop
+   composes to the same result as the direct path. The cycle test checks that the
+   root stays bit-identical to identity. Mutation M1 below shows this catches a
+   re-applied closing edge.
+4. Core does not check portal coincidence during traversal. That check runs only in
+   `requireCurrent`, which the store calls on save and read. Callers that traverse
+   a graph from any other source must run it first.
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-multi-room-registration/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomPropertySpatialGraphTests\|LocalRoomPropertySpatialGraphStoreTests'` (red, before production code) | 1 | Only missing-symbol compile errors, as expected (`red-run.log`). |
+| same command (first run after implementation) | 1 | 15 of 16 passed. The one failure is note 1 (`green-run1.log`). |
+| same command (after the assertion fix) | 0 | 16 tests, 0 failures: 10 contract tests, 6 store tests (`green-run2.log`). |
+| `swift test` (full Core suite) | 0 | 665 tests, 0 failures (`full-swift-test.log`). The count was 649 before this feature, so 16 tests were added. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`). No PBX change was needed. |
+| `git diff --cached --check` | 0 | No whitespace errors in the staged set. |
+
+Mutation controls. Each control changed one rule in the worktree, ran the 16
+focused tests, and restored the file. Each restore was confirmed byte-identical:
+
+| Control | Rule changed | Result |
+| --- | --- | --- |
+| M1 | Closing edge re-applied to an already composed room | Cycle test failed at line 48 (root drifted about 1.7e-16 from identity). |
+| M2 | Inverse replaced by forward transform | 8 failures across chain, cycle, and store tests. |
+| M3 | Scene digest comparison skipped | 3 failures in `testWrongSceneDigestIsRejectedBeforeAnyPropertyWrite`. |
+| M4 | Exact head comparison skipped | `testNewRoomHeadInvalidatesRegistrationExplicitly` failed. |
+| M5 | World-map digest recheck skipped | `testOpaqueWorldMapBytesRoundTripUnchangedAndAreNeverParsed` failed. |
+| M6 | Singular determinant check skipped | Malformed-registration and singular-snap tests failed (2 failures). |
+| M7 | Portal coincidence check skipped | `testRegisteredPortalMustCoincideAndFaceAcrossTheSharedOpening` failed. |
+| M8 | Portal facing check skipped | The same test failed at a different assertion. |
+
+Evidence tier. macOS Core XCTest, mutation controls, and the static scaffold
+check. No Xcode app build, Simulator, physical device, or live-provider run was
+performed. The app does not reference these types, and no app or PBX file
+changed, so the unsigned iOS build was not required. World-map payloads in the
+tests are sentinels and generated bytes. No ARKit or `ARWorldMap` parsing happened.
+
+Limits and open items:
+
+- Registration is a Core contract only. No capture, UI, or ARKit code produces
+  registrations or world-map bytes yet.
+- Snapping is verified on rectangular factory rooms only (note 2).
+- Store tests run in one process. They make no cross-process writer safety claim.
+- Stale-head and digest checks run in `LocalRoomPropertyStore`. Any other consumer
+  must call `verifiedSpatialGraph` before it traverses a graph.

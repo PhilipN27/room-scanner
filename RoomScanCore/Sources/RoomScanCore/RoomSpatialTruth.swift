@@ -697,6 +697,9 @@ public struct RoomPropertyContainerV1: Codable, Sendable, Equatable {
     public var roomProjectIDs: [String]
     public var createdAt: Date
     public var updatedAt: Date
+    /// Optional additive room-to-property registration. Nil for legacy properties, and omitted from the
+    /// encoded document in that case so existing property bytes do not change.
+    public var spatialGraph: RoomPropertySpatialGraphV1?
 
     public init(
         schemaVersion: String = Self.schemaVersionValue,
@@ -704,7 +707,8 @@ public struct RoomPropertyContainerV1: Codable, Sendable, Equatable {
         displayName: String,
         roomProjectIDs: [String],
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        spatialGraph: RoomPropertySpatialGraphV1? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.propertyID = propertyID
@@ -712,6 +716,7 @@ public struct RoomPropertyContainerV1: Codable, Sendable, Equatable {
         self.roomProjectIDs = roomProjectIDs
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.spatialGraph = spatialGraph
     }
 
     public func validate() throws {
@@ -732,6 +737,7 @@ public struct RoomPropertyContainerV1: Codable, Sendable, Equatable {
         else {
             throw RoomRedesignContractValidationError.invalidValue(path: "updatedAt", reason: "Property dates must be finite and ordered.")
         }
+        try spatialGraph?.validate(memberRoomProjectIDs: roomProjectIDs)
     }
 }
 
