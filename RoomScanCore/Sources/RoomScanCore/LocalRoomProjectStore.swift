@@ -106,6 +106,7 @@ final class DeterministicRoomProjectTransactionIDGenerator: RoomProjectTransacti
 
 public enum RoomProjectStoreFaultPoint: String, Sendable, Equatable {
     case beforeInitialPackagePromotion
+    case afterRevisionStagingBeforeValidation
     case afterRevisionStagingBeforeMarker
     case afterRevisionPromotionBeforeManifest
     case afterRevisionManifestBeforeMarkerRemoval
@@ -2791,6 +2792,7 @@ public actor LocalRoomProjectStore {
                 allowedScopes: [.revision],
                 root: root
             )
+            try faultInjector.throwIfNeeded(at: .afterRevisionStagingBeforeValidation)
             _ = try loadRevision(
                 projectID: projectID,
                 revisionID: revisionID,

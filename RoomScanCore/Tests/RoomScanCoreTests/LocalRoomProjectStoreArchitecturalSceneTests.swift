@@ -226,6 +226,7 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
     func testSceneCommitFaultMatrixLeavesTruthfulRecoverableState() async throws {
         let scene = try RoomArchitecturalSceneFixtures.pharmacyBay()
         let points: [RoomProjectStoreFaultPoint] = [
+            .afterRevisionStagingBeforeValidation,
             .afterRevisionStagingBeforeMarker,
             .afterRevisionPromotionBeforeManifest,
             .afterRevisionManifestBeforeMarkerRemoval,

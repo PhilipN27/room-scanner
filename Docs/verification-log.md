@@ -3157,3 +3157,30 @@ Limits and deferred work for later reviewers:
   test makes no cross-process claim.
 - A `afterRevisionManifestBeforeMarkerRemoval` failure returns an error even
   though the child is committed. Callers should reload before retrying.
+
+### 2026-11-13 addendum — validation-stage fault seam and projection correction
+
+Added `RoomProjectStoreFaultPoint.afterRevisionStagingBeforeValidation`. The
+store throws it after the staged asset copy and before the staged revision is
+validated and the ownership marker is written. The fault matrix now covers four
+points: staging before validation, validated staging before the marker,
+promotion before the manifest, and manifest before marker removal. The earlier
+M5 row above refers to the validated-staging point.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter testSceneCommitFaultMatrixLeavesTruthfulRecoverableState` (red, new point declared but not thrown) | 1 | `Expected an injected failure at afterRevisionStagingBeforeValidation`; the commit succeeded and the case failed on five assertions. Log: `red-phase-validation-seam.log`. |
+| `swift test --filter LocalRoomProjectStoreArchitecturalSceneTests` (green) | 0 | `Executed 13 tests, with 0 failures (0 unexpected)`. Log: `focused-scene-tests-validation-seam.log`. |
+| Mutation control: throw line removed from `appendRevisionLocked`, store restored and compared byte-for-byte | 1 | `RESTORED_BYTE_IDENTICAL=True`; the matrix test failed with `Expected an injected failure at afterRevisionStagingBeforeValidation`. Log: `mutation-validation-seam-removed.log`. |
+| `swift test` | 0 | `Executed 461 tests, with 0 failures (0 unexpected)`. Log: `full-swift-test-validation-seam.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Log: `scaffold-validation-seam.log`. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Correction to the limits above: `VAL-CORE-016` is assigned only to
+`m1-additive-scene-persistence` in `features.json`, and no later feature lists
+it. The statement that later Milestone 1 features own projection regeneration
+was wrong. Scene-to-semantic projection derivation is not implemented in this
+feature. Choosing the mapping rules, the provenance labels, and whether
+projections are persisted in the payload or derived on read needs an
+orchestrator decision. This is recorded as an open item for that decision, not
+as a passing check.
