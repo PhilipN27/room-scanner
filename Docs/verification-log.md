@@ -3006,3 +3006,61 @@ unit, explicit `m`/`cm`/`mm`/`'`/`"` markers win, fractions allow only
 denominators 2, 4, 8, and 16, and `3'-13"` is accepted as 49 inches. Labels use
 `3'-6 1/4"`, `0'-0 1/4"`, `3'-6.25"`, `0.914 m`, and `91.4 cm`. Canonical values
 must stay within 100,000 m in magnitude.
+
+## 2026-11-13 — ArchViz Milestone 1 architectural scene schema (`m1-architectural-scene-schema`)
+
+Scope is Foundation-only Core code for the versioned `roomscan-arch-scene-v1`
+contract: `RoomArchitecturalScene` with canonical sorted encoding and SHA-256
+digests, `RoomArchitecturalSceneCodec` (fail-closed byte scan for duplicate
+members, non-finite numbers, control characters, invalid escapes, trailing
+content, and nesting beyond 64), closed-key and closed-discriminator decoding,
+stable identifiers, the wall graph (`RoomArchitecturalWall`, floor nodes, miter
+and butt joins, independent face materials, 4-inch vinyl or wood cove base),
+hosted openings (`RoomWallOpening` with single and double swing doors,
+storefronts, Rx pass-throughs, drive-thru windows, and cased portals), and BIM
+families (slabs, ceilings, soffits, rectangular and round columns, wet-wall and
+plumbing chases) with contour and hole polygons. No app, PBX, `Package.swift`,
+`HostedService/`, or professional boundary file changed. Persistence
+(`architectural-scene.json`), wall editing operations, and opening
+move or split behavior remain for later features.
+
+Exact-value evidence: 4.75 in stores as `0.12065` m, 6 in as `0.1524` m, 8 in as
+`0.2032` m, a 4-inch cove as `0.1016` m, a 2 ft by 4 ft ACT pitch as exactly
+`0.6096` by `1.2192` m, and a 2 ft by 2 ft ACT pitch as exactly `0.6096` by
+`0.6096` m. A minimal scene encodes to a pinned golden byte string, and repeated
+encodes are byte-identical with a digest equal to `RoomSHA256.hexDigest`.
+
+Commands run from the repository root, on macOS with Swift 6.2.4:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomArchitecturalScene\|RoomArchitecturalWallGraph\|RoomArchitecturalBIM'` | 0 | 51 tests passed, 0 failures across the scene, opening, wall-graph, and BIM classes. The first run of this set had nine failures, all from a fixture that gave pharmacy-bay walls a material missing from its own table. The fixture was corrected; no validator changed. Log: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-architectural-scene-schema/focused-3.log`. |
+| `swift test --filter 'testByteLevelMalformationsFailClosedBeforeTypedDecoding'` | 0 | 1 test passed. Duplicate members, trailing content, unterminated objects, raw control characters, invalid escapes, and nesting beyond the limit each throw `malformedDocument`. |
+| `swift test` | 0 | 448 Core tests passed, 0 failures (396 baseline plus 52 new). Log: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-architectural-scene-schema/full-swift-test.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Log: `.../m1-architectural-scene-schema/scaffold.log`. |
+| `git diff --check` (new files included via intent-to-add, then reset) | 0 | No whitespace errors. The index was restored to its prior state. |
+
+Mutation controls were applied one at a time to a scratch copy of the source
+file, the focused architectural tests ran, and the original bytes were restored
+and compared with `cmp`. Each control failed the test written for that rule:
+
+| Control | Rule disabled | Test that failed |
+| --- | --- | --- |
+| M1 | Non-adjacent polygon edge crossing check | `testSelfIntersectingAndDegeneratePolygonsFailClosed` |
+| M2 | Shared-node overlap rejection for walls | `testCrossingTJunctionsAndOverlappingWallsFailClosed` |
+| M3 | ACT and grid pitch variant match | `testCeilingPitchMustMatchItsVariantExactly` |
+| M4 | Exact 4-inch cove height (loosened to 0.01 m) | `testCoveBaseIsExactlyFourInchesAndStaysBelowItsWall` |
+| M5 | Hole-on-hole overlap rejection | `testHolesMustLieStrictlyInsideTheirContourAndMayNotOverlap` |
+| M6 | Duplicate JSON member rejection | `testByteLevelMalformationsFailClosedBeforeTypedDecoding` |
+| M7 | JSON nesting limit | `testByteLevelMalformationsFailClosedBeforeTypedDecoding` |
+
+Policy choices for later reviewers: slab elevations may be zero but not
+negative; ceiling elevations must be positive; soffit bottoms may be zero but
+top must exceed bottom; holes must lie strictly inside their contour and touch
+no contour edge; a ceiling pitch must equal its variant exactly, and flat or
+plenum ceilings carry no pitch. Openings may stack vertically but may not
+overlap in both span and height. Identifiers are ASCII, 1 to 128 characters.
+
+Evidence tier is Core XCTest only. No app or PBX file changed, so no Xcode
+build, Simulator, or device check applies to this feature. The pre-existing
+deprecation and unused-result warnings in older Core tests were not touched.
