@@ -44,6 +44,7 @@ enum RoomClearanceTestSupport {
 
     enum SetupError: Error {
         case missingLeaf
+        case missingFace
     }
 
     /// The first leaf that the planner reports for a wall opening.
@@ -240,6 +241,79 @@ enum RoomClearanceTestSupport {
             heightMeters: try inches(96),
             materialID: try identifier(RoomArchitecturalSceneFixtures.metalMaterial)
         )
+    }
+
+    /// A room with `column.gap` standing at the north wall, leaving a south gap of `gapMeters`. Inch-built
+    /// faces round to neighbouring doubles, so the column depth moves by whole ulps. The result is the
+    /// candidate whose scene-measured gap (the wall face minus the column face) is closest to the target.
+    /// It is exact whenever a column depth reaches the target, and otherwise the nearest double. `gap` reports
+    /// the measured value, so tests assert the band of what was built. The route runs through mid-gap.
+    static func exactSouthGap(gapMeters: Double) throws -> (scene: RoomArchitecturalScene, routeZ: Double, gap: Double) {
+        let columnDepthInches = roomDepthInches - wallThicknessInches - gapMeters / RoomArchitecturalUnits.metersPerInch
+        let centerZ = try inches(3 + columnDepthInches / 2)
+        let baseDepth = try inches(columnDepthInches)
+        let wallOwner = try obstruction(.wall, "wall.south")
+        let columnOwner = try obstruction(.column, "column.gap")
+
+        func column(depth: Double) throws -> RoomArchitecturalColumn {
+            RoomArchitecturalColumn(
+                id: try identifier("column.gap"),
+                section: .rectangular(RoomArchitecturalRectangularSection(
+                    widthMeters: try inches(12),
+                    depthMeters: depth,
+                    rotationRadians: 0
+                )),
+                center: RoomArchitecturalPlanPoint(x: try inches(120), z: centerZ),
+                baseElevationMeters: 0,
+                heightMeters: try inches(96),
+                materialID: try identifier(RoomArchitecturalSceneFixtures.metalMaterial)
+            )
+        }
+        /// The scene for a column depth, with its wall face (the smaller z of the south wall) and its south
+        /// face (the larger z of the column) read back from the obstacles the validator measures.
+        func faces(depth: Double) throws -> (scene: RoomArchitecturalScene, wall: Double, column: Double)? {
+            let scene = try room(columns: [column(depth: depth)])
+            let shapes = RoomClearanceObstacles(scene: scene).shapes
+            let wallZ = shapes.compactMap { shape -> [Double]? in
+                guard shape.owner == wallOwner, case let .polygon(corners, _, _) = shape else { return nil }
+                return corners.map(\.z)
+            }.first
+            let columnZ = shapes.compactMap { shape -> [Double]? in
+                guard shape.owner == columnOwner, case let .polygon(corners, _, _) = shape else { return nil }
+                return corners.map(\.z)
+            }.first
+            guard let wallZ, let columnZ, let wall = wallZ.min(), let column = columnZ.max() else {
+                return nil
+            }
+            return (scene, wall, column)
+        }
+
+        var candidates = [baseDepth]
+        var up = baseDepth
+        var down = baseDepth
+        for _ in 0..<200 {
+            up = up.nextUp
+            down = down.nextDown
+            candidates += [up, down]
+        }
+        var best: (scene: RoomArchitecturalScene, gap: Double, routeZ: Double)?
+        for depth in candidates {
+            guard let found = try faces(depth: depth) else {
+                continue
+            }
+            let gap = found.wall - found.column
+            if let best, abs(best.gap - gapMeters) <= abs(gap - gapMeters) {
+                continue
+            }
+            best = (found.scene, gap, (found.wall + found.column) / 2)
+            if gap == gapMeters {
+                break
+            }
+        }
+        guard let best else {
+            throw SetupError.missingFace
+        }
+        return (best.scene, best.routeZ, best.gap)
     }
 
     static func roundColumn(_ name: String, centerX: Double, centerZ: Double, diameterInches: Double) throws -> RoomArchitecturalColumn {

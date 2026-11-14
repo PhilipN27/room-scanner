@@ -10,20 +10,19 @@ final class RoomClearanceRouteTests: XCTestCase {
         try Support.identifier("route.main")
     }
 
-    /// A 240 by 120 inch room with a north column that leaves exactly `clearInches` between its
-    /// south face and the south wall. The route runs east to west through that gap.
-    private func gapRoom(clearInches: Double, extraColumns: [RoomArchitecturalColumn] = []) throws -> (RoomArchitecturalScene, [RoomArchitecturalPlanPoint]) {
-        let columnDepth = Support.roomDepthInches - Support.wallThicknessInches - clearInches
-        let column = try Support.rectangularColumn(
-            "column.gap",
-            centerX: 120,
-            centerZ: 3 + columnDepth / 2,
-            widthInches: 12,
-            depthInches: columnDepth
-        )
-        let scene = try Support.room(columns: [column] + extraColumns)
-        let routeZ = 3 + columnDepth + clearInches / 2
-        return (scene, [try Support.point(12, routeZ), try Support.point(228, routeZ)])
+    /// A 240 by 120 inch room with a north column that leaves exactly `gapMeters` between its south
+    /// face and the south wall, measured in canonical meters. The route runs east to west through that gap.
+    private func gapRoom(meters gapMeters: Double) throws -> (RoomArchitecturalScene, [RoomArchitecturalPlanPoint]) {
+        let gap = try Support.exactSouthGap(gapMeters: gapMeters)
+        let route = [
+            RoomArchitecturalPlanPoint(x: try Support.inches(12), z: gap.routeZ),
+            RoomArchitecturalPlanPoint(x: try Support.inches(228), z: gap.routeZ)
+        ]
+        return (gap.scene, route)
+    }
+
+    private func gapRoom(clearInches: Double) throws -> (RoomArchitecturalScene, [RoomArchitecturalPlanPoint]) {
+        try gapRoom(meters: Support.inches(clearInches))
     }
 
     private func evaluate(_ scene: RoomArchitecturalScene, _ waypoints: [RoomArchitecturalPlanPoint]) throws -> RoomClearanceResult {
@@ -95,8 +94,7 @@ final class RoomClearanceRouteTests: XCTestCase {
             (1.2192, .amber, .warning)
         ]
         for testCase in cases {
-            let clearInches = (testCase.boundary - 1e-10) / 0.0254
-            let (scene, route) = try gapRoom(clearInches: clearInches)
+            let (scene, route) = try gapRoom(meters: testCase.boundary - 1e-10)
             let result = try evaluate(scene, route)
             guard let measurement = Support.assertEvaluated(result, color: testCase.color, label: testCase.label) else {
                 continue
@@ -112,8 +110,7 @@ final class RoomClearanceRouteTests: XCTestCase {
             (1.2192, .green, .optimal)
         ]
         for testCase in cases {
-            let clearInches = (testCase.boundary + 1e-10) / 0.0254
-            let (scene, route) = try gapRoom(clearInches: clearInches)
+            let (scene, route) = try gapRoom(meters: testCase.boundary + 1e-10)
             let result = try evaluate(scene, route)
             guard let measurement = Support.assertEvaluated(result, color: testCase.color, label: testCase.label) else {
                 continue

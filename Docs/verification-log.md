@@ -4225,3 +4225,115 @@ Limits:
   repeated hole identifiers, because its initializer does not throw and sorts holes without
   checking duplicates. Any scene containing it fails with `duplicateIdentifier`, so no valid
   scene document can carry such a footprint.
+
+## 2026-11-14 — ArchViz Milestone 1 route transversal crosscut clearance (`m1-route-transversal-clearance-fix`)
+
+Scope: Core only. The change touches `RoomClearanceValidator.swift`, adds
+`RoomClearanceCrosscut.swift`, updates `RoomClearanceRouteTests.swift`,
+`RoomClearanceDisclaimerTests.swift`, and `RoomClearanceTestSupport.swift`, and adds
+`RoomClearanceCrosscutTests.swift`. It fulfills VAL-CORE-025 and VAL-CORE-026 for route
+width. The app, PBX, `Package.swift`, `HostedService/`, publication V1, schema version, and
+the threshold constants did not change.
+
+Before this change, route width came from perpendicular rays along each leg. A chord
+perpendicular to the route is only one candidate, so the ray sum could overstate the
+width. Two measured false greens: the staggered-column layout measured 73 inches (the true
+width is sqrt(1040), about 32.25 inches), and a 50 degree leg across a 40 inch corridor
+measured about 62 inches.
+
+Definition now used. Route width is the minimum valid transversal crosscut of the
+continuous route polyline. A crosscut is a nonzero segment that:
+
+- has both endpoints on obstruction boundaries,
+- has an interior that is entirely free of obstructions and inside the room, and
+- crosses a route leg with its endpoints strictly on opposite sides of that leg.
+
+Crossings at a route endpoint do not count. Same-side connectors, and connectors that
+cross a third obstruction, are rejected. Opposite boundaries of one concave or L-shaped
+body may form a valid crosscut, and their IDs are deduplicated.
+
+Candidates come from atomic polygon edges and circles, with their owners. They include
+route-independent vertex/vertex, vertex/projection, edge-pair, and circle connectors. They
+also include route-constrained connectors through each leg's origin, end, and midpoint:
+perpendicular crosscuts, lines from vertices, and the optimum between each two edges.
+
+Selection is deterministic: smallest measured length, then sorted obstruction IDs, then leg
+index, then normalized witnesses. Tied minimum IDs are unioned and sorted. Strict
+threshold comparisons are unchanged. Route preflight is unchanged: degenerate,
+outside-room, open-boundary, solid-blocked, and zero-width-seam inputs remain not
+evaluated.
+
+Results pinned by the new controls (`RoomClearanceCrosscutTests.swift`):
+
+- Staggered columns: sqrt(1040) inches, red `minimumFailure`, exactly the two column IDs,
+  witness endpoints (112,44) and (116,76). Unchanged under reversed scene ordering.
+- True 40 inch corridor crossed by a 50 degree leg: 40 inches, amber `minimumCompliant`,
+  IDs `hole.a` and `hole.b`. A second 50 degree leg fully inside the corridor (x 90) also
+  measures 40 inches.
+- Diagonal corridor with exact, nextDown, and nextUp faces for 36, 42, and 48 inches:
+  each measures the threshold double exactly, and each lands in its band (red, amber
+  minimum-compliant, amber warning, green optimal) with no tolerance.
+- Same-side columns and the closest-pair decoy: 87 inches, green optimal, IDs `column.a`,
+  `column.b`, and `wall.south`.
+- Third obstruction on the diagonal: sqrt(328) inches, IDs `column.b` and `column.c`.
+- Repeated route legs measure the same as one leg. A blocked later leg makes the whole
+  route not evaluated with `noClearance`.
+
+Evidence commands (logs in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-transversal/`):
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter RoomClearance` (final tree) | 0 | 88 tests, 0 failures (`clearance-filter-run.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 764 tests, 0 failures (`full-swift-test.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides-verify.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-verifier-tests.log`) |
+| `git diff --check` | 0 | No whitespace errors |
+
+Mutation controls. Each control replaced one source line in the repository, with a scripted
+replacement that required exactly one match. It then ran `swift test --filter RoomClearance`
+and restored the saved file. Every restore was confirmed byte-identical with `cmp`:
+
+| Control | Change | Result |
+| --- | --- | --- |
+| A | Former perpendicular-ray validator (HEAD version) restored | 38 failures, exit 1 (`mutation-full-run.log`) |
+| B | Route-constrained anchored connectors removed | 33 failures |
+| C | Free-space check dropped | 3 failures, all in `testZeroWidthSeamIsNeverApproved` |
+| D | Same-side connectors accepted | 45 failures |
+| E | Terminal leg crossings counted | 38 failures |
+| F | Leg midpoint anchor removed | 32 failures |
+| G | Turnaround vertex accepted | 1 failure, `testRepeatedRouteLegMeasuresTheSameResultAsOneLeg` (`mutation-G-turnaround-rerun.log`) |
+| H | Tied owners reduced to the first tie | 1 failure, `testSameSideColumnsAreRejectedAndTheClosestPairDecoyNeverMeasures` (`mutation-H-tie-owners-rerun.log`) |
+| J | Through-anchor optimum disabled | 27 failures |
+
+Mutations G and H show 0 failures and 14 executed in `mutation-results.json`. That is a
+parser artifact of the scratch runner. The reruns show 88 executed with 1 failure each.
+
+Mutation J0 is an edge-perpendicular family of chords through each anchor, which was
+an earlier connector family. Removing it alone left all 88 tests passing. Its results are
+covered by the through-anchor optimum, which already includes parallel edge pairs. For
+parallel polygon edges, the optimum through an anchor is the perpendicular chord. For
+circles, the shortest perpendicular chord is the radial connector from the edge foot,
+which is route-independent. The family was deleted rather than kept as dead code. Its
+doc comments were corrected to say that the through-anchor optimum includes parallel edges.
+
+Limits:
+
+- Route-constrained anchored connectors are sampled (32 samples plus ternary refinement)
+  for polygon edge pairs. The result is deterministic, but it is not proven to be the
+  global minimum. Circles use radial and tangent connectors only.
+- Terminal endpoints do not block. A crosscut that touches a route endpoint is not counted
+  as a crossing. This is my reading of "crosses a route leg with endpoints on opposite
+  sides."
+- The perpendicular gap fixtures reach 42 and 48 inches exactly, but not 36 inches exactly.
+  The 36 inch exact and nextDown cases are covered by the diagonal corridor test.
+- Owner selection prefers edges that depart from the crosscut endpoints over edges that
+  only touch them. This matches the doorway opening and notch identities in the current
+  tests. Other shapes were not tested.
+- Performance: a busy debug scene with 28 shapes and a 3-leg route took about 1.1 s in an
+  earlier XCTest run. It was not re-measured after the edge-perpendicular family was
+  deleted.
+- Evidence tier: macOS Core XCTest, static scaffold and guide checks, Python verifier
+  tests, and mutation controls. No Xcode app build, Simulator, physical device, or
+  live-provider run was performed. The unsigned iOS build was not required because no app
+  or PBX file changed.

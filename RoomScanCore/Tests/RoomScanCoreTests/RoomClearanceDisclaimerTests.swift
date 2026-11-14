@@ -170,21 +170,17 @@ final class RoomClearanceDisclaimerTests: XCTestCase {
         return statuses
     }
 
-    /// A 240 by 120 inch room with a north column that leaves `clearInches` to the south wall.
+    /// A 240 by 120 inch room with a north column that leaves `clearInches` to the south wall, built so
+    /// the measured gap is exactly that many inches in canonical meters.
     private func routeResult(clearInches: Double) throws -> RoomClearanceResult {
-        let columnDepth = Support.roomDepthInches - Support.wallThicknessInches - clearInches
-        let column = try Support.rectangularColumn(
-            "column.gap",
-            centerX: 120,
-            centerZ: 3 + columnDepth / 2,
-            widthInches: 12,
-            depthInches: columnDepth
-        )
-        let routeZ = 3 + columnDepth + clearInches / 2
+        let gap = try Support.exactSouthGap(gapMeters: Support.inches(clearInches))
         return RoomClearanceValidator.evaluatePublicRoute(
             id: try Support.identifier("route.main"),
-            waypoints: [try Support.point(12, routeZ), try Support.point(228, routeZ)],
-            in: try Support.room(columns: [column])
+            waypoints: [
+                RoomArchitecturalPlanPoint(x: try Support.inches(12), z: gap.routeZ),
+                RoomArchitecturalPlanPoint(x: try Support.inches(228), z: gap.routeZ)
+            ],
+            in: gap.scene
         )
     }
 
