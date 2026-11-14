@@ -5,9 +5,9 @@ public enum RoomArchitecturalSceneSchema {
     /// The only schema version this build reads or writes.
     public static let version = "roomscan-arch-scene-v1"
 
-    /// Planning-only language that every encoded scene carries exactly.
+    /// Planning-only language that every encoded scene and every clearance result carries exactly.
     public static let planningDisclaimer =
-        "Planning assistance only. Layout and clearance results are not licensed construction, engineering, MEP, life-safety, or pharmacy approval."
+        "Planning assistance only. Dimensioned plans, fixture schedules, and ADA/pharmacy overlays assist space planning and contractor coordination. They do not constitute final construction documents, structural engineering, MEP, life-safety, or State Board of Pharmacy approval, which require licensed sign-off where mandated."
 }
 
 /// Finite bounds that keep untrusted documents from exhausting validation work or memory.

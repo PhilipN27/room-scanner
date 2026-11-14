@@ -57,19 +57,25 @@ public struct RoomPharmacyMaterialAssignment: Codable, Sendable, Equatable {
 ///
 /// Construction validates the complete fixture, so a value of this type is always valid. Material
 /// assignments are stored in slot order, and decoding rejects any other order.
+///
+/// `swing` declares how a door-bearing family (safe, refrigerator, freezer, or cooler) opens. It is
+/// nil for every other fixture and is omitted from the encoded document, so existing bytes do not
+/// change. Clearance validation reports unsupported or missing declarations as not evaluated.
 public struct RoomPlacedFixture: Codable, Sendable, Equatable {
     public let id: RoomArchitecturalIdentifier
     public let fixtureID: RoomPharmacyFixtureID
     public let placement: RoomPlacedFixturePlacement
     public let variant: RoomPharmacyFixtureVariant
     public let materialAssignments: [RoomPharmacyMaterialAssignment]
+    public let swing: RoomDoorSwing?
 
     public init(
         id: RoomArchitecturalIdentifier,
         fixtureID: RoomPharmacyFixtureID,
         placement: RoomPlacedFixturePlacement,
         variant: RoomPharmacyFixtureVariant,
-        materialAssignments: [RoomPharmacyMaterialAssignment]
+        materialAssignments: [RoomPharmacyMaterialAssignment],
+        swing: RoomDoorSwing? = nil
     ) throws {
         let sortedAssignments = materialAssignments.sorted { $0.slot.rawValue < $1.slot.rawValue }
         try RoomPharmacyFixtureValidation.validate(
@@ -78,15 +84,19 @@ public struct RoomPlacedFixture: Codable, Sendable, Equatable {
             variant: variant,
             materialAssignments: sortedAssignments
         )
+        if let swing {
+            try RoomArchitecturalSceneValidation.requireFinite(swing.arcDegrees, "swing.arcDegrees")
+        }
         self.id = id
         self.fixtureID = fixtureID
         self.placement = placement
         self.variant = variant
         self.materialAssignments = sortedAssignments
+        self.swing = swing
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, fixtureID, placement, variant, materialAssignments
+        case id, fixtureID, placement, variant, materialAssignments, swing
     }
 
     public init(from decoder: Decoder) throws {
@@ -103,7 +113,8 @@ public struct RoomPlacedFixture: Codable, Sendable, Equatable {
             fixtureID: container.decode(RoomPharmacyFixtureID.self, forKey: .fixtureID),
             placement: container.decode(RoomPlacedFixturePlacement.self, forKey: .placement),
             variant: container.decode(RoomPharmacyFixtureVariant.self, forKey: .variant),
-            materialAssignments: assignments
+            materialAssignments: assignments,
+            swing: container.decodeIfPresent(RoomDoorSwing.self, forKey: .swing)
         )
     }
 }

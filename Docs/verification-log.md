@@ -3803,3 +3803,110 @@ Limits and open items:
 - Store tests run in one process. They make no cross-process writer safety claim.
 - Stale-head and digest checks run in `LocalRoomPropertyStore`. Any other consumer
   must call `verifiedSpatialGraph` before it traverses a graph.
+
+## 2026-11-14 — ArchViz Milestone 1 clearance engine (`m1-clearance-engine`)
+
+Scope is Foundation-only Core clearance for VAL-CORE-025 through VAL-CORE-030.
+The change adds `RoomClearance*` sources and tests. It also sets the approved
+planning disclaimer in `RoomArchitecturalScene`, adds an optional swing field to
+`RoomPlacedFixture`, and updates the golden scene test text. Nothing in the app,
+PBX, `HostedService/`, publication V1, `Package.swift`, or CI changed.
+
+- Public routes measure the clear width as polygon and segment distances. At each
+  station, two rays run perpendicular to the leg. Walls with door or portal gaps,
+  jambs, columns, Rx counter bodies, fixture footprints, and floor holes all limit
+  the rays. The result is the minimum over every leg and station. Bands use
+  canonical meters: red below 36 inches, amber minimum-compliant from 36 to below
+  42, amber warning from 42 to below 48, and green optimal at 48 and above.
+  Blocked, open-boundary, degenerate, zero-width, outside-waypoint, and missing-floor
+  routes return not evaluated, never green.
+- Turning spaces test a 60 inch circle with exact disk-polygon and circle-circle
+  intrusion areas. Positive area above `areaTolerance` fails red and lists the
+  obstruction IDs with each area. Zero-area tangency passes. The circle must lie in
+  the room outline. The accessible Rx counter check centers the circle on the
+  accessible section, tangent to the customer face, and rejects other fixtures in
+  the approach.
+- Rx workflow lanes take a configured minimum from 42 to 48 inches; values outside
+  that range throw. The closest polygon-to-polygon distance runs between each
+  `pharmacy.rx.workstation` and each `pharmacy.rx.drugbay` or `pharmacy.rx.willcall`.
+  A distance at or above the minimum passes. Any shortfall is red minimum failure.
+  Reports include endpoints, rack identity, and both footprints. Missing bench or
+  rack geometry is not evaluated.
+- Door swings sweep 90 degree leaves for wall doors (from `RoomDoorSpecification`)
+  and for fixture doors (from the declared `RoomPlacedFixture.swing`). A collision
+  is leaf-sector area overlap, above `areaTolerance`, with an obstacle or another
+  door sweep. Missing or malformed parameters and an unknown room side are not
+  evaluated, with a diagnostic.
+- Every clearance result and the scene schema carry the approved planning disclaimer.
+
+Reconciliation notes:
+
+1. Disclaimer text changed. The scene schema and clearance results now use the
+   approved wording. Scenes that carry the earlier "Planning help only" text fail
+   to decode with `disclaimerMismatch`. A search of the repository found that text
+   only in tests, so no checked-in fixture or evidence file is affected.
+2. Fixture footprints are derived, not stored. The catalog has no footprint field.
+   Each placed fixture uses its catalog width and depth at its placement center and
+   rotation. An Rx counter uses its straight run plus its L return leg from
+   `RoomPharmacyRxCounterVariant`.
+3. Swing metadata has no catalog schema change. `RoomPlacedFixture.swing` is an
+   optional additive field, omitted when nil, so existing scene bytes are unchanged.
+   Wall doors take their swing from `RoomDoorSpecification`. A fixture door opens
+   out of its front face. That face is local −Z before placement rotation, and the
+   leaves hinge at its ends.
+4. The first focused run found a real defect in the disk-polygon intrusion code.
+   A segment that only touches the circle was classified by its midpoint, which lies
+   on the circle, so the code treated it as inside. Tangent walls then reported
+   about 0.6 to 1.6 square meters of false intrusion. The fix classifies each piece
+   by its line parameter. Mutation M4 below reintroduces the old rule.
+5. Route bands compare width plus 1e-9 m against the threshold. That tolerance
+   absorbs binary rounding only. Mutation M1 below removes it and changes no tested
+   outcome.
+6. A route blocked by a column or wall returns not evaluated with `noClearance`.
+   It does not return red. Red is reserved for a measured width below 36 inches.
+7. The scene validator rejects T junctions. The partition fixtures therefore split
+   the west and east walls at shared nodes. This affects test scenes only.
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-clearance-engine/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test` (full Core suite, final tree) | 0 | 724 tests, 0 failures, no compiler warnings. 59 of them are `RoomClearance*` tests (`full-swift-test.log`). The count was 665 before this feature, and 665 + 59 = 724. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`). No PBX change was needed. |
+| `git diff --check` | 0 | No whitespace errors in the working tree. |
+
+Mutation controls. Each control changed one rule in a scratch copy of
+`Package.swift` and `RoomScanCore/`, ran `swift test --filter RoomClearance`, and
+restored the file from the repository. Each restore was confirmed byte-identical,
+and the repository was never edited. Results are in `mutation-results.txt`, with
+one log per control under `mutation-logs/`:
+
+| Control | Rule changed | Result |
+| --- | --- | --- |
+| M1 | Length tolerance removed from the minimum-band comparison | Survived. 59 tests pass, because no tested width falls on the rounding boundary (note 5). |
+| M2 | Warning band labelled as minimum-compliant | 4 tests fail: band matrix, continuous width, concave notch, golden snapshot. |
+| M3 | Optimal threshold shifted by 0.001 inch | 2 tests fail: band matrix and golden snapshot. |
+| M4 | Tangency classified by midpoint distance, the defect fixed here | 2 tests fail: tangent circles and closed-form intrusion areas. |
+| M5 | Positive-area threshold relaxed to 1 mm² | 2 tests fail: both epsilon-intrusion tests. |
+| M6 | Workflow exact minimum made strict | 3 tests fail: exact-and-above, endpoints, rotated bay. |
+| M7 | Obstruction identities left unsorted | 3 tests fail: coincident ordering, band matrix, concave notch. |
+| M8 | Wall-door hand flipped | 1 test fails: swing side change. |
+
+Evidence tier. macOS Core XCTest, mutation controls on a scratch copy, and the
+static scaffold check. No Xcode app build, Simulator, physical device, or
+live-provider run was performed. The app does not reference these types, and no
+app or PBX file changed, so the unsigned iOS build was not required.
+
+Limits and open items:
+
+- Footprints come from catalog dimensions and placement (note 2). No stored footprint
+  or fixture-specific geometry exists yet.
+- Swing leaves are quarter sectors with 256 chord segments. The sagitta is under
+  5 micrometers at a 1 m leaf. A shallower intrusion along the arc could be missed.
+  Turning-circle intrusion areas use the exact circle and are not affected.
+- Round-column route widths use numerical refinement within each station interval.
+  They are not closed-form.
+- Results are not connected to the app UI, persistence reports, or screenshots yet.
+- Test scenes never use a T junction (note 7). The validator's T-junction rejection
+  stays covered by the existing wall-graph tests.
