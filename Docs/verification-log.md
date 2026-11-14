@@ -3378,3 +3378,113 @@ Limits and open items:
   checked independently of the code under test.
 - The existing `RoomExportTests` helpers are `private`. The new ZIP test copies
   them, which keeps this feature's test file self-contained.
+
+## 2026-11-13 M1 blueprint revision editor (Core)
+
+Scope: Core and store only. This adds calibrated PDF, PNG, and JPEG underlay
+models, and Core editing for dimension, template, freehand, and calibrated-tracing
+rooms. It covers walls, openings, ceilings, soffits, and underlays, with no LiDAR
+or capture evidence. Core never decodes underlay files. App decoding, UI, and
+PBX files are out of scope and did not change. Base HEAD: `7f9a63f`.
+
+What changed:
+
+- `RoomArchitecturalUnderlay.swift` (new): underlay kind, two-point calibration
+  (exact meter scale from the entered length, rotation, and residuals), source
+  identity with a safe `underlays/` resource path, and opacity from 0 to 1.
+- `RoomArchitecturalScene.swift`: `underlays` field. It is sorted and omitted
+  from encoding when empty, so legacy scene bytes do not change.
+- `RoomArchitecturalSceneValidation.swift`: underlay validation and new reasons
+  `coincidentFloorNodes`, `openingStraddlesSplit`, `coincidentCalibrationPoints`,
+  `unsafeResourcePath`, `resourceKindMismatch`, and `invalidDigest`. The
+  coincident-floor-node check runs after wall validation, so a collapsed wall
+  still reports `zeroLengthWall`.
+- `RoomArchitecturalSceneEditor.swift` (new): wall thickness presets (interior
+  4.75 in = 0.12065 m; exterior 6 to 8 in = 0.1524 to 0.2032 m), add, split
+  (hosted openings are rehosted, and straddling openings are rejected), move
+  floor node (a coincident target is rejected before rebuild), resize, finishes,
+  delete (removes hosted openings and orphaned nodes), opening, ceiling, soffit,
+  and underlay set/remove. `RoomArchitecturalGridSnap` snaps freehand points to a
+  3-inch pitch.
+- `RoomArchitecturalRoomFactory.swift` (new): rectangular template and empty scene.
+- `RoomBlueprintDraft.swift` (new): metadata, scene, and underlay resource inputs.
+- `LocalRoomProjectStore.swift`:
+  - `saveBlueprintDraft(_:decision:)` validates metadata, scene, and underlay
+    inputs before any root read or write. A discard returns nil before ID
+    generation. A save commits one `.initial` revision with no capture evidence,
+    through the existing staged promotion.
+  - `commitArchitecturalSceneRevision` gains `assets:` (default `[]`). A parent
+    underlay file stays in the child only while the new scene names it. A supplied
+    input at the same path replaces the child's copy. Inputs must be under
+    `underlays/`, be named by the scene, and match its bytes.
+  - `loadRevision` checks each declared underlay file's size and SHA-256, and it
+    rejects undeclared `underlays/` files.
+
+Red and green history. Logs are under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-blueprint-revision-editor/`.
+
+- `full-model.log` (exit 1): 531 tests, 2 failures in `RoomArchitecturalWallGraphTests`.
+  The coincident-node rule ran before `zeroLengthWall`. Fixed by moving the check
+  after wall validation.
+- `focused-3.log` (exit 1): compile errors in the new store tests. The cause was
+  actor-isolated `load` calls inside `XCTUnwrap` and `XCTAssertEqual` autoclosures,
+  plus a wall length accessor that does not exist. Fixed by hoisting the loads and
+  computing plan length from floor nodes.
+- `focused-5.log` (exit 1): 1 failure left after the earlier test fixes. Test-side
+  defects only: the expected package list named a project-level ownership file the
+  store never writes, and the mismatched-digest case staged bytes that matched the
+  recorded digest. The test was corrected. The implementation did not change.
+- `focused-6.log` (exit 0): 19 of 19 for wall graph and blueprint store.
+- `full-2.log` (exit 1): 531 tests, 1 failure. Moving a node onto another reported
+  `zeroLengthWall` rather than `coincidentFloorNodes`. Fixed with an explicit target
+  check in `moveFloorNode`.
+- `focused-7.log` (exit 1): 2 failures in `testCalibrationRoundTripsThroughCodableWithoutDrift`.
+  A bare `JSONEncoder` produced different key order across encodes in one process.
+  The test now uses `.sortedKeys`, as the production scene codec does.
+- `focused-8.log` and `focused-8b.log` (both exit 0): 54 of 54 for wall editing,
+  wall graph, blueprint store, opening, and underlay suites, run twice in a row.
+- `full-3.log` (exit 0): 532 tests, 0 failures. The baseline before this work was 486.
+
+Mutation controls. Each mutation changed one source line, ran the 54 tests above,
+and then restored the file. The restored file was compared byte-for-byte with its
+pre-mutation copy, and every restore matched. Summary:
+`mutation-summary.txt`; per-mutation logs: `mutation-M*.log`.
+
+| Mutation | Result |
+| --- | --- |
+| M1: interior thickness 0.12065 to 0.121 | Detected: 4 failures in exact-thickness tests |
+| M2: coincident free-node check disabled | Detected: `testFreeFloorNodeCannotSharePlanPositionWithAnotherNode` fails |
+| M3: underlay resource prefix check removed | Detected: 2 failures in unsafe-reference tests |
+| M4: split opening rehost offset left uncut | Detected: 2 failures with `openingOutsideHost` |
+| M5: load-time SHA-256 check disabled | Detected: tampered underlay accepted, load-failure test fails |
+| M6: pre-write digest check disabled | Not detected: 0 failures. The load-time digest check rejects the same input before promotion, so the pre-check is a redundant fail-fast layer. |
+| M7: undeclared `underlays/` file accepted on load | Detected: undeclared-file load test fails |
+| M8: calibration scale multiplied by 1.0001 | Detected: 6 failures against exact 3.6576 m and 4.2672 m |
+| M9: move-onto-node pre-check disabled | Detected: `zeroLengthWall` instead of `coincidentFloorNodes` |
+| M10: parent file not dropped at a supplied path | Detected: `duplicateAssetDestination` in the replacement test |
+| M11: parent underlay files always carried | Detected: removal test rejects the stale resource |
+
+Validators, run from the repository root:
+
+- `swift test` (full Core suite), exit 0: 532 tests, 0 failures (`full-3.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`, exit 0: `static structure passed` (`scaffold.log`).
+- `python3 -B Scripts/verify_agent_guides.py`, exit 0: 9 tracked guides, 0 findings (`agent-guides.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`, exit 0: 120 tests, OK (`verifier-unittest.log`).
+- `git diff --check`, exit 0 (`diff-check.log`). No trailing whitespace in the new Swift files.
+
+Evidence tier: macOS Core XCTest and static checks only. No app build, Xcode
+project build, Simulator, device, or live-provider run was performed.
+
+Limits and open items:
+
+- "Hide" is not implemented. The scene schema has no hidden state, and this change
+  adds none. The only removal is delete, which removes hosted openings and orphaned
+  nodes. A non-destructive hide needs a schema decision first.
+- Core has the individual operations for rescaling geometry and for underlay-only
+  recalibration. The app choice between the two, and its UI, is out of scope.
+- Freehand snapping is the Core helper `RoomArchitecturalGridSnap` (3-inch pitch).
+  Gesture handling is app-side.
+- Export and backup handling of underlay resources is not exercised by these tests.
+- Debug `print` lines in the new tests (`RECTANGLE`, `SPLIT`, `OPENING`,
+  `CALIBRATION`, `COINCIDENT_FREE_NODE`, `BLUEPRINT_PACKAGE_FILES`) are kept as
+  identity evidence.

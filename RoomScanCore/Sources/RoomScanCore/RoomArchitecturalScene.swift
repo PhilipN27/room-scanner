@@ -76,6 +76,12 @@ public enum RoomArchitecturalValidationReason: Sendable, Equatable {
     case holesOverlap
     case invertedElevation
     case ceilingPitchMismatch
+    case coincidentFloorNodes
+    case openingStraddlesSplit
+    case coincidentCalibrationPoints
+    case unsafeResourcePath
+    case resourceKindMismatch
+    case invalidDigest
 }
 
 /// A stable element identifier. Identifiers are ASCII, 1 to 128 characters, start with a letter
@@ -265,6 +271,9 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
     public let soffits: [RoomArchitecturalSoffit]
     public let columns: [RoomArchitecturalColumn]
     public let chases: [RoomArchitecturalChase]
+    /// Calibrated blueprint underlays. Empty for scenes that never had one, and omitted from the
+    /// encoded document in that case so existing scene bytes do not change.
+    public let underlays: [RoomArchitecturalUnderlay]
 
     /// Validates every element and reference, then stores the collections in identifier order.
     public init(
@@ -278,7 +287,8 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         ceilings: [RoomArchitecturalCeiling],
         soffits: [RoomArchitecturalSoffit],
         columns: [RoomArchitecturalColumn],
-        chases: [RoomArchitecturalChase]
+        chases: [RoomArchitecturalChase],
+        underlays: [RoomArchitecturalUnderlay] = []
     ) throws {
         let sortedMaterials = materials.sorted { $0.id < $1.id }
         let sortedFloorNodes = floorNodes.sorted { $0.id < $1.id }
@@ -289,6 +299,7 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         let sortedSoffits = soffits.sorted { $0.id < $1.id }
         let sortedColumns = columns.sorted { $0.id < $1.id }
         let sortedChases = chases.sorted { $0.id < $1.id }
+        let sortedUnderlays = underlays.sorted { $0.id < $1.id }
 
         try RoomArchitecturalSceneValidation.validate(
             sceneID: sceneID,
@@ -301,7 +312,8 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
             ceilings: sortedCeilings,
             soffits: sortedSoffits,
             columns: sortedColumns,
-            chases: sortedChases
+            chases: sortedChases,
+            underlays: sortedUnderlays
         )
 
         self.sceneID = sceneID
@@ -315,11 +327,12 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         self.soffits = sortedSoffits
         self.columns = sortedColumns
         self.chases = sortedChases
+        self.underlays = sortedUnderlays
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, coordinateSystem, sceneID, planning, materials, floorNodes, walls
-        case wallOpenings, slabs, ceilings, soffits, columns, chases
+        case wallOpenings, slabs, ceilings, soffits, columns, chases, underlays
     }
 
     public init(from decoder: Decoder) throws {
@@ -341,7 +354,9 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         let soffits = try container.decode([RoomArchitecturalSoffit].self, forKey: .soffits)
         let columns = try container.decode([RoomArchitecturalColumn].self, forKey: .columns)
         let chases = try container.decode([RoomArchitecturalChase].self, forKey: .chases)
+        let underlays = try container.decodeIfPresent([RoomArchitecturalUnderlay].self, forKey: .underlays) ?? []
 
+        try RoomArchitecturalCollectionOrder.requireSorted(underlays.map(\.id), path: "underlays")
         try RoomArchitecturalCollectionOrder.requireSorted(materials.map(\.id), path: "materials")
         try RoomArchitecturalCollectionOrder.requireSorted(floorNodes.map(\.id), path: "floorNodes")
         try RoomArchitecturalCollectionOrder.requireSorted(walls.map(\.id), path: "walls")
@@ -363,7 +378,8 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
             ceilings: ceilings,
             soffits: soffits,
             columns: columns,
-            chases: chases
+            chases: chases,
+            underlays: underlays
         )
     }
 
@@ -382,5 +398,8 @@ public struct RoomArchitecturalScene: Codable, Sendable, Equatable {
         try container.encode(soffits, forKey: .soffits)
         try container.encode(columns, forKey: .columns)
         try container.encode(chases, forKey: .chases)
+        if !underlays.isEmpty {
+            try container.encode(underlays, forKey: .underlays)
+        }
     }
 }

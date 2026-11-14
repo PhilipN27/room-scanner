@@ -27,7 +27,8 @@ enum RoomArchitecturalSceneValidation {
         ceilings: [RoomArchitecturalCeiling],
         soffits: [RoomArchitecturalSoffit],
         columns: [RoomArchitecturalColumn],
-        chases: [RoomArchitecturalChase]
+        chases: [RoomArchitecturalChase],
+        underlays: [RoomArchitecturalUnderlay]
     ) throws {
         try requireCount(materials, path: "materials")
         try requireCount(floorNodes, path: "floorNodes")
@@ -38,6 +39,7 @@ enum RoomArchitecturalSceneValidation {
         try requireCount(soffits, path: "soffits")
         try requireCount(columns, path: "columns")
         try requireCount(chases, path: "chases")
+        try requireCount(underlays, path: "underlays")
 
         var registry = RoomArchitecturalElementRegistry()
         try registry.register(sceneID, kind: .scene)
@@ -46,6 +48,9 @@ enum RoomArchitecturalSceneValidation {
         }
         for node in floorNodes {
             try registry.register(node.id, kind: .floorNode)
+        }
+        for underlay in underlays {
+            try registry.register(underlay.id, kind: .underlay)
         }
         for wall in walls {
             try registry.register(wall.id, kind: .wall)
@@ -92,8 +97,15 @@ enum RoomArchitecturalSceneValidation {
             try requireBounded(node.position.x, "\(base).x")
             try requireBounded(node.position.z, "\(base).z")
         }
-
         let wallSegments = try validateWalls(walls, floorNodes: floorNodes, registry: registry)
+        // Checked after walls so a wall collapsed by coincident nodes keeps its zeroLengthWall diagnosis.
+        // Two nodes at one plan position would otherwise hide a collapse or let a node join itself.
+        for (index, node) in floorNodes.enumerated() {
+            for other in floorNodes[..<index]
+            where RoomArchitecturalPlanGeometry.samePoint(node.position, other.position) {
+                throw fail("floorNodes[\(node.id.rawValue)].position", .coincidentFloorNodes)
+            }
+        }
         try validateWallCrossings(wallSegments)
         try validateWallOpenings(wallOpenings, walls: wallSegments, registry: registry)
 
@@ -521,32 +533,32 @@ enum RoomArchitecturalSceneValidation {
         }
     }
 
-    private static func fail(_ path: String, _ reason: RoomArchitecturalValidationReason) -> RoomArchitecturalSceneError {
+    static func fail(_ path: String, _ reason: RoomArchitecturalValidationReason) -> RoomArchitecturalSceneError {
         .invalid(path: path, reason: reason)
     }
 
-    private static func requireFinite(_ value: Double, _ path: String) throws {
+    static func requireFinite(_ value: Double, _ path: String) throws {
         guard value.isFinite else {
             throw fail(path, .nonFiniteValue)
         }
     }
 
     /// Finite and within `RoomArchitecturalUnits.maximumAbsoluteMeters`.
-    private static func requireBounded(_ value: Double, _ path: String) throws {
+    static func requireBounded(_ value: Double, _ path: String) throws {
         try requireFinite(value, path)
         guard abs(value) <= RoomArchitecturalUnits.maximumAbsoluteMeters else {
             throw fail(path, .outOfRange)
         }
     }
 
-    private static func requirePositive(_ value: Double, _ path: String) throws {
+    static func requirePositive(_ value: Double, _ path: String) throws {
         try requireBounded(value, path)
         guard value > 0 else {
             throw fail(path, .nonPositiveValue)
         }
     }
 
-    private static func requireNonNegative(_ value: Double, _ path: String) throws {
+    static func requireNonNegative(_ value: Double, _ path: String) throws {
         try requireBounded(value, path)
         guard value >= 0 else {
             throw fail(path, .negativeValue)
@@ -576,6 +588,7 @@ enum RoomArchitecturalElementKind: Sendable, Equatable {
     case column
     case chase
     case footprintHole
+    case underlay
 }
 
 /// Records every identifier once and resolves references by family.

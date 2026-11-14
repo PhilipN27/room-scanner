@@ -394,6 +394,67 @@ public actor LocalRoomProjectStore {
         }
     }
 
+    /// Commits a dimension, template, freehand, or calibrated-tracing room as one
+    /// initial revision with no capture evidence. Every input is validated before
+    /// the root is read or written, so a rejected draft leaves the root unchanged.
+    /// A discard returns before identifier generation or any file work.
+    public func saveBlueprintDraft(
+        _ draft: RoomBlueprintDraft,
+        decision: RoomDraftDecision
+    ) async throws -> RoomProjectSummary? {
+        guard decision == .save else {
+            return nil
+        }
+
+        _ = try normalized(
+            metadata: draft.metadata,
+            projectID: draft.metadata.projectID,
+            lastRevisedDate: clock.now()
+        )
+        try validateUnderlayAssetInputs(
+            draft.assets,
+            underlays: draft.scene.underlays,
+            carriedPaths: []
+        )
+
+        let root = try canonicalRootURL()
+        try validateInitialCaptureScratchAssets(draft.assets, root: root)
+
+        // Awaiting ID generation happens before the blocking process lock.
+        let projectID = await idGenerator.nextProjectID()
+        let revisionID = await idGenerator.nextRevisionID()
+        let createdAt = clock.now()
+        let payload = RoomRevisionPayload(
+            semanticSnapshot: RoomSemanticSnapshot(
+                projectID: projectID,
+                revisionID: revisionID,
+                units: "meters",
+                accuracyDisclaimer: RoomCaptureState.nonSurveyAccuracyDisclaimer,
+                structuralElements: [],
+                objectElements: []
+            ),
+            annotations: [],
+            measurements: [],
+            photos: []
+        )
+        return try withRootLock(root) {
+            try writeNewProjectLocked(
+                root: root,
+                projectID: projectID,
+                revisionID: revisionID,
+                metadata: draft.metadata,
+                payload: payload,
+                reason: .initial,
+                createdAt: createdAt,
+                assets: draft.assets,
+                captureEvidence: nil,
+                evidenceCompatibility: .strict,
+                architecturalScene: draft.scene,
+                qualityReport: nil
+            )
+        }
+    }
+
     public func saveDraft(
         _ draft: RoomDraft,
         disposition: RoomDraftEvent,
@@ -1770,14 +1831,18 @@ public actor LocalRoomProjectStore {
 
     /// The explicit architectural write path. It creates one immutable `.edit`
     /// child of the expected head. The child carries the parent's non-scene
-    /// bytes unchanged and replaces only `architectural-scene.json`. Callers
+    /// bytes unchanged and replaces `architectural-scene.json`. Underlay
+    /// resources follow the scene: `underlays/` files that the new scene no
+    /// longer names are omitted from the child, and `assets` supplies new or
+    /// replacement underlay resources. The parent keeps every byte. Callers
     /// that have already applied this scene must not retry with the old head.
     @discardableResult
     public func commitArchitecturalSceneRevision(
         projectID: String,
         expectedHeadRevisionID: String,
         scene: RoomArchitecturalScene,
-        newRevisionID: String? = nil
+        newRevisionID: String? = nil,
+        assets: [RoomAssetInput] = []
     ) async throws -> RoomRevisionManifest {
         try validateIdentifier(projectID)
         try validateIdentifier(expectedHeadRevisionID)
@@ -1811,10 +1876,27 @@ public actor LocalRoomProjectStore {
                 projectID: projectID,
                 revisionID: expectedHeadRevisionID
             )
-            let sourceAssets = try restoredRevisionAssets(
+            let inheritedAssets = try restoredRevisionAssets(
                 from: sourceRevisionURL,
                 root: root
             )
+            // Parent underlay files stay in the child only while the new scene names
+            // them. A supplied asset at the same path replaces the parent's copy.
+            let declaredPaths = Set(scene.underlays.map(\.source.resourcePath))
+            let suppliedPaths = Set(assets.map(\.destination.value))
+            let carriedAssets = inheritedAssets.filter { asset in
+                let path = asset.destination.value
+                guard Self.isUnderlayResourcePath(path) else {
+                    return true
+                }
+                return declaredPaths.contains(path) && !suppliedPaths.contains(path)
+            }
+            try validateUnderlayAssetInputs(
+                assets,
+                underlays: scene.underlays,
+                carriedPaths: Set(carriedAssets.map(\.destination.value))
+            )
+            let sourceAssets = carriedAssets + assets
             let evidenceCompatibility = try internalCopyEvidenceCompatibility(
                 sourceProjectManifest: package.manifest,
                 sourceRevisionManifest: source.manifest,
@@ -3148,6 +3230,11 @@ public actor LocalRoomProjectStore {
             revisionURL: revisionURL,
             root: root
         )
+        try validateRevisionUnderlayResources(
+            architecturalScene?.underlays ?? [],
+            revisionURL: revisionURL,
+            root: root
+        )
         try validateRevisionEvidence(
             revision.manifest.captureEvidence,
             revisionURL: revisionURL,
@@ -3496,6 +3583,94 @@ public actor LocalRoomProjectStore {
                 throw RoomProjectStoreError.assetReferenceNotStaged(path)
             }
         }
+    }
+
+    /// Underlay resources are `underlays/` files of the revision. Each one a scene names must
+    /// be a regular file whose size and SHA-256 match its record. A staged file that no underlay
+    /// names fails closed, so an unreviewed resource never rides along with a revision.
+    private func validateRevisionUnderlayResources(
+        _ underlays: [RoomArchitecturalUnderlay],
+        revisionURL: URL,
+        root: URL
+    ) throws {
+        for underlay in underlays {
+            let path = underlay.source.resourcePath
+            let resourceURL = revisionURL.appendingPathComponent(path, isDirectory: false)
+            try assertNoSymbolicLinks(root: root, through: resourceURL)
+            guard try isRegularFile(resourceURL) else {
+                throw RoomProjectStoreError.assetReferenceNotStaged(path)
+            }
+            guard
+                try fileByteCount(of: resourceURL) == underlay.source.byteCount,
+                try RoomSHA256.hexDigest(ofFile: resourceURL) == underlay.source.sha256Hex
+            else {
+                throw RoomProjectStoreError.assetReferenceNotStaged(path)
+            }
+        }
+
+        let directoryName = RoomArchitecturalUnderlaySource.resourceDirectory
+        let directoryURL = revisionURL.appendingPathComponent(directoryName, isDirectory: true)
+        try assertNoSymbolicLinks(root: root, through: directoryURL)
+        guard pathExists(directoryURL) else {
+            return
+        }
+        guard directoryExists(directoryURL) else {
+            throw RoomProjectStoreError.invalidPackage("Underlay resources must be stored in a directory.")
+        }
+        let declaredPaths = Set(underlays.map(\.source.resourcePath))
+        let stagedAssets = try regularRevisionAssets(
+            in: directoryURL,
+            relativeDirectory: directoryName,
+            root: root
+        )
+        for (_, path) in stagedAssets where !declaredPaths.contains(path) {
+            throw RoomProjectStoreError.invalidPackage(
+                "Underlay resource \(path) is not named by the architectural scene."
+            )
+        }
+    }
+
+    /// Checks underlay resources before any root read or write. Each supplied input must be a
+    /// unique `underlays/` file that a scene underlay names, and its bytes must match that
+    /// underlay's recorded size and SHA-256. A declared underlay needs either such an input or a
+    /// parent file that the caller carries into the child.
+    private func validateUnderlayAssetInputs(
+        _ assets: [RoomAssetInput],
+        underlays: [RoomArchitecturalUnderlay],
+        carriedPaths: Set<String>
+    ) throws {
+        var destinations = Set<String>()
+        for asset in assets {
+            let path = asset.destination.value
+            guard asset.scope == .revision, Self.isUnderlayResourcePath(path) else {
+                throw RoomProjectStoreError.invalidRelativePath(path)
+            }
+            try validate(asset: asset)
+            guard destinations.insert(path).inserted else {
+                throw RoomProjectStoreError.duplicateAssetDestination(path)
+            }
+            guard let underlay = underlays.first(where: { $0.source.resourcePath == path }) else {
+                throw RoomProjectStoreError.invalidPackage(
+                    "Underlay resource \(path) is not named by the architectural scene."
+                )
+            }
+            guard
+                try fileByteCount(of: asset.sourceURL) == underlay.source.byteCount,
+                try RoomSHA256.hexDigest(ofFile: asset.sourceURL) == underlay.source.sha256Hex
+            else {
+                throw RoomProjectStoreError.assetReferenceNotStaged(path)
+            }
+        }
+        for underlay in underlays {
+            let path = underlay.source.resourcePath
+            guard destinations.contains(path) || carriedPaths.contains(path) else {
+                throw RoomProjectStoreError.assetReferenceNotStaged(path)
+            }
+        }
+    }
+
+    private static func isUnderlayResourcePath(_ path: String) -> Bool {
+        path.hasPrefix("\(RoomArchitecturalUnderlaySource.resourceDirectory)/")
     }
 
     /// Evidence is revision-relative and immutable. This check is deliberately
