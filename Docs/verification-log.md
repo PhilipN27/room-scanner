@@ -4155,3 +4155,73 @@ Limits:
   station interval, as the clearance-engine entry records.
 - An overlap below `areaTolerance` (1e-12 m²) remains zero by design. The cap cases
   are about 1e-9 m², well above that threshold.
+
+## 2026-11-14 — ArchViz Milestone 1 scene hole identity (`m1-scene-hole-identity-fix`)
+
+Scope: Core only. The change touches `RoomArchitecturalSceneValidation.swift` and adds
+`RoomArchitecturalHoleIdentityTests.swift`. It fulfills VAL-CORE-003 and VAL-CORE-006 for
+identifier registration. The app, PBX, `Package.swift`, `HostedService/`, publication V1,
+schema version, footprint validation, sorting of distinct identifiers, and valid-document
+encoding did not change.
+
+Before this change, footprint holes in slabs were registered, but holes in ceilings,
+soffits, and chases were not. A ceiling hole could therefore reuse a wall, floor-node,
+material, column, or slab-hole identifier and still validate. Also, a list with a repeated
+identifier in an out-of-order position reported `unsortedCollection`, while the same
+identifiers in sorted order reported `duplicateIdentifier`. The error therefore depended on
+input order.
+
+Implementation:
+
+- Each ceiling, soffit, and chase registers its footprint holes as `footprintHole` in the
+  same family loop that registers the element, matching the existing slab loop. The change
+  adds three nested loops: ceiling, soffit, and chase.
+- `RoomArchitecturalCollectionOrder.requireSorted` reports a repeated identifier as
+  `duplicateIdentifier` before it checks order. Distinct out-of-order identifiers still
+  report `unsortedCollection`. A control confirms that a reversed document with distinct
+  hole IDs still fails with `unsortedCollection(path: "footprint.holes")`.
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-scene-hole-identity-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter RoomArchitecturalHoleIdentityTests` before any source change | 1 | 11 tests, 60 failures. Eight new tests fail with no error thrown. Three pass: the two order-independence and reversed-document controls, and the existing slab within-family test (`red-run-1.log`). |
+| Same filter after the three registration loops, before the ordering change | 1 | 11 tests, 4 failures. The only failing test is the mixed equal/distinct decode test. Reversed orders reported `unsortedCollection` where `duplicateIdentifier` is required (`after-registration-run.log`). |
+| `swift test --filter 'RoomArchitecturalHoleIdentityTests\|RoomArchitecturalSceneTests\|RoomArchitecturalBIMTests\|RoomLightingRigTests\|RoomPharmacyFixtureSceneTests\|RoomArchitecturalUnderlayTests'` | 0 | 78 tests, 0 failures (`green-focused-run-1.log`). |
+| `swift test` (full Core suite, final tree) | 0 | 755 tests, 0 failures, no compiler warnings. The previous Core count was 744, so this adds the 11 new tests (`full-swift-test.log`). |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`). The new file is under the existing Core test directory, so no PBX change was needed. |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides-verify.log`). |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-verifier-tests.log`). |
+| `git diff --check` and whitespace scan of the new test file | 0 | No whitespace errors. |
+
+Mutation controls. Each control edited the repository file once, with a scripted
+replacement that required exactly one match. The original green file was saved first.
+After each run, the saved copy was restored and confirmed byte-identical with `cmp`:
+
+| Control | Change | Result |
+| --- | --- | --- |
+| M1 | Remove the ceiling hole registration loop | 26 failures. Six of 11 tests fail, including `testDuplicateCeilingHoleIdentifiersWithinFamilyFailClosed` (`mutation-M1-ceiling.log`). |
+| M2 | Remove the soffit hole registration loop | 20 failures. Five tests fail, including `testDuplicateSoffitHoleIdentifiersWithinFamilyFailClosed` (`mutation-M2-soffit.log`). |
+| M3 | Remove the chase hole registration loop | 20 failures. Five tests fail, including `testDuplicateChaseHoleIdentifiersWithinFamilyFailClosed` (`mutation-M3-chase.log`). |
+| M4 | Remove the duplicate-first check in `requireSorted` | 4 failures in one test, `testMixedEqualAndDistinctHoleIdentifiersFailAsDuplicatesInEveryDecodedOrder` (`mutation-M4-duplicate-first.log`). |
+
+Tests added in `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalHoleIdentityTests.swift`:
+within-family duplicates for slab, ceiling, soffit, and chase holes; every ordered
+family pair sharing an identifier; collisions with materials, floor nodes, walls, and
+columns; equal-identifier holes in both input orders; mixed equal and distinct
+identifiers in all six decoded orders; cross-family decode mutations for all twelve
+ordered pairs; and distinct identifiers across all four families encoding to identical
+bytes and digests in either order.
+
+Evidence tier: macOS Core XCTest, static scaffold and guide checks, Python verifier tests,
+and four mutation controls with byte-identical restores. No Xcode app build, Simulator,
+physical device, or live-provider run was performed. The unsigned iOS build was not
+required because no app or PBX file changed.
+
+Limits:
+
+- A standalone `RoomArchitecturalFootprint` can still be built and encoded on its own with
+  repeated hole identifiers, because its initializer does not throw and sorts holes without
+  checking duplicates. Any scene containing it fails with `duplicateIdentifier`, so no valid
+  scene document can carry such a footprint.

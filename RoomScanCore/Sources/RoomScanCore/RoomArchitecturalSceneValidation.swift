@@ -1,9 +1,14 @@
 import Foundation
 
-/// Identifier order for canonical collections. Equal neighbors are allowed here so duplicate
-/// identifiers still report as `duplicateIdentifier` during validation.
+/// Identifier order for canonical collections. A repeated identifier reports as
+/// `duplicateIdentifier` wherever it sits, so equal-identifier input fails the same way in every
+/// order. Otherwise an out-of-order neighbor reports `unsortedCollection`.
 enum RoomArchitecturalCollectionOrder {
     static func requireSorted(_ identifiers: [RoomArchitecturalIdentifier], path: String) throws {
+        var seen = Set<String>()
+        for identifier in identifiers where !seen.insert(identifier.rawValue).inserted {
+            throw RoomArchitecturalSceneError.duplicateIdentifier(identifier: identifier.rawValue)
+        }
         for (previous, next) in zip(identifiers, identifiers.dropFirst()) where next < previous {
             throw RoomArchitecturalSceneError.unsortedCollection(path: path)
         }
@@ -71,15 +76,24 @@ enum RoomArchitecturalSceneValidation {
         }
         for ceiling in ceilings {
             try registry.register(ceiling.id, kind: .ceiling)
+            for hole in ceiling.footprint.holes {
+                try registry.register(hole.id, kind: .footprintHole)
+            }
         }
         for soffit in soffits {
             try registry.register(soffit.id, kind: .soffit)
+            for hole in soffit.footprint.holes {
+                try registry.register(hole.id, kind: .footprintHole)
+            }
         }
         for column in columns {
             try registry.register(column.id, kind: .column)
         }
         for chase in chases {
             try registry.register(chase.id, kind: .chase)
+            for hole in chase.footprint.holes {
+                try registry.register(hole.id, kind: .footprintHole)
+            }
         }
         for fixture in fixtures {
             try registry.register(fixture.id, kind: .fixture)
