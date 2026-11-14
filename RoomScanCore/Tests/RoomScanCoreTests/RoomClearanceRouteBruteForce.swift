@@ -22,6 +22,10 @@ enum RoomClearanceRouteBruteForce {
         /// The crossing station on the route, and the unit direction of the chord through it.
         let station: Point
         let direction: Point
+        /// The chord's endpoints, both on an obstruction boundary. The harness checks them with `isValidCrosscut`
+        /// before the chord can count as a shorter valid crosscut.
+        let first: Point
+        let second: Point
     }
 
     private static let lengthEpsilon = 1e-9
@@ -60,7 +64,7 @@ enum RoomClearanceRouteBruteForce {
                 let station = leg.length * Double(stationIndex) / Double(stations)
                 for directionIndex in 0..<directions {
                     let angle = Double.pi * Double(directionIndex) / Double(directions)
-                    guard let value = chordLength(
+                    guard let chord = crosscutChord(
                         station: station,
                         angle: angle,
                         leg: leg,
@@ -70,6 +74,7 @@ enum RoomClearanceRouteBruteForce {
                     ) else {
                         continue
                     }
+                    let value = chord.length
                     if legBest == nil || value < legBest!.value {
                         legBest = (value, station, angle)
                     }
@@ -83,13 +88,22 @@ enum RoomClearanceRouteBruteForce {
                 best = (refined.value, refined.station, refined.angle, leg)
             }
         }
-        guard let winner = best else {
+        guard let winner = best, let chord = crosscutChord(
+            station: winner.station,
+            angle: winner.angle,
+            leg: winner.leg,
+            legs: legs,
+            shapes: shapes,
+            isInRoom: isInRoom
+        ) else {
             return nil
         }
         return Outcome(
             lengthMeters: winner.value,
             station: winner.leg.start + winner.station * winner.leg.direction,
-            direction: Point(x: cos(winner.angle), z: sin(winner.angle))
+            direction: Point(x: cos(winner.angle), z: sin(winner.angle)),
+            first: chord.first,
+            second: chord.second
         )
     }
 
@@ -116,17 +130,17 @@ enum RoomClearanceRouteBruteForce {
             for (stationSign, angleSign) in moves {
                 let station = min(max(current.station + stationSign * stationStep, 0), leg.length)
                 let angle = current.angle + angleSign * angleStep
-                guard let value = chordLength(
+                guard let chord = crosscutChord(
                     station: station,
                     angle: angle,
                     leg: leg,
                     legs: legs,
                     shapes: shapes,
                     isInRoom: isInRoom
-                ), value < current.value else {
+                ), chord.length < current.value else {
                     continue
                 }
-                current = (value, station, angle)
+                current = (chord.length, station, angle)
                 moved = true
                 break
             }
@@ -138,16 +152,22 @@ enum RoomClearanceRouteBruteForce {
         return current
     }
 
-    /// The length of the nearest-hit chord through a station of `leg` at `angle`, or nil when that chord is not a
-    /// valid crosscut of the route.
-    private static func chordLength(
+    private struct Chord {
+        let length: Double
+        let first: Point
+        let second: Point
+    }
+
+    /// The nearest-hit chord through a station of `leg` at `angle`, or nil when that chord is not a valid crosscut
+    /// of the route.
+    private static func crosscutChord(
         station: Double,
         angle: Double,
         leg: Leg,
         legs: [Leg],
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
-    ) -> Double? {
+    ) -> Chord? {
         let origin = leg.start + station * leg.direction
         guard !shapes.contains(where: { isInside(origin, $0) }) else {
             return nil
@@ -177,7 +197,7 @@ enum RoomClearanceRouteBruteForce {
         let crosses = legs.contains { candidate in
             distance(origin, toLeg: candidate) <= lengthEpsilon && separates(first, second, candidate)
         }
-        return crosses ? positive - negative : nil
+        return crosses ? Chord(length: positive - negative, first: first, second: second) : nil
     }
 
     /// Every parameter `t` at which the line `origin + t * direction` meets a shape boundary. Tangent points appear
@@ -341,12 +361,26 @@ enum RoomClearanceRouteBruteForce {
         guard onSupportingLine else {
             return false
         }
+        let stations = overlapStations(first, second, legs: legs)
         for offset in offsets {
             let starts = boundaryPoints(near: first, within: offset, shapes: shapes)
             let ends = boundaryPoints(near: second, within: offset, shapes: shapes)
-            let approached = starts.contains { start in
+            let gridApproached = starts.contains { start in
                 ends.contains { end in
                     magnitude(end - start) <= length + 10 * offset
+                        && isValidCrosscut(start, end, waypoints: waypoints, shapes: shapes, isInRoom: isInRoom, samples: 200)
+                }
+            }
+            // A grid of ends can miss the narrow window of crossing positions on the leg, even when chords approach
+            // the segment. So each start is also joined through a station of the overlap, and extended to the far
+            // boundary hit that lies nearest the segment's second endpoint.
+            let approached = gridApproached || starts.contains { start in
+                stations.contains { station in
+                    guard let end = farHit(from: start, through: station, near: second, shapes: shapes) else {
+                        return false
+                    }
+                    return magnitude(end - start) <= length + 10 * offset
+                        && magnitude(end - second) <= 10 * offset
                         && isValidCrosscut(start, end, waypoints: waypoints, shapes: shapes, isInRoom: isInRoom, samples: 200)
                 }
             }
@@ -355,6 +389,42 @@ enum RoomClearanceRouteBruteForce {
             }
         }
         return true
+    }
+
+    /// Evenly spaced points strictly inside the overlap of the segment with each leg that lies on the segment's line.
+    private static func overlapStations(_ first: Point, _ second: Point, legs: [Leg]) -> [Point] {
+        legs.flatMap { leg -> [Point] in
+            guard abs(cross(leg.direction, first - leg.start)) <= 1e-9,
+                  abs(cross(leg.direction, second - leg.start)) <= 1e-9
+            else {
+                return []
+            }
+            let firstAlong = dot(first - leg.start, leg.direction)
+            let secondAlong = dot(second - leg.start, leg.direction)
+            let low = max(min(firstAlong, secondAlong), 0)
+            let high = min(max(firstAlong, secondAlong), leg.length)
+            guard high > low else {
+                return []
+            }
+            return (1...41).map { step in
+                leg.start + (low + (high - low) * Double(step) / 42) * leg.direction
+            }
+        }
+    }
+
+    /// The boundary hit beyond `station` on the ray from `start` through it, nearest to `target`, or nil when none.
+    private static func farHit(from start: Point, through station: Point, near target: Point, shapes: [RoomClearanceShape]) -> Point? {
+        let offset = station - start
+        let distance = magnitude(offset)
+        guard distance > lengthEpsilon else {
+            return nil
+        }
+        // `hitParameters` takes a unit direction, so its parameters are distances from `start`.
+        let direction = offset * (1 / distance)
+        return hitParameters(from: start, along: direction, shapes: shapes)
+            .filter { $0 > distance + 1e-9 }
+            .map { start + $0 * direction }
+            .min { magnitude($0 - target) < magnitude($1 - target) }
     }
 
     /// Boundary samples within `offset` of `point` along each obstruction boundary that passes through it. A polygon

@@ -5389,3 +5389,137 @@ iOS build was not required.
 
 Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-waypoint-contact-fix/`.
 They are not committed.
+
+## 2026-11-14 — ArchViz Milestone 1 reproducible route differential (`m1-route-reproducible-differential-fix`)
+
+This dated entry replaces the discarded randomized route probe with a checked-in, fixed-seed differential. It does not
+rewrite the entries above. No production source changed. The app, PBX, `Package.swift`, `HostedService/`, publication
+V1, schema version, and threshold constants did not change. Only Core test files and this log changed.
+
+### Scene 48 of the discarded probe
+
+- The prior entry's scene 48 (engine 2.886 m, grid oracle found no crosscut) is recorded as unrecoverable. The probe was
+  unseeded, its generator was not kept, and no scene file was saved, so the scene cannot be rebuilt.
+- It is not evidence of a passing differential, and it is not a confirmed production defect. This entry does not claim
+  it was fixed.
+- It is superseded by the checked-in seeded sweep and the regression scenes below. The discarded probe is not cited as
+  passing differential evidence.
+
+### Change
+
+1. `RoomClearanceRouteSeededScenes.swift` (new, test-side). A SplitMix64 generator draws scenes from one fixed seed.
+   Each scene is a walled rectangular or L-shaped room, with 6-inch miter walls on every edge as in production. It has
+   2 to 4 waypoints and 1 to 4 obstacles: triangle and rotated-rectangle floor holes, round columns, and rectangular
+   columns. Two in five scenes start with an aligned pair of round columns with a free gap, and one leg runs across the
+   gap. That is the closure-limit configuration. Half the scenes snap to 1/8 inch. Every scene must pass production
+   scene validation. `Spec.reproduction` prints Swift that rebuilds a scene from full-precision literals.
+2. `RoomClearanceRouteDifferentialHarness.swift` (new, test-side). The shared engine-versus-oracle comparison.
+   - The engine witness is checked first. The check dispatches on `Result.isLimitWitness`: an ordinary witness goes to
+     `isValidCrosscut`, and a closure-limit witness goes to `isLimitWitness`. The reported length must match the witness
+     length to 1e-12.
+   - Then the sparse oracle is compared. An oracle chord that is shorter than the engine by more than 1e-9 m fails. An
+     engine above the oracle by more than 1e-6 m fails. The original hand-picked comparison used these same tolerances.
+   - An oracle chord that fails its own ordinary check is `oracleInconclusive`, not a failure. The check tolerates 1e-9 m
+     along the leg, and a chord nearly parallel to a leg can fail it by rounding alone (see Findings).
+   - When the oracle finds no chord, the comparison is `oracleInconclusive`. The harness never densifies the grid or
+     reseeds the search to reach agreement.
+3. `RoomClearanceRouteSeededDifferentialTests.swift` (new). Fixed seed 20261114, 16 scenes. The sweep fails on any
+   engine or harness discrepancy. It also asserts at least 8 agreed scenes and at least one closure-limit witness.
+   Controls cover generator determinism, an invalid ordinary witness, closure-limit dispatch, inconclusive without an
+   oracle chord, a missing engine crosscut, a shorter oracle crosscut, an unvalidated oracle chord, and a witness length
+   mismatch.
+4. `RoomClearanceRouteSeededRegressionTests.swift` (new, permanent). Two scenes, rebuilt from their reproduction literals:
+   - Seed 7, scene 1 of the exploratory run. Two round columns on z = 2.6416 leave a 1.08585 m gap. The engine's
+     closure-limit witness is 1.08585 m. Ordinary chords at heights 1e-4, 1e-6, and 1e-8 are valid, and their lengths
+     approach 1.08585 m from above. The regression requires the oracle to approve the witness and to agree with the sparse
+     oracle.
+   - Seed 20261114, scene 7 of the checked-in sweep. The sparse oracle's chord is nearly parallel to the leg. The
+     regression requires the verdict to be `oracleInconclusive`, not a failure or an agreement.
+5. `RoomClearanceRouteBruteForce.swift` (test-side oracle). `isLimitWitness` gains a targeted approach. Each start sample on
+   the first endpoint's boundary is joined through a station across the overlap of the segment with the leg. The chord is
+   extended to the far boundary hit nearest the second endpoint. The candidate must pass `isValidCrosscut`, be at most
+   `L + 10 * offset` long, and end within `10 * offset` of the second endpoint. The earlier grid check is kept. `Outcome`
+   now carries the chord endpoints.
+6. `RoomClearanceRouteDifferentialTests.swift`. `compare` now routes through the harness. Hand-picked scenes that yield no
+   validated oracle crosscut still fail. `refinementMeters` moved into the harness.
+7. `RoomClearanceRouteSceneSupport.swift`. Adds `walledScene`, which wraps the outline in production-style walls.
+
+### Findings
+
+- A walls-less draw left 20 of 32 scenes without an oracle crosscut. The generator now builds walled rooms, and waypoints
+  and obstacles keep the wall clearance.
+- A closure-limit witness was rejected by the independent oracle. Exploratory seed 7, scene 1: the engine reports 1.08585 m
+  and the explicit ordinary chords approach it from above. The earlier `isLimitWitness` grid of endpoints could not reach
+  the narrow window of crossing positions on the leg, so it rejected a correct witness. This is an oracle false negative,
+  not an engine defect. No production change was made. The oracle now includes the targeted approach, and its red control
+  is listed below.
+- Checked-in seed 20261114, scene 7. The sparse oracle's chord crosses the first leg 1.5e-8 m before the leg's start,
+  and the ordinary check tolerates 1e-9 m. The engine and the oracle lengths agree (0.6195282891477154 m and
+  0.619528289147715 m), so the case is a rounding boundary, not a length discrepancy. An earlier version of this
+  harness reported it as a harness-defect failure. That verdict is now `oracleInconclusive`. No production code was
+  involved in the change.
+- No engine defect was confirmed. No second-order tangent machinery was added, because no reproducer exists.
+
+### Tests
+
+- `RoomClearanceRouteSeededRegressionTests.swift`: 2 added (the seed 7 scene 1 witness and the seed 20261114 scene 7
+  rounding boundary).
+- `RoomClearanceRouteSeededDifferentialTests.swift`: 9 added (the fixed-seed sweep and 8 harness controls).
+- `RoomClearanceRouteDifferentialTests.swift`: 19 existing hand-picked tests now compare through the harness.
+- The full Core suite grew from 889 to 900 tests, which is the 11 added above.
+
+### Red and mutation controls
+
+Each control changed one rule in place. Each restore was checked with `cmp` against a backup in `/private/tmp`, which
+was deleted afterward.
+
+| Control | Change | Exit | Executed | Failures | Log |
+| --- | --- | --- | --- | --- | --- |
+| Targeted limit approach off | `isLimitWitness` skips the targeted branch | 1 | 2 (regression class) | 2 assertions in the scene 1 test | `mutation-targeted-approach-off.log` |
+| Witness dispatch ordinary-only | Harness validates every witness with `isValidCrosscut` | 1 | 11 (regression and sweep) | 5 assertions; the sweep reports 2 failed closure-limit scenes | `mutation-dispatch-ordinary-only.log` |
+
+The targeted-approach control is the red control for the oracle fix. The dispatch control shows the sweep depends on
+closure-limit dispatch. Both restores were byte-identical.
+
+### Commands and results
+
+Commands ran from the repository root on macOS (arm64). Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-reproducible-differential-fix/`.
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test` with a filter for the three route differential classes (seeded regression, seeded differential, hand-picked differential) | 0 | 30 tests, 0 failures (`focus-4.log`). The checked-in sweep reported agreed=15, oracleInconclusive=1, noCrosscut=0, failed=0, closureLimitWitnesses=8 |
+| `swift test` (full Core suite, final tree) | 0 | 900 tests, 0 failures, 162.6 s (`full-core-final.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-final.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 guides, 0 findings (`agent-guides-final.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest-final.log`) |
+| `git diff --check` | 0 | No whitespace errors (`diff-check-final.log`) |
+
+Exploratory, not checked in: after the oracle fix, a scratch sweep covered seeds 7, 11, 13, 17, and 23 with 12 scenes each.
+It reported 60 agreed, 0 inconclusive, 0 no-crosscut, 0 failed, and 17 closure-limit witnesses (`scratch-sweep-3.log`).
+Before the oracle fix, a 48-scene scratch run of seeds 7, 11, 13, and 17 (`scratch-sweep-2.log`) rejected one closure-limit
+witness, the seed 7 scene 1 case above. The scratch test file was deleted after the run. Its scenes are not permanent
+evidence. A failure in a future run would have to be promoted into a regression first.
+
+### Evidence tier
+
+macOS Core XCTest on the final tree, scratch mutation controls, the static scaffold, the guide verifier, the Python
+verifier tests, and `git diff --check`. The oracle and harness are test-side and independent of the engine's candidate
+families. They still share the nearest-hit chord model and the validity rules, so the agreement bound is 1e-6 m. No
+production source changed, so the mutation evidence in the previous entry for the production rules still applies and was
+not rerun. No Xcode app build, Simulator, physical device, or live provider run was performed.
+
+### Limits
+
+- Scene 48 of the discarded probe is unrecoverable and remains an open item in the record above.
+- The checked-in sweep covers 16 scenes. The seeded differential class, which holds the sweep and eight controls, took
+  about 69 seconds in the focused debug run (`focus-4.log`). The 60-scene exploratory run is not checked in.
+- An oracle chord that the ordinary check rejects is reported as inconclusive, not validated. A bogus chord of that kind
+  would be reported as inconclusive rather than as a failure.
+- A second-order witness gap for tangent circles is still theoretical. No binding case was found, and it is not
+  implemented.
+- M1R2-B2 and M1R2-B3 (rounded circle arithmetic and circle identity rebinding) remain owned by
+  `m1-route-exact-arithmetic-identity-fix`.
+
+Artifacts are in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-reproducible-differential-fix/`.
+They are not committed.

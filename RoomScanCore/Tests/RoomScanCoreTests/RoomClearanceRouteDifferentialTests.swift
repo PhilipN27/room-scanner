@@ -4,14 +4,13 @@ import XCTest
 
 /// Whole-route differential between the engine's minimum crosscut and an independent station/angle brute force.
 ///
-/// `RoomClearanceRouteBruteForce` never reads the engine's candidate families. The engine's minimum may not
-/// exceed the oracle's minimum by more than the refinement tolerance, and the oracle may not find a shorter valid
-/// crosscut than the engine. The engine's witness segment must also pass the oracle's own validity check.
+/// `RoomClearanceRouteBruteForce` never reads the engine's candidate families. Each comparison goes through
+/// `RoomClearanceRouteDifferentialHarness`, which checks the engine's witness first and then compares lengths within
+/// the refinement tolerance. These hand-picked scenes must yield an oracle crosscut, so an inconclusive oracle fails here.
+/// The randomized fixed-seed differential is in `RoomClearanceRouteSeededDifferentialTests`.
 final class RoomClearanceRouteDifferentialTests: XCTestCase {
     private typealias Point = RoomArchitecturalPlanPoint
-
-    /// The oracle's compass search stops at 1e-13 in station and angle, so its value sits within this of the truth.
-    private let refinementMeters = 1e-6
+    private typealias Harness = RoomClearanceRouteDifferentialHarness
 
     private func p(_ x: Double, _ z: Double) -> Point {
         RouteSceneSupport.point(x, z)
@@ -39,6 +38,9 @@ final class RoomClearanceRouteDifferentialTests: XCTestCase {
     }
 
     /// Compares the engine and the oracle on one route and returns the engine's minimum, when it exists.
+    ///
+    /// The harness checks the engine's witness before any length comparison. These scenes are hand-picked to have an
+    /// oracle crosscut, so an inconclusive oracle is a failure here, not a skipped comparison.
     @discardableResult
     private func compare(
         _ label: String,
@@ -48,63 +50,21 @@ final class RoomClearanceRouteDifferentialTests: XCTestCase {
         line: UInt = #line
     ) -> Double? {
         let obstacles = RoomClearanceObstacles(scene: scene)
-        let legs = zip(waypoints, waypoints.dropFirst())
-            .filter { RoomClearanceGeometry.distance($0.0, $0.1) > RoomArchitecturalPlanGeometry.lengthTolerance }
-            .map { RoomClearanceCrosscut.Leg(from: $0.0, to: $0.1) }
-        guard let engine = RoomClearanceCrosscut.minimum(
-            legs: legs,
-            shapes: obstacles.shapes,
-            isInRoom: obstacles.isInRoom
-        ) else {
-            XCTFail("\(label): the engine found no valid crosscut", file: file, line: line)
-            return nil
+        let engine = Harness.engineMinimum(waypoints: waypoints, obstacles: obstacles)
+        let oracle = Harness.oracleMinimum(waypoints: waypoints, obstacles: obstacles)
+        switch Harness.verdict(engine: engine, oracle: oracle, waypoints: waypoints, obstacles: obstacles) {
+        case let .agreed(engineMeters, _):
+            return engineMeters
+        case .oracleInconclusive:
+            XCTFail("\(label): the oracle found no validated crosscut to compare with", file: file, line: line)
+        case .noCrosscut:
+            XCTFail("\(label): neither the engine nor the oracle found a valid crosscut", file: file, line: line)
+        case let .failed(reasons):
+            for reason in reasons {
+                XCTFail("\(label): \(reason)", file: file, line: line)
+            }
         }
-        guard let oracle = RoomClearanceRouteBruteForce.minimum(
-            waypoints: waypoints,
-            shapes: obstacles.shapes,
-            isInRoom: obstacles.isInRoom
-        ) else {
-            XCTFail("\(label): the oracle found no valid crosscut", file: file, line: line)
-            return engine.lengthMeters
-        }
-        XCTAssertGreaterThanOrEqual(
-            oracle.lengthMeters,
-            engine.lengthMeters - 1e-9,
-            "\(label): the oracle found a shorter valid crosscut than the engine",
-            file: file,
-            line: line
-        )
-        XCTAssertLessThanOrEqual(
-            oracle.lengthMeters - engine.lengthMeters,
-            refinementMeters,
-            "\(label): the engine is above the oracle minimum",
-            file: file,
-            line: line
-        )
-        // An ordinary witness is a valid crosscut. A closure-limit witness is a collinear infimum that the oracle
-        // checks by approach, because it is not itself a crosscut.
-        let witnessIsValid = engine.isLimitWitness
-            ? RoomClearanceRouteBruteForce.isLimitWitness(
-                engine.segment.start,
-                engine.segment.end,
-                waypoints: waypoints,
-                shapes: obstacles.shapes,
-                isInRoom: obstacles.isInRoom
-            )
-            : RoomClearanceRouteBruteForce.isValidCrosscut(
-                engine.segment.start,
-                engine.segment.end,
-                waypoints: waypoints,
-                shapes: obstacles.shapes,
-                isInRoom: obstacles.isInRoom
-            )
-        XCTAssertTrue(
-            witnessIsValid,
-            "\(label): the engine's witness segment fails the oracle's validity check",
-            file: file,
-            line: line
-        )
-        return engine.lengthMeters
+        return engine?.lengthMeters
     }
 
     // MARK: Turning routes at interior waypoints
