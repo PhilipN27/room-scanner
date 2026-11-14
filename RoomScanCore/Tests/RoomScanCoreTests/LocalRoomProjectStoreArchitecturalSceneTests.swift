@@ -987,11 +987,11 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
         XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot.objectElements, [])
     }
 
-    func testProjectionGeometryPassesTheStoreSemanticRulesOnceIdentifiersUseStoreGrammar() async throws {
-        // Control only. Scene IDs keep their dotted architectural form in the projection, and the
-        // legacy semantic grammar (`[A-Za-z0-9_-]`) rejects them. Projections are never persisted,
-        // so this test proves the rest of the projected geometry and provenance would pass the
-        // store's ordinary rules when the same elements use store-grammar IDs.
+    func testProjectionGeometryPassesTheStoreSemanticRulesWithoutIdentifierRewriting() async throws {
+        // The projected `arch-` SHA-256 identifiers already satisfy the legacy semantic grammar
+        // (`[A-Za-z0-9_-]`), so the projection persists directly through the unmodified store.
+        // No dot-to-dash rewrite is involved. The raw dotted architectural identifier stays a
+        // rejected control, which proves the grammar was not relaxed.
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002", "revision-003"])
@@ -1002,6 +1002,10 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
             revisionID: "revision-002",
             captureEvidence: nil
         )
+        XCTAssertTrue(projected.structuralElements.allSatisfy { RoomPathValidation.isSafeStableIdentifier($0.id) })
+
+        var rawDotted = projected
+        rawDotted.structuralElements[0].id = "wall.east"
         do {
             _ = try await store.appendRevision(
                 projectID: saved.projectID,
@@ -1009,32 +1013,25 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
                 parentRevisionID: "revision-001",
                 reason: .edit,
                 payload: RoomRevisionPayload(
-                    semanticSnapshot: projected,
+                    semanticSnapshot: rawDotted,
                     annotations: [],
                     measurements: [],
                     photos: []
                 ),
                 restoredFromRevisionID: nil
             )
-            XCTFail("Dotted scene IDs must not persist through the legacy semantic grammar.")
+            XCTFail("A raw dotted architectural identifier must not persist through the legacy semantic grammar.")
         } catch let error as RoomProjectStoreError {
-            let firstDottedID = try XCTUnwrap(projected.structuralElements.first?.id)
-            XCTAssertEqual(error, .invalidIdentifier(firstDottedID), "Projection IDs are never persisted.")
+            XCTAssertEqual(error, .invalidIdentifier("wall.east"))
         }
 
-        var storeGrammar = projected
-        storeGrammar.structuralElements = projected.structuralElements.map { element in
-            var normalized = element
-            normalized.id = element.id.replacingOccurrences(of: ".", with: "-")
-            return normalized
-        }
         _ = try await store.appendRevision(
             projectID: saved.projectID,
             revisionID: "revision-002",
             parentRevisionID: "revision-001",
             reason: .edit,
             payload: RoomRevisionPayload(
-                semanticSnapshot: storeGrammar,
+                semanticSnapshot: projected,
                 annotations: [],
                 measurements: [],
                 photos: []
@@ -1042,7 +1039,7 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
             restoredFromRevisionID: nil
         )
         let reloaded = try await store.load(projectID: saved.projectID)
-        XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot, storeGrammar)
+        XCTAssertEqual(reloaded.revisions[1].payload.semanticSnapshot, projected)
     }
 
     // MARK: VAL-CORE-016 derived view leaves persisted bytes alone

@@ -4,10 +4,51 @@ import XCTest
 
 /// Golden and invariant checks for the read-only semantic compatibility projection.
 /// Expected values come from the inch-defined fixture geometry, not from the projection code.
+/// Each projected identifier is a golden value computed outside Swift with
+/// `printf '%s' '<architectural identifier>' | shasum -a 256`, so the digest rule is checked
+/// independently of `RoomSHA256`.
 final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
     private let tolerance = 1e-12
     private let projectID = "project-001"
     private let revisionID = "revision-002"
+    private let date = Date(timeIntervalSince1970: 1_704_067_200)
+
+    /// Architectural identifier mapped to `arch-` plus the lowercase SHA-256 of its UTF-8 bytes.
+    /// The omitted and punctuation or case variants are included so tests can prove they never
+    /// appear under a relabeled identifier or alias another element.
+    private let goldenSemanticIDs: [String: String] = [
+        "wall.east": "arch-d1c3c9fb2a1e9f8b12174b9d6e50924469e24961a6e10ccef8b40e050fd10d1a",
+        "wall.north.east": "arch-eec9afcc2f7b511cdeaff2eb65e8d2c5cb6454da611702b7421a349f82ef5222",
+        "wall.north.west": "arch-0c2bd053439424003f78c3b68f6865d854d326ba24448920df7b888c1bdc7656",
+        "wall.partition": "arch-a04da0898f9eb4425c9e584e961c88a4abb2690416e3ee9fbbfbfc517e189bc1",
+        "wall.south.east": "arch-2a424c4802ef2b18cf386ccbdc4bdc0af90c83afc852299905ca26a95c462aaa",
+        "wall.south.west": "arch-49ad68b0e7b7ef35b9ab7f78e545714e1417b83ef7380437a166e0761079903a",
+        "wall.west": "arch-cd3fc661b924a1583450f17dbc8cadfa1ebf3e572de399ce4c0a28c015eb37f5",
+        "opening.door.bay-a": "arch-d3cfb005d6087e8817274008cb8d86a4480892017b1615c84002eaba4397d2ee",
+        "opening.drive-thru": "arch-2fbbe60e7c8a628f259e17e1116685f735cb551b448a9caf7ec417de9054f87e",
+        "opening.portal": "arch-63710c3d10e7b1bfc5209cdd64e0086a667f681100837123e32882a4a55dd8aa",
+        "opening.rx.pickup": "arch-0ae76407e36651efcc68039c06895500c41b48de4a478eaf89d614f66b17a844",
+        "opening.storefront.east": "arch-a8cad89c43b58214d1394b843571ec1cd2b0621a60286347ae63a413d2b20c07",
+        "slab.floor": "arch-60232061609538924bfaf4b84207469212d4e87333d46868e6ab3d7c5872fca7",
+        "ceiling.act.bay-a": "arch-cd1d916b47d085c6aab6232428564e722f7f5030e177b94c9da8318bfc665e0c",
+        "ceiling.drywall.bay-b": "arch-205e28893dbcb61b6d5b32d5532e3bd20e45e68c8abfafb3a31f1e84600add55",
+        "column.rect.center": "arch-2b404e5c5ef877d72371aa5ab6c8ba8e54348b9b94b4aee236ace3ccbe68f3dc",
+        "column.round.corner": "arch-c77efc3179c1a6bba68648ceae05a2a46b61708cd1b7d3ae37ba9ef41ef4f1f4",
+        "wall.raised": "arch-8963822ab333819fbb30e7a3dff9baf5771be604ae3b52ec383cf8751d3bba39",
+        "opening.raised": "arch-f4ebd4bd9f3b57c6435c63a71901915299be9fd38cd361535acf3248bed9f1c9",
+        "soffit.bulkhead.partition": "arch-535e0a585d491c33aa0be72a1d3b3ba120467b2c26e20cd09df42ce5cf87384e",
+        "chase.wet-wall.sw": "arch-adfcb07b3c9f552904a1daf79f650a6dcd27f5b8d03bf6f09b4705c715dec0cd",
+        "hole.shaft": "arch-12b6543c792d924775bd09f64faaa05edec91765b66495d8d59a96ad869c7e34",
+        "wall-east": "arch-4818a0001cb7547b1b9d04217bc495272666d8c9cd34b3fa47c6ea61761ca0bf",
+        "wall_east": "arch-23e86be384e98f284ce0682cba45ec6c6b2690cd005fa820f208f1b54ec56ec1",
+        "Wall.east": "arch-f4ec5f67f31c50e5e58a932d940e7caedcd9dd9c016c909b2326e85f8ebb48d7",
+        "wall.east.": "arch-e01e0520d7e962dd191064ad9045dbe77051c12156a25b3ecc8e96894dcfb95f",
+        "wall..east": "arch-03276c0913fd0a8d33f2907c2ec3a418ec73e47efc9003cd13f24e3f422eded2",
+        "wall.east.0": "arch-1f30f96b6dc51ad3f48daa2b4072d3488fa6ff5880c1b2aa035c8df8cfaf25f8",
+        "wall.a": "arch-c0a7124954cd981f656d2648e94b9d2db78de5fe33d38a7a15121c3da2b39efe",
+        "wall-a": "arch-a103e1bcb650249adb29882db73137db9d9b63bbe2321a31d7f3ee854430c56c",
+        "wall_a": "arch-4bb5cdde2dde3a8d9777370024b21e497cffb2bf99407598874420a6c75b4053",
+    ]
 
     // MARK: VAL-CORE-016 structural mapping and omissions
 
@@ -15,7 +56,7 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
         let scene = try RoomArchitecturalSceneFixtures.pharmacyBay()
         let snapshot = project(scene)
 
-        let expectedKinds: [String: String] = [
+        let rawKinds: [String: String] = [
             "wall.east": "wall",
             "wall.north.east": "wall",
             "wall.north.west": "wall",
@@ -34,22 +75,31 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
             "column.rect.center": "column",
             "column.round.corner": "column",
         ]
+        var expectedKinds: [String: String] = [:]
+        for (architecturalID, kind) in rawKinds {
+            expectedKinds[try semanticID(architecturalID)] = kind
+        }
         XCTAssertEqual(
             Dictionary(uniqueKeysWithValues: snapshot.structuralElements.map { ($0.id, $0.kind) }),
             expectedKinds
         )
-        XCTAssertEqual(snapshot.structuralElements.map(\.id), expectedKinds.keys.sorted(), "Elements must be sorted by identifier.")
+        XCTAssertEqual(
+            snapshot.structuralElements.map(\.id),
+            expectedKinds.keys.sorted(),
+            "Elements must be sorted by mapped semantic identifier."
+        )
         XCTAssertTrue(snapshot.objectElements.isEmpty, "Architectural projection never fabricates objects.")
         XCTAssertEqual(snapshot.units, "meters")
         XCTAssertEqual(snapshot.accuracyDisclaimer, scene.planning.disclaimer)
         XCTAssertEqual(snapshot.projectID, projectID)
         XCTAssertEqual(snapshot.revisionID, revisionID)
 
-        // Soffits, chases, and the void hole have no structural kind here, so they must not appear
-        // under any relabeled identifier, label, or polygon.
+        // Soffits, chases, and the void hole have no structural kind here, so neither their raw
+        // identifiers nor their mapped identifiers may appear under any label or polygon.
         let encoded = try String(decoding: JSONEncoder().encode(snapshot), as: UTF8.self)
         for omitted in ["soffit.bulkhead.partition", "chase.wet-wall.sw", "hole.shaft"] {
             XCTAssertFalse(encoded.contains(omitted), "\(omitted) must be omitted from the compatibility view.")
+            XCTAssertFalse(encoded.contains(try semanticID(omitted)), "The mapped \(omitted) must be omitted too.")
         }
         XCTAssertEqual(snapshot.structuralElements.count, expectedKinds.count)
     }
@@ -64,13 +114,20 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
             "opening.rx.pickup": "wall.partition",
             "opening.storefront.east": "wall.east",
         ]
+        let architecturalByID = architecturalIdentifiersBySemanticID()
 
         for element in snapshot.structuralElements {
+            let source = try XCTUnwrap(architecturalByID[element.id], element.id)
+            XCTAssertNotEqual(element.id, source, "The projected identifier is never the raw identifier.")
             XCTAssertEqual(element.origin, .manual, element.id)
             XCTAssertEqual(element.mobility, .structural, element.id)
             let provenance = try XCTUnwrap(element.provenance, element.id)
             XCTAssertEqual(provenance.framework, "RoomArchitecturalScene", element.id)
-            XCTAssertEqual(provenance.sourceIdentifier, element.id, element.id)
+            XCTAssertEqual(
+                provenance.sourceIdentifier,
+                source,
+                "The exact original architectural identifier stays in provenance."
+            )
             XCTAssertEqual(provenance.classificationConfidence, .unknown, element.id)
             XCTAssertEqual(provenance.flattenedAttributeIdentifiers, [], element.id)
             XCTAssertNil(provenance.captureAttemptID, "A capture-free scene must not fabricate capture provenance.")
@@ -78,9 +135,61 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
             XCTAssertNotEqual(provenance.framework, "RoomPlan", element.id)
             XCTAssertEqual(
                 provenance.parentSourceIdentifier,
-                hostWalls[element.id] ?? scene.sceneID.rawValue,
-                "Openings name their host wall. Other elements name the scene."
+                hostWalls[source] ?? scene.sceneID.rawValue,
+                "Openings name their exact host wall. Other elements name the exact scene."
             )
+        }
+    }
+
+    // MARK: VAL-CORE-016 mapped identifiers against independent digests
+
+    func testProjectedIdentifiersMatchIndependentSHA256GoldensAndPassTheStoreGrammar() throws {
+        let snapshot = try pharmacySnapshot()
+        let architecturalByID = architecturalIdentifiersBySemanticID()
+        XCTAssertEqual(Set(snapshot.structuralElements.map(\.id)).count, snapshot.structuralElements.count)
+
+        for element in snapshot.structuralElements {
+            let source = try XCTUnwrap(architecturalByID[element.id], element.id)
+            XCTAssertEqual(element.id, goldenSemanticIDs[source], "Mapped identifier for \(source).")
+            XCTAssertEqual(element.id.count, 69, element.id)
+            XCTAssertTrue(element.id.hasPrefix("arch-"), element.id)
+            let digest = element.id.dropFirst(5)
+            XCTAssertEqual(digest.count, 64, element.id)
+            XCTAssertTrue(digest.allSatisfy { $0.isHexDigit && !$0.isUppercase }, element.id)
+            XCTAssertTrue(RoomPathValidation.isSafeStableIdentifier(element.id), element.id)
+        }
+    }
+
+    func testPunctuationWallVariantsInOneSceneProjectToDistinctElementsWithExactSources() throws {
+        // Three walls whose identifiers differ only by punctuation. A dot-to-dash rewrite would
+        // alias the first two, so each must keep its own mapped identifier and exact provenance.
+        let nodes = [
+            try RoomArchitecturalSceneFixtures.node("node.a", 0, 0),
+            try RoomArchitecturalSceneFixtures.node("node.b", 96, 0),
+            try RoomArchitecturalSceneFixtures.node("node.c", 0, 48),
+            try RoomArchitecturalSceneFixtures.node("node.d", 96, 48),
+            try RoomArchitecturalSceneFixtures.node("node.e", 0, 96),
+            try RoomArchitecturalSceneFixtures.node("node.f", 96, 96),
+        ]
+        let walls = [
+            try RoomArchitecturalSceneFixtures.wall("wall.a", from: "node.a", to: "node.b"),
+            try RoomArchitecturalSceneFixtures.wall("wall-a", from: "node.c", to: "node.d"),
+            try RoomArchitecturalSceneFixtures.wall("wall_a", from: "node.e", to: "node.f"),
+        ]
+        let scene = try RoomArchitecturalSceneFixtures.makeScene(floorNodes: nodes, walls: walls)
+        let snapshot = project(scene)
+
+        let sources = ["wall.a", "wall-a", "wall_a"]
+        XCTAssertEqual(snapshot.structuralElements.count, 3)
+        XCTAssertEqual(
+            snapshot.structuralElements.map(\.id),
+            try sources.map { try semanticID($0) }.sorted()
+        )
+        for source in sources {
+            let projected = try element(source, in: snapshot)
+            XCTAssertEqual(projected.kind, "wall")
+            XCTAssertEqual(projected.provenance?.sourceIdentifier, source)
+            XCTAssertEqual(projected.provenance?.parentSourceIdentifier, scene.sceneID.rawValue)
         }
     }
 
@@ -379,6 +488,50 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
         }
     }
 
+    // MARK: VAL-CORE-016 consumers accept the projection directly
+
+    func testUnmodifiedRevisionEditorAcceptsTheProjectionAndEditsItByMappedIdentifier() throws {
+        let snapshot = try pharmacySnapshot()
+        let wallID = try semanticID("wall.north.west")
+        let doorID = try semanticID("opening.door.bay-a")
+
+        var editor = try RoomRevisionEditor(
+            payload: RoomRevisionPayload(semanticSnapshot: snapshot, annotations: [], measurements: [], photos: [])
+        )
+        try editor.renameElement(id: wallID, label: "North west wall")
+        try editor.updateDimensions(
+            id: wallID,
+            dimensions: RoomDimensions(width: 2.4384, height: 2.4384, depth: 0.1524)
+        )
+        try editor.addSpatialAnnotation(
+            id: "annotation-001",
+            text: "Confirm the door finish.",
+            createdAt: date,
+            point: nil,
+            attachedElementID: doorID
+        )
+        let edited = editor.payload.semanticSnapshot
+        XCTAssertEqual(edited.structuralElements.first { $0.id == wallID }?.label, "North west wall")
+        XCTAssertEqual(editor.payload.annotations.first?.attachedElementID, doorID)
+        XCTAssertEqual(edited.structuralElements.count, snapshot.structuralElements.count)
+
+        // The unmodified editor still rejects the raw dotted architectural identifier.
+        var dotted = snapshot
+        dotted.structuralElements[0].id = "wall.north.west"
+        XCTAssertThrowsError(
+            try RoomRevisionEditor(
+                payload: RoomRevisionPayload(semanticSnapshot: dotted, annotations: [], measurements: [], photos: [])
+            )
+        ) { error in
+            XCTAssertEqual(error as? RoomRevisionEditorError, .invalidIdentifier("wall.north.west"))
+        }
+
+        // The floor-plan consumer reads the same mapped identifiers and edited label.
+        let plan = try RoomFloorPlanProjection.make(from: edited)
+        XCTAssertEqual(Set(plan.items.map(\.id)), Set(snapshot.structuralElements.map(\.id)))
+        XCTAssertEqual(plan.items.first { $0.id == wallID }?.label, "North west wall")
+    }
+
     // MARK: Helpers
 
     private func project(_ scene: RoomArchitecturalScene) -> RoomSemanticSnapshot {
@@ -392,6 +545,14 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
 
     private func pharmacySnapshot() throws -> RoomSemanticSnapshot {
         project(try RoomArchitecturalSceneFixtures.pharmacyBay())
+    }
+
+    private func semanticID(_ architecturalID: String) throws -> String {
+        try XCTUnwrap(goldenSemanticIDs[architecturalID], "No golden digest for \(architecturalID).")
+    }
+
+    private func architecturalIdentifiersBySemanticID() -> [String: String] {
+        Dictionary(uniqueKeysWithValues: goldenSemanticIDs.map { ($0.value, $0.key) })
     }
 
     private func makeRevision(
@@ -421,8 +582,10 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
         )
     }
 
-    private func element(_ id: String, in snapshot: RoomSemanticSnapshot) throws -> RoomSemanticElement {
-        try XCTUnwrap(snapshot.structuralElements.first { $0.id == id }, "Missing \(id).")
+    /// Looks up an element by its original architectural identifier.
+    private func element(_ architecturalID: String, in snapshot: RoomSemanticSnapshot) throws -> RoomSemanticElement {
+        let id = try semanticID(architecturalID)
+        return try XCTUnwrap(snapshot.structuralElements.first { $0.id == id }, "Missing \(architecturalID).")
     }
 
     private func m(_ inches: Double) throws -> Double {

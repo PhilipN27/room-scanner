@@ -3281,3 +3281,100 @@ Limits and open items:
 - The new tests compare raw evidence and `semantic-model.json` bytes with
   `byteSnapshot`. They do not compare legacy ZIP bytes directly. The full-suite
   pass covers the existing legacy export tests.
+
+## 2026-11-14 — ArchViz Milestone 1 projection compatibility evidence (`m1-projection-compatibility-evidence`)
+
+Scope: reconciles `VAL-CORE-016` with the two decisions the orchestrator
+approved after the 2026-11-13 entries. Core only. No app, PBX, publication V1,
+HostedService, raw-evidence, or legacy-archive code changed. The earlier entries
+stay as written. Their open items are answered here, not rewritten.
+
+Decisions reconciled:
+
+- Derive-on-read model. A scene-bearing revision exposes a semantic view derived
+  from `RoomArchitecturalScene` on each read. The view is never written to
+  `semantic-model.json`, publication inputs, raw evidence, or legacy archives. This
+  answers the "payload versus derived" open item in the 2026-11-13 addendum.
+- Identifier mapping. Each projected element ID is `arch-` plus the lowercase
+  SHA-256 hex of the exact architectural ID's UTF-8 bytes. That is 69 characters
+  and passes `RoomPathValidation.isSafeStableIdentifier` unchanged. Punctuation
+  and case variants such as `wall.a`, `wall-a`, and `wall_a` stay distinct, with
+  no dot-to-dash alias. This answers the "identifier grammar mismatch" open item.
+  The exact architectural ID stays in `provenance.sourceIdentifier`, and host-wall
+  or scene parents stay exact in `parentSourceIdentifier`.
+
+Implemented:
+
+- `RoomArchitecturalSemanticProjection.semanticIdentifier(forArchitecturalIdentifier:)`
+  and `identifierPrefix`, both public and pure. Every element builder passes its
+  raw architectural ID to the shared `element(architecturalID:...)` helper, which
+  applies the mapping. Elements sort by projected ID.
+- Capture binding, geometry, omissions, and read-only behavior are unchanged.
+  The legacy validators are not relaxed. `RoomRevisionEditor` and
+  `LocalRoomProjectStore` accept the projection unmodified.
+
+Tests:
+
+- `RoomArchitecturalSemanticProjectionTests` (16 tests, 4 new or rewritten for
+  this feature). Golden mapped IDs for every projected element, plus omitted and
+  punctuation variants, were computed outside Swift with
+  `printf '%s' '<id>' | shasum -a 256`. The file checks each mapped ID against
+  those goldens, its 69-character length, its `arch-` prefix, and the store grammar.
+  Also covered: sorting by mapped ID, exact `sourceIdentifier` and
+  `parentSourceIdentifier` provenance, a punctuation-variant collision control, and
+  a consumer smoke path. `RoomRevisionEditor` renames, resizes, and annotates by
+  mapped ID, and the same editor rejects a raw dotted ID. `RoomFloorPlanProjection`
+  reads the same IDs.
+- `LocalRoomProjectStoreArchitecturalSceneTests.testProjectionGeometryPassesTheStoreSemanticRulesWithoutIdentifierRewriting`
+  (renamed from `...OnceIdentifiersUseStoreGrammar`). It persists the projection
+  directly through `appendRevision`, with no dot rewrite, and it keeps a raw dotted
+  ID as a rejected control.
+- `RoomArchitecturalProjectionZIPEvidenceTests.testLegacyHeadZIPIsByteIdenticalAroundProjectionAccessAndRejectedProjectionWrites`
+  (new). It exports the legacy head with its archive bytes, SHA-256, manifest
+  digest, entry list with per-entry digests, and native `RoomScan.usdz` digest,
+  both before and after projection access and rejected writes. Rejected writes
+  cover the derived projection, the removed object, the relabeled structure, the
+  append-edit path, and the generic append path, and each must fail with
+  `readOnlyArchitecturalProjection`. The store's file bytes are compared before
+  and after those writes. The scene child is exported separately. Its archive and
+  manifest must differ from the parent's, while its native digest must match the
+  parent's, and its exported `revision/semantic-model.json` must match the stored
+  raw file.
+
+Oracle change disclosed: the earlier store control asserted that the projected
+dotted IDs were rejected, then normalized dots to dashes to pass. That oracle is
+retired. Projected IDs now pass directly, and the raw dotted ID stays the
+rejected control.
+
+Commands run from the repository root. Output is under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-projection-compatibility-evidence/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter RoomArchitecturalSemanticProjectionTests` against the committed projection source (`git show HEAD:` restored temporarily, then the edited file restored and compared byte-for-byte) | 1 | Red. `Executed 16 tests, with 12 failures (1 unexpected)`. Failures are missing mapped IDs such as `Missing wall.north.west`, and the `RoomRevisionEditor` rejection of raw dotted IDs. Log `red-projection-tests.log`. |
+| `swift test --filter 'RoomArchitecturalSemanticProjectionTests\|LocalRoomProjectStoreArchitecturalSceneTests\|RoomArchitecturalProjectionZIPEvidenceTests'` | 0 | `Executed 38 tests, with 0 failures (0 unexpected)`: 16 projection, 21 store, and 1 ZIP evidence test. Log `green-focused-1.log`. |
+| Mutation M-alias: `_` hashed as `-` in `semanticIdentifier`, filter `testPunctuationWallVariantsInOneSceneProjectToDistinctElementsWithExactSources`, source restored and compared byte-for-byte | 1 | `RESTORED_BYTE_IDENTICAL`. The collision test failed at its distinct-ID assertions, lines 184 and 588. Log `mutation-underscore-alias.log`. |
+| `swift test` (full Core suite) | 0 | `Executed 486 tests, with 0 failures (0 unexpected)`. Log `full-swift-test.log`. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. Log `scaffold.log`. |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | `Ran 120 tests`, `OK`. Log `verifier-unittest.log`. |
+| `git diff --check` | 0 | No whitespace errors. Log `diff-check.log`. |
+
+Evidence tier: macOS Core XCTest and static checks only. No Simulator, device,
+Xcode app build, or live-provider check was run, and no app or PBX file changed.
+
+Limits and open items:
+
+- Single-project limit. `materializeHeadForExport` exports only the current head,
+  and rejected projection writes need a scene-bearing child to exist. A legacy
+  head therefore cannot be exported again after a scene child is committed in the
+  same project. The legacy before/after comparison uses a separate legacy project
+  in the same store and process, and the scene chain runs in its own project. This
+  shows that projection access and rejected writes do not change the legacy head's
+  ZIP. It does not cover a legacy project that becomes a scene child in place.
+- Public API added: `semanticIdentifier(forArchitecturalIdentifier:)` and
+  `identifierPrefix`. Consumers that need an element's projected ID call the
+  first one. No app code reads `compatibilitySemanticSnapshot` yet.
+- Golden digests come from `shasum`, not from `RoomSHA256`, so the mapping rule is
+  checked independently of the code under test.
+- The existing `RoomExportTests` helpers are `private`. The new ZIP test copies
+  them, which keeps this feature's test file self-contained.

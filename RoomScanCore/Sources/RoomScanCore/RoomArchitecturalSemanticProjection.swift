@@ -10,6 +10,11 @@ import Foundation
 ///
 /// Geometry uses meters, a right-handed Y-up basis, and element-centered transforms. Each
 /// element's local X axis follows its plan direction. Contours are local to the element transform.
+///
+/// Element identifiers use the legacy store grammar. Each one is `arch-` followed by the
+/// lowercase SHA-256 of the exact architectural identifier's UTF-8 bytes, so distinct
+/// architectural IDs never alias through punctuation substitution. The exact architectural ID
+/// stays in `provenance.sourceIdentifier`, and host-wall or scene parents stay exact too.
 public enum RoomArchitecturalSemanticProjection {
     /// Provenance framework for elements derived from an architectural scene. It never names RoomPlan.
     public static let framework = "RoomArchitecturalScene"
@@ -17,9 +22,19 @@ public enum RoomArchitecturalSemanticProjection {
     /// Units of every projected dimension, transform, and contour.
     public static let units = "meters"
 
-    /// Builds the compatibility snapshot for one revision. The result is sorted by element
-    /// identifier. Capture provenance is copied only when the revision already binds both the
-    /// capture attempt and the coordinate-space epoch.
+    /// Prefix for projected element identifiers. It marks a derived ID that is not authored in
+    /// the store-grammar namespace.
+    public static let identifierPrefix = "arch-"
+
+    /// The store-grammar identifier that the projection assigns to one architectural identifier.
+    /// Two architectural IDs that differ only in punctuation or case map to different identifiers.
+    public static func semanticIdentifier(forArchitecturalIdentifier architecturalID: String) -> String {
+        identifierPrefix + RoomSHA256.hexDigest(of: Data(architecturalID.utf8))
+    }
+
+    /// Builds the compatibility snapshot for one revision. The result is sorted by projected
+    /// element identifier. Capture provenance is copied only when the revision already binds both
+    /// the capture attempt and the coordinate-space epoch.
     public static func structuralSnapshot(
         scene: RoomArchitecturalScene,
         projectID: String,
@@ -105,7 +120,7 @@ private struct Projector {
             return nil
         }
         return element(
-            id: wall.id.rawValue,
+            architecturalID: wall.id.rawValue,
             kind: "wall",
             label: "Wall",
             dimensions: RoomDimensions(
@@ -142,7 +157,7 @@ private struct Projector {
             + (opening.sillHeightMeters + opening.headHeightMeters) / 2
         let classification = Self.classification(of: opening.kind)
         return element(
-            id: opening.id.rawValue,
+            architecturalID: opening.id.rawValue,
             kind: classification.kind,
             label: classification.label,
             dimensions: RoomDimensions(
@@ -167,7 +182,7 @@ private struct Projector {
             return nil
         }
         return element(
-            id: slab.id.rawValue,
+            architecturalID: slab.id.rawValue,
             kind: "floor",
             label: "Floor",
             dimensions: RoomDimensions(
@@ -198,7 +213,7 @@ private struct Projector {
             return nil
         }
         return element(
-            id: ceiling.id.rawValue,
+            architecturalID: ceiling.id.rawValue,
             kind: "ceiling",
             label: "Ceiling",
             dimensions: RoomDimensions(width: bounds.width, height: 0, depth: bounds.depth),
@@ -239,7 +254,7 @@ private struct Projector {
             xAxis = (x: 1, z: 0)
         }
         return element(
-            id: column.id.rawValue,
+            architecturalID: column.id.rawValue,
             kind: "column",
             label: "Column",
             dimensions: dimensions,
@@ -256,8 +271,10 @@ private struct Projector {
         )
     }
 
+    /// Projects one architectural element. The projected `id` is the store-grammar mapping of
+    /// `architecturalID`, while `sourceIdentifier` keeps the exact architectural ID.
     private func element(
-        id: String,
+        architecturalID: String,
         kind: String,
         label: String,
         dimensions: RoomDimensions,
@@ -266,7 +283,9 @@ private struct Projector {
         parentSourceIdentifier: String
     ) -> RoomSemanticElement {
         RoomSemanticElement(
-            id: id,
+            id: RoomArchitecturalSemanticProjection.semanticIdentifier(
+                forArchitecturalIdentifier: architecturalID
+            ),
             kind: kind,
             label: label,
             dimensionsMeters: dimensions,
@@ -274,7 +293,7 @@ private struct Projector {
             polygonCorners: polygonCorners,
             provenance: RoomElementProvenance(
                 framework: RoomArchitecturalSemanticProjection.framework,
-                sourceIdentifier: id,
+                sourceIdentifier: architecturalID,
                 parentSourceIdentifier: parentSourceIdentifier,
                 classificationConfidence: .unknown,
                 flattenedAttributeIdentifiers: [],
