@@ -35,6 +35,64 @@ enum RoomClearanceTestSupport {
         degrees * .pi / 180
     }
 
+    // MARK: Swing geometry
+
+    /// Inverse of `inches(_:)`, for placing a scene element at a computed canonical-meter point.
+    static func inchesFromMeters(_ meters: Double) -> Double {
+        meters / RoomArchitecturalUnits.metersPerInch
+    }
+
+    enum SetupError: Error {
+        case missingLeaf
+    }
+
+    /// The first leaf that the planner reports for a wall opening.
+    static func firstLeaf(_ scene: RoomArchitecturalScene, opening: String) throws -> RoomClearanceSwingPlan.Leaf {
+        let subject = RoomClearanceSwingSubject.wallOpening(try identifier(opening))
+        guard let plan = RoomClearanceSwingPlanner.plan(
+            for: subject,
+            scene: scene,
+            obstacles: RoomClearanceObstacles(scene: scene)
+        ), case let .leaves(leaves) = plan.outcome, let leaf = leaves.first else {
+            throw SetupError.missingLeaf
+        }
+        return leaf
+    }
+
+    /// The area of the circular segment beyond a chord at `depth` from the center of a disk of `radius`.
+    static func circularSegmentArea(radius: Double, depth: Double) -> Double {
+        radius * radius * acos(depth / radius) - depth * (radius * radius - depth * depth).squareRoot()
+    }
+
+    /// The midpoint of chord 127 of a 256-segment quarter disc. The chord lies `chordDepthMeters` from
+    /// the hinge, and the true arc lies `arc - chord` farther out along `direction`. A column face at
+    /// `capFaceDepthMeters` is therefore outside the inscribed polygon and inside the true arc.
+    struct ChordMidpoint {
+        let direction: RoomArchitecturalPlanPoint
+        let chordDepthMeters: Double
+        let capFaceDepthMeters: Double
+
+        init(leaf: RoomClearanceSwingPlan.Leaf) {
+            let step = (Double.pi / 2) / Double(RoomClearanceGeometry.arcSegments)
+            let angle = 127.5 * step
+            direction = RoomClearanceGeometry.add(
+                RoomClearanceGeometry.scale(leaf.closed, cos(angle)),
+                RoomClearanceGeometry.scale(leaf.open, sin(angle))
+            )
+            chordDepthMeters = leaf.radius * cos(step / 2)
+            capFaceDepthMeters = chordDepthMeters + (leaf.radius - chordDepthMeters) / 2
+        }
+
+        func point(from hinge: RoomArchitecturalPlanPoint, at distance: Double) -> RoomArchitecturalPlanPoint {
+            RoomClearanceGeometry.add(hinge, RoomClearanceGeometry.scale(direction, distance))
+        }
+
+        /// The rotation that makes a rectangle's local depth axis, which is local Z, run along `direction`.
+        var rectangleRotationDegrees: Double {
+            atan2(direction.x, direction.z) * 180 / .pi
+        }
+    }
+
     // MARK: Scenes
 
     /// A rectangular room with walls `wall.north`, `wall.east`, `wall.south`, and `wall.west` on the

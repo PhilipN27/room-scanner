@@ -20,8 +20,9 @@ import Foundation
 ///   directly with the exact threshold. No length tolerance is added to a width or distance, so a
 ///   positive shortfall below a threshold is never approved. Length and area tolerances only govern
 ///   topology and degeneracy, such as touching edges and zero-width gauges.
-/// - A swing is the 90 degree sweep of each leaf. It collides when its area overlaps any obstruction
-///   or another door's sweep by more than the area tolerance.
+/// - A swing is the exact 90 degree sweep of each leaf, with a true arc. It collides when its area
+///   overlaps any obstruction or another door's sweep by more than the area tolerance. Inscribed
+///   polygons are only reported geometry and never decide a collision.
 public enum RoomClearanceValidator {
     typealias Point = RoomArchitecturalPlanPoint
     typealias Geometry = RoomClearanceGeometry
@@ -157,12 +158,17 @@ public enum RoomClearanceValidator {
 
         let radius = RoomClearanceThresholds.turningSpaceDiameterMeters / 2
         let diameter = 2 * radius
-        let shapes = obstacles.shapes + swingObstacleShapes(scene: scene, obstacles: obstacles, excluding: nil)
         var areas: [RoomClearanceObstructionID: Double] = [:]
-        for shape in shapes {
+        for shape in obstacles.shapes {
             let area = Geometry.intrusionArea(of: shape, centeredAt: center, radius: radius)
             if area > Geometry.areaTolerance {
                 areas[shape.owner, default: 0] += area
+            }
+        }
+        for swing in swingObstacles(scene: scene, obstacles: obstacles, excluding: nil) {
+            let area = Geometry.intrusionArea(of: swing.sector, centeredAt: center, radius: radius)
+            if area > Geometry.areaTolerance {
+                areas[swing.owner, default: 0] += area
             }
         }
         let polygon = Geometry.inscribedPolygon(centeredAt: center, radius: radius)
@@ -305,15 +311,21 @@ public enum RoomClearanceValidator {
                 let owner = RoomClearanceObstructionID(kind: .fixture, identifier: identifier)
                 shapes = shapes.filter { $0.owner != owner }
             }
-            shapes += swingObstacleShapes(plans: plans, excluding: plan.subject)
+            let otherSwings = swingObstacles(plans: plans, excluding: plan.subject)
 
             var areas: [RoomClearanceObstructionID: Double] = [:]
             for leaf in leaves {
-                let sector = leaf.sector
+                let sector = leaf.swept
                 for shape in shapes {
                     let area = intersectionArea(of: sector, with: shape)
                     if area > Geometry.areaTolerance {
                         areas[shape.owner, default: 0] += area
+                    }
+                }
+                for swing in otherSwings {
+                    let area = Geometry.overlapArea(sector, swing.sector)
+                    if area > Geometry.areaTolerance {
+                        areas[swing.owner, default: 0] += area
                     }
                 }
             }
@@ -344,35 +356,39 @@ public enum RoomClearanceValidator {
         }
     }
 
+    /// A door sweep that another subject can collide with. `sector` is the exact swept region.
+    private struct SwingObstacle {
+        let owner: RoomClearanceObstructionID
+        let sector: Geometry.SweptSector
+    }
+
     /// The swept sectors of every evaluated door except `excluded`, owned by their subjects.
-    private static func swingObstacleShapes(
+    private static func swingObstacles(
         plans: [RoomClearanceSwingPlan],
         excluding excluded: RoomClearanceSwingSubject?
-    ) -> [RoomClearanceShape] {
-        plans.flatMap { plan -> [RoomClearanceShape] in
+    ) -> [SwingObstacle] {
+        plans.flatMap { plan -> [SwingObstacle] in
             guard plan.subject != excluded, case let .leaves(leaves) = plan.outcome else {
                 return []
             }
             let owner = RoomClearanceObstructionID(kind: .swing, identifier: plan.subject.identifier)
-            return leaves.map { leaf in
-                let corners = leaf.sector
-                return .polygon(corners: corners, edgeOwners: Array(repeating: owner, count: corners.count), owner: owner)
-            }
+            return leaves.map { SwingObstacle(owner: owner, sector: $0.swept) }
         }
     }
 
-    private static func swingObstacleShapes(
+    private static func swingObstacles(
         scene: RoomArchitecturalScene,
         obstacles: RoomClearanceObstacles,
         excluding excluded: RoomClearanceSwingSubject?
-    ) -> [RoomClearanceShape] {
-        swingObstacleShapes(plans: RoomClearanceSwingPlanner.plans(scene, obstacles: obstacles), excluding: excluded)
+    ) -> [SwingObstacle] {
+        swingObstacles(plans: RoomClearanceSwingPlanner.plans(scene, obstacles: obstacles), excluding: excluded)
     }
 
-    private static func intersectionArea(of sector: [Point], with shape: RoomClearanceShape) -> Double {
+    /// Positive-area overlap of a swept sector with an obstruction, computed exactly.
+    private static func intersectionArea(of sector: Geometry.SweptSector, with shape: RoomClearanceShape) -> Double {
         switch shape {
         case let .polygon(corners, _, _):
-            return Geometry.area(of: Geometry.clip(corners, toConvex: sector))
+            return Geometry.intrusionArea(of: corners, in: sector)
         case let .circle(center, radius, _):
             return Geometry.intrusionArea(of: sector, centeredAt: center, radius: radius)
         }

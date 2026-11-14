@@ -28,8 +28,8 @@ enum RoomClearanceGeometry {
     static let lengthTolerance = RoomArchitecturalPlanGeometry.lengthTolerance
     static let areaTolerance = RoomArchitecturalPlanGeometry.areaTolerance
 
-    /// Vertices used for a swept quarter turn. The inscribed polygon's sagitta is below 5 micrometers
-    /// for a 1 m leaf, which is the only approximation in the swing sweep.
+    /// Vertices of the inscribed presentation polygon for a swept quarter turn. Swing decisions do not use
+    /// these vertices. They use the exact arc, because the polygon's sagitta is about 5 micrometers for a 1 m leaf.
     static let arcSegments = 256
 
     // MARK: Vectors
@@ -341,6 +341,252 @@ enum RoomClearanceGeometry {
         case let .circle(otherCenter, otherRadius, _):
             return diskOverlapArea(center, radius, otherCenter, otherRadius)
         }
+    }
+
+    // MARK: Swept sectors
+
+    /// One convex bound of a swept region, in canonical plan meters.
+    ///
+    /// A disk keeps the points inside its circle. A half-plane keeps the points where
+    /// `dot(point - origin, normal)` is nonnegative. Its `normal` is a unit vector.
+    enum ConvexBound: Equatable {
+        case disk(center: Point, radius: Double)
+        case halfPlane(origin: Point, normal: Point)
+    }
+
+    /// The exact 90 degree swept region of one leaf: the disk of `radius` about `hinge`, clipped to the
+    /// quarter where both `closed` and `open` are nonnegative. Every swing decision tests this region,
+    /// so its arc is the true circle. The inscribed polygon from `quarterSector` is presentation only.
+    struct SweptSector: Equatable {
+        let hinge: Point
+        /// Unit direction of the closed leaf.
+        let closed: Point
+        /// Unit direction of the open leaf, perpendicular to `closed`.
+        let open: Point
+        let radius: Double
+
+        var bounds: [ConvexBound] {
+            [
+                .disk(center: hinge, radius: radius),
+                .halfPlane(origin: hinge, normal: closed),
+                .halfPlane(origin: hinge, normal: open)
+            ]
+        }
+    }
+
+    /// Positive-area overlap of a polygon with a swept sector, in square meters. The polygon is clipped to
+    /// the quarter plane first, which keeps every polygon edge exact. The disk part is then the exact
+    /// decomposition about the hinge.
+    static func intrusionArea(of corners: [Point], in sector: SweptSector) -> Double {
+        let quarter = clipHalfPlane(
+            clipHalfPlane(corners, origin: sector.hinge, normal: sector.closed),
+            origin: sector.hinge,
+            normal: sector.open
+        )
+        return intrusionArea(of: quarter, centeredAt: sector.hinge, radius: sector.radius)
+    }
+
+    /// Positive-area overlap of a swept sector with a disk, in square meters.
+    static func intrusionArea(of sector: SweptSector, centeredAt center: Point, radius: Double) -> Double {
+        convexIntersectionArea(sector.bounds + [.disk(center: center, radius: radius)])
+    }
+
+    /// Positive-area overlap of two swept sectors, in square meters.
+    static func overlapArea(_ first: SweptSector, _ second: SweptSector) -> Double {
+        convexIntersectionArea(first.bounds + second.bounds)
+    }
+
+    /// Exact area of the intersection of convex bounds.
+    ///
+    /// Each boundary is split where it crosses the other bounds. A piece counts when its midpoint lies
+    /// inside every other bound. Green's theorem then sums the counted pieces, traversed counterclockwise,
+    /// with no polygon approximation. Coincident bounds are merged first. Two coincident half-planes that
+    /// face opposite ways leave a line, which has zero area.
+    static func convexIntersectionArea(_ input: [ConvexBound]) -> Double {
+        var bounds: [ConvexBound] = []
+        for bound in input {
+            var duplicate = false
+            for existing in bounds {
+                switch coincidence(bound, existing) {
+                case .distinct:
+                    continue
+                case .sameRegion:
+                    duplicate = true
+                case .emptyLine:
+                    return 0
+                }
+            }
+            if !duplicate {
+                bounds.append(bound)
+            }
+        }
+
+        var total = 0.0
+        for index in bounds.indices {
+            let others = bounds.indices.filter { $0 != index }.map { bounds[$0] }
+            switch bounds[index] {
+            case let .disk(center, radius):
+                total += diskBoundaryArea(center: center, radius: radius, others: others)
+            case let .halfPlane(origin, normal):
+                total += lineBoundaryArea(origin: origin, normal: normal, others: others)
+            }
+        }
+        return max(0, total)
+    }
+
+    private enum Coincidence {
+        case distinct
+        case sameRegion
+        case emptyLine
+    }
+
+    /// Angles between unit normals below this value count as parallel. This absorbs only the rounding of
+    /// normals that were built to be perpendicular or opposite.
+    private static let parallelTolerance = 1e-12
+
+    private static func coincidence(_ first: ConvexBound, _ second: ConvexBound) -> Coincidence {
+        switch (first, second) {
+        case let (.disk(firstCenter, firstRadius), .disk(secondCenter, secondRadius)):
+            let sameCenter = distance(firstCenter, secondCenter) <= lengthTolerance
+            let sameRadius = abs(firstRadius - secondRadius) <= lengthTolerance
+            return sameCenter && sameRadius ? .sameRegion : .distinct
+        case let (.halfPlane(firstOrigin, firstNormal), .halfPlane(secondOrigin, secondNormal)):
+            guard abs(cross(firstNormal, secondNormal)) <= parallelTolerance,
+                  abs(dot(subtract(firstOrigin, secondOrigin), secondNormal)) <= lengthTolerance
+            else {
+                return .distinct
+            }
+            return dot(firstNormal, secondNormal) > 0 ? .sameRegion : .emptyLine
+        default:
+            return .distinct
+        }
+    }
+
+    /// Whether a point lies strictly inside a bound. Pieces are classified by midpoint, which never lies on
+    /// another bound unless the two bounds coincide, and coincident bounds are already merged.
+    private static func strictlyInside(_ point: Point, _ bound: ConvexBound) -> Bool {
+        switch bound {
+        case let .disk(center, radius):
+            let offset = subtract(point, center)
+            return dot(offset, offset) < radius * radius
+        case let .halfPlane(origin, normal):
+            return dot(subtract(point, origin), normal) > 0
+        }
+    }
+
+    /// Green's contribution of the counterclockwise arcs of a disk that lie inside every other bound.
+    private static func diskBoundaryArea(center: Point, radius: Double, others: [ConvexBound]) -> Double {
+        let turn = 2 * Double.pi
+        let crossings = others.flatMap { boundaryIntersections(.disk(center: center, radius: radius), $0) }
+        let starts = crossings.map { normalizedAngle(atan2($0.z - center.z, $0.x - center.x)) }.sorted()
+        let breakpoints = starts.isEmpty ? [0] : starts
+        var area = 0.0
+        for index in breakpoints.indices {
+            let start = breakpoints[index]
+            let end = index + 1 < breakpoints.count ? breakpoints[index + 1] : breakpoints[0] + turn
+            guard end > start else {
+                continue
+            }
+            let middle = (start + end) / 2
+            let midpoint = add(center, Point(x: radius * cos(middle), z: radius * sin(middle)))
+            guard others.allSatisfy({ strictlyInside(midpoint, $0) }) else {
+                continue
+            }
+            let startPoint = add(center, Point(x: radius * cos(start), z: radius * sin(start)))
+            let endPoint = add(center, Point(x: radius * cos(end), z: radius * sin(end)))
+            area += (radius * radius * (end - start) + cross(center, subtract(endPoint, startPoint))) / 2
+        }
+        return area
+    }
+
+    /// Green's contribution of the counterclockwise pieces of a half-plane boundary that lie inside every
+    /// other bound. The boundary runs with the inside on its left.
+    private static func lineBoundaryArea(origin: Point, normal: Point, others: [ConvexBound]) -> Double {
+        let direction = Point(x: normal.z, z: -normal.x)
+        let line = ConvexBound.halfPlane(origin: origin, normal: normal)
+        let parameters = others
+            .flatMap { boundaryIntersections(line, $0) }
+            .map { dot(subtract($0, origin), direction) }
+            .sorted()
+        var area = 0.0
+        for index in 0..<max(0, parameters.count - 1) {
+            let start = parameters[index]
+            let end = parameters[index + 1]
+            guard end > start else {
+                continue
+            }
+            let middle = add(origin, scale(direction, (start + end) / 2))
+            guard others.allSatisfy({ strictlyInside(middle, $0) }) else {
+                continue
+            }
+            let startPoint = add(origin, scale(direction, start))
+            let endPoint = add(origin, scale(direction, end))
+            area += cross(startPoint, endPoint) / 2
+        }
+        return area
+    }
+
+    /// Points where two bound boundaries meet. Tangent contacts are omitted, because they split no piece
+    /// with positive length.
+    private static func boundaryIntersections(_ first: ConvexBound, _ second: ConvexBound) -> [Point] {
+        switch (first, second) {
+        case let (.disk(firstCenter, firstRadius), .disk(secondCenter, secondRadius)):
+            return circleIntersections(firstCenter, firstRadius, secondCenter, secondRadius)
+        case let (.disk(center, radius), .halfPlane(origin, normal)):
+            return lineCircleIntersections(origin: origin, normal: normal, center: center, radius: radius)
+        case let (.halfPlane(origin, normal), .disk(center, radius)):
+            return lineCircleIntersections(origin: origin, normal: normal, center: center, radius: radius)
+        case let (.halfPlane(firstOrigin, firstNormal), .halfPlane(secondOrigin, secondNormal)):
+            return lineIntersections(firstOrigin, firstNormal, secondOrigin, secondNormal)
+        }
+    }
+
+    private static func circleIntersections(_ firstCenter: Point, _ firstRadius: Double, _ secondCenter: Point, _ secondRadius: Double) -> [Point] {
+        let delta = subtract(secondCenter, firstCenter)
+        let separation = length(delta)
+        guard separation > lengthTolerance, separation < firstRadius + secondRadius, separation > abs(firstRadius - secondRadius) else {
+            return []
+        }
+        let along = (firstRadius * firstRadius - secondRadius * secondRadius + separation * separation) / (2 * separation)
+        let squaredHeight = firstRadius * firstRadius - along * along
+        guard squaredHeight > 0 else {
+            return []
+        }
+        let height = squaredHeight.squareRoot()
+        let unit = scale(delta, 1 / separation)
+        let base = add(firstCenter, scale(unit, along))
+        let normal = Point(x: -unit.z, z: unit.x)
+        return [add(base, scale(normal, height)), subtract(base, scale(normal, height))]
+    }
+
+    private static func lineCircleIntersections(origin: Point, normal: Point, center: Point, radius: Double) -> [Point] {
+        let direction = Point(x: normal.z, z: -normal.x)
+        let offset = subtract(origin, center)
+        let linear = dot(offset, direction)
+        let constant = dot(offset, offset) - radius * radius
+        let discriminant = linear * linear - constant
+        guard discriminant > 0 else {
+            return []
+        }
+        let root = discriminant.squareRoot()
+        return [add(origin, scale(direction, -linear + root)), add(origin, scale(direction, -linear - root))]
+    }
+
+    private static func lineIntersections(_ firstOrigin: Point, _ firstNormal: Point, _ secondOrigin: Point, _ secondNormal: Point) -> [Point] {
+        let direction = Point(x: firstNormal.z, z: -firstNormal.x)
+        let denominator = dot(direction, secondNormal)
+        guard abs(denominator) > parallelTolerance else {
+            return []
+        }
+        let parameter = dot(subtract(secondOrigin, firstOrigin), secondNormal) / denominator
+        return [add(firstOrigin, scale(direction, parameter))]
+    }
+
+    /// An angle in `[0, 2 pi)`.
+    private static func normalizedAngle(_ angle: Double) -> Double {
+        let turn = 2 * Double.pi
+        let wrapped = angle.truncatingRemainder(dividingBy: turn)
+        return wrapped < 0 ? wrapped + turn : wrapped
     }
 
     private static func clamp(_ value: Double) -> Double {

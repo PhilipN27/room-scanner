@@ -16,6 +16,12 @@ struct RoomClearanceSwingPlan {
         let open: Point
         let radius: Double
 
+        /// The exact swept region. Every collision decision tests this region.
+        var swept: RoomClearanceGeometry.SweptSector {
+            RoomClearanceGeometry.SweptSector(hinge: hinge, closed: closed, open: open, radius: radius)
+        }
+
+        /// The 256-segment inscribed polygon of the sweep. It is presentation only and never decides a result.
         var sector: [Point] {
             RoomClearanceGeometry.quarterSector(hinge: hinge, closed: closed, open: open, radius: radius)
         }

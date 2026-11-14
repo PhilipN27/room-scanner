@@ -315,6 +315,177 @@ final class RoomClearanceSwingTests: XCTestCase {
         ])
         XCTAssertTrue(results.allSatisfy { $0.color == .green })
     }
+
+    // MARK: Sagitta caps of the swept arc
+
+    /// A 1 m leaf hinged at x = 150 inches on the south wall. Its arc is the true circle, not the chord polygon.
+    private func oneMeterSouthDoor() throws -> RoomWallOpening {
+        try Support.door("opening.south", host: "wall.south", offsetInches: 90, widthInches: Support.inchesFromMeters(1))
+    }
+
+    func testRectangularColumnInSagittaCapFailsWithItsIdentity() throws {
+        // The column face lies between the 256-segment chord and the true arc. The inscribed polygon misses the
+        // column, so only the exact quarter disc can report it.
+        let door = try oneMeterSouthDoor()
+        let leaf = try Support.firstLeaf(try Support.room(openings: [door]), opening: "opening.south")
+        let cap = Support.ChordMidpoint(leaf: leaf)
+        let center = cap.point(from: leaf.hinge, at: cap.capFaceDepthMeters + 0.05)
+        let column = try Support.rectangularColumn(
+            "column.cap",
+            centerX: Support.inchesFromMeters(center.x),
+            centerZ: Support.inchesFromMeters(center.z),
+            widthInches: Support.inchesFromMeters(0.2),
+            depthInches: Support.inchesFromMeters(0.1),
+            rotationDegrees: cap.rectangleRotationDegrees
+        )
+        let scene = try Support.room(openings: [door], columns: [column])
+
+        let result = RoomClearanceValidator.evaluateSwing(.wallOpening(try southDoorID()), in: scene)
+        guard let measurement = Support.assertEvaluated(result, color: .red, label: .fail) else {
+            return
+        }
+        let columnID = try Support.obstruction(.column, "column.cap")
+        XCTAssertEqual(measurement.obstructionIDs, [columnID])
+        XCTAssertEqual(measurement.intrusions.map(\.obstructionID), [columnID])
+        // The column covers the whole cap beyond its face, which is the circular segment of the 1 m arc.
+        XCTAssertEqual(
+            measurement.intrusions.first?.areaSquareMeters ?? -1,
+            Support.circularSegmentArea(radius: leaf.radius, depth: cap.capFaceDepthMeters),
+            accuracy: 1e-12
+        )
+    }
+
+    func testRoundColumnInSagittaCapFailsWithItsIdentity() throws {
+        // A 0.1 m radius column whose nearest point lies between the chord and the true arc.
+        let door = try oneMeterSouthDoor()
+        let leaf = try Support.firstLeaf(try Support.room(openings: [door]), opening: "opening.south")
+        let cap = Support.ChordMidpoint(leaf: leaf)
+        let columnRadius = 0.1
+        let center = cap.point(from: leaf.hinge, at: cap.capFaceDepthMeters + columnRadius)
+        let column = try Support.roundColumn(
+            "column.round",
+            centerX: Support.inchesFromMeters(center.x),
+            centerZ: Support.inchesFromMeters(center.z),
+            diameterInches: Support.inchesFromMeters(2 * columnRadius)
+        )
+        let scene = try Support.room(openings: [door], columns: [column])
+
+        let result = RoomClearanceValidator.evaluateSwing(.wallOpening(try southDoorID()), in: scene)
+        guard let measurement = Support.assertEvaluated(result, color: .red, label: .fail) else {
+            return
+        }
+        let columnID = try Support.obstruction(.column, "column.round")
+        XCTAssertEqual(measurement.obstructionIDs, [columnID])
+        XCTAssertEqual(measurement.intrusions.map(\.obstructionID), [columnID])
+        // The disk lies beyond the chord, so its overlap with the sweep is the lens of the two disks.
+        XCTAssertEqual(
+            measurement.intrusions.first?.areaSquareMeters ?? -1,
+            RoomClearanceGeometry.diskOverlapArea(leaf.hinge, leaf.radius, center, columnRadius),
+            accuracy: 1e-12
+        )
+    }
+
+    func testOpposingSweepInSagittaCapFailsWithBothIdentities() throws {
+        // The two 1 m leaves are 2 m minus 1 micrometer apart. Their hinges lie on the midpoint ray of
+        // chord 127, so the lens where the discs overlap lies beyond both inscribed chords.
+        let delta = 1e-6
+        let radius = 1.0
+        let step = (Double.pi / 2) / Double(RoomClearanceGeometry.arcSegments)
+        let angle = 127.5 * step
+        let separation = 2 * radius - delta
+        let southHingeInches = 200.0 - 90.0
+        let northHingeInches = southHingeInches - Support.inchesFromMeters(separation) * cos(angle)
+        let roomDepthInches = Support.inchesFromMeters(separation * sin(angle))
+        let widthInches = Support.inchesFromMeters(radius)
+        let south = try Support.door("opening.south", host: "wall.south", offsetInches: 90, widthInches: widthInches)
+        let north = try Support.door("opening.north", host: "wall.north", offsetInches: northHingeInches, widthInches: widthInches)
+        let scene = try Support.room(lengthInches: 200, depthInches: roomDepthInches, openings: [south, north])
+
+        let southLeaf = try Support.firstLeaf(scene, opening: "opening.south")
+        let northLeaf = try Support.firstLeaf(scene, opening: "opening.north")
+        XCTAssertEqual(RoomClearanceGeometry.distance(southLeaf.hinge, northLeaf.hinge), separation, accuracy: 1e-12)
+        let overlap = RoomClearanceGeometry.diskOverlapArea(southLeaf.hinge, radius, northLeaf.hinge, radius)
+        XCTAssertGreaterThan(overlap, 1e-9)
+
+        let southResult = RoomClearanceValidator.evaluateSwing(.wallOpening(try southDoorID()), in: scene)
+        guard let southMeasurement = Support.assertEvaluated(southResult, color: .red, label: .fail) else {
+            return
+        }
+        XCTAssertEqual(southMeasurement.obstructionIDs, [try Support.obstruction(.swing, "opening.north")])
+        XCTAssertEqual(southMeasurement.intrusions.first?.areaSquareMeters ?? -1, overlap, accuracy: 1e-12)
+
+        let northResult = RoomClearanceValidator.evaluateSwing(.wallOpening(try Support.identifier("opening.north")), in: scene)
+        guard let northMeasurement = Support.assertEvaluated(northResult, color: .red, label: .fail) else {
+            return
+        }
+        XCTAssertEqual(northMeasurement.obstructionIDs, [try Support.obstruction(.swing, "opening.south")])
+        XCTAssertEqual(northMeasurement.intrusions.first?.areaSquareMeters ?? -1, overlap, accuracy: 1e-12)
+    }
+
+    func testSweptSectorAreasMatchClosedForms() throws {
+        // A unit quarter disc at the origin, closed along +x and open along +z. Each expected value is a closed form.
+        let quarter = RoomClearanceGeometry.SweptSector(
+            hinge: RoomArchitecturalPlanPoint(x: 0, z: 0),
+            closed: RoomArchitecturalPlanPoint(x: 1, z: 0),
+            open: RoomArchitecturalPlanPoint(x: 0, z: 1),
+            radius: 1
+        )
+        let quarterArea = Double.pi / 4
+
+        // A disk that contains the whole quarter disc leaves the quarter disc unchanged.
+        XCTAssertEqual(
+            RoomClearanceGeometry.intrusionArea(of: quarter, centeredAt: RoomArchitecturalPlanPoint(x: 0, z: 0), radius: 2),
+            quarterArea,
+            accuracy: 1e-12
+        )
+        // A square that contains the quarter disc, with the hinge at its corner.
+        let square = [
+            RoomArchitecturalPlanPoint(x: 0, z: 0),
+            RoomArchitecturalPlanPoint(x: 2, z: 0),
+            RoomArchitecturalPlanPoint(x: 2, z: 2),
+            RoomArchitecturalPlanPoint(x: 0, z: 2)
+        ]
+        XCTAssertEqual(RoomClearanceGeometry.intrusionArea(of: square, in: quarter), quarterArea, accuracy: 1e-12)
+        // A sector overlapping itself is itself.
+        XCTAssertEqual(RoomClearanceGeometry.overlapArea(quarter, quarter), quarterArea, accuracy: 1e-12)
+        // A unit disk centered at (1, 0) meets the quarter in half of its lens, which is pi/3 - sqrt(3)/4.
+        XCTAssertEqual(
+            RoomClearanceGeometry.intrusionArea(of: quarter, centeredAt: RoomArchitecturalPlanPoint(x: 1, z: 0), radius: 1),
+            Double.pi / 3 - 3.0.squareRoot() / 4,
+            accuracy: 1e-12
+        )
+        // A disk wholly outside the sector, on the far side of its arc, has no overlap.
+        XCTAssertEqual(
+            RoomClearanceGeometry.intrusionArea(of: quarter, centeredAt: RoomArchitecturalPlanPoint(x: -3, z: -3), radius: 1),
+            0,
+            accuracy: 1e-12
+        )
+    }
+
+    func testSagittaCapControlsPassWhenTheFaceIsTangentOrOutsideTheArc() throws {
+        // A face exactly at the radius touches the arc at one point, so its positive area is zero.
+        // A face beyond the radius never enters the sweep.
+        let door = try oneMeterSouthDoor()
+        let leaf = try Support.firstLeaf(try Support.room(openings: [door]), opening: "opening.south")
+        let cap = Support.ChordMidpoint(leaf: leaf)
+        for depth in [leaf.radius, leaf.radius + 0.01] {
+            let center = cap.point(from: leaf.hinge, at: depth + 0.05)
+            let column = try Support.rectangularColumn(
+                "column.control",
+                centerX: Support.inchesFromMeters(center.x),
+                centerZ: Support.inchesFromMeters(center.z),
+                widthInches: Support.inchesFromMeters(0.2),
+                depthInches: Support.inchesFromMeters(0.1),
+                rotationDegrees: cap.rectangleRotationDegrees
+            )
+            let scene = try Support.room(openings: [door], columns: [column])
+            let result = RoomClearanceValidator.evaluateSwing(.wallOpening(try southDoorID()), in: scene)
+            guard let measurement = Support.assertEvaluated(result, color: .green, label: .pass) else {
+                continue
+            }
+            XCTAssertEqual(measurement.intrusions, [], "column face at \(depth) meters")
+        }
+    }
 }
 
 private extension RoomWallOpening {

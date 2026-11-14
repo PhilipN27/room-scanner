@@ -4070,3 +4070,88 @@ Limits:
   rounding. A stored shortfall of one or two ULP reads red by design.
 - Route widths along round columns still use numerical refinement within each
   station interval, as the clearance-engine entry records.
+
+## 2026-11-14 — ArchViz Milestone 1 analytic swing sectors (`m1-clearance-analytic-swings`)
+
+Scope is VAL-CORE-027 and VAL-CORE-029 in `RoomScanCore` only. Door, safe, and
+refrigerator swings and turning-space checks now decide collisions with the exact
+90 degree swept region. The change touches `RoomClearanceGeometry`,
+`RoomClearanceSwings`, and `RoomClearanceValidator`, plus their Core tests. The app,
+PBX, `HostedService/`, publication V1, `Package.swift`, and CI did not change.
+This entry supersedes the clearance-engine limit that said a shallow intrusion along
+the arc could be missed. The earlier entries stay as written.
+
+- Each leaf is a `RoomClearanceGeometry.SweptSector`: the disk of its radius about
+  its hinge, clipped to the quarter where its closed and open directions are
+  nonnegative. `RoomClearanceSwingPlan.Leaf.swept` supplies it.
+- Polygon obstacles are clipped to the quarter plane, then their overlap with the
+  disk is the exact signed disk-triangle decomposition about the hinge.
+- Circle obstacles, opposing sweeps, and turning circles use
+  `convexIntersectionArea`. It splits each boundary where it crosses the other
+  bounds, keeps the pieces whose midpoints lie inside every other bound, and sums
+  them with Green's theorem. Arcs and edges are exact, so no chord approximation
+  enters the result.
+- The 256-segment inscribed polygon remains only in `Leaf.sector`, which fills the
+  reported measurement polygons. No decision reads it.
+- Turning spaces consume the same sectors. Their 60 inch tangency and the zero-area
+  pass are unchanged.
+- Numerical tolerances are limited to the existing `areaTolerance` decision,
+  `lengthTolerance` for coincident bounds, and `1e-12` for parallel unit normals.
+  Positive overlaps are never discarded as approximation.
+
+Reconciliation notes:
+
+1. The red run was taken on the unchanged validator. Four new tests failed there:
+   the rectangular cap, the round cap, the opposing cap, and the turning cap. The
+   two controls passed, as did the zero-area tangent turning circle.
+2. The cap cases use a 1 m leaf. The rectangular column face and the round column
+   sit between the 256-segment chord and the true arc, at a depth of about 2 to
+   5 micrometers from the chord. The expected areas are about 6.8e-9 m² for the
+   rectangle, 2.1e-9 m² for the round column, 1.3e-9 m² for the opposing lens, and
+   4.5e-9 m² for the turning circle.
+3. The expected values come from closed forms that do not use the new code: the
+   circular segment beyond a chord, and the lens of two disks through the existing
+   `diskOverlapArea`. The new routine matches each to 1e-12.
+4. The opposing case places the hinges 2 m minus 1 micrometer apart, on the midpoint
+   ray of chord 127 of each leaf. Before this change, both chord polygons missed
+   each other and both doors reported green.
+5. The full Core count is 744 tests, up from 737. Seven tests are new: the
+   rectangular cap, the round cap, and the opposing cap (three cap regressions); the
+   turning cap; the closed-form sector test; the rectangular control, which passes
+   at a tangent and at an outside face depth; and the tangent turning control.
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-clearance-analytic-swings/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearance(Swing\|TurningSpace)Tests'` before the change | 1 | 37 tests, 27 failures. The four new cap tests fail with `green` where `red` is expected. The controls pass (`red-run-1.log`). |
+| `swift test --filter 'RoomClearance(Swing\|TurningSpace)Tests'` after the change | 0 | 37 tests, 0 failures (`green-run-1.log`). |
+| `swift test` (full Core suite, final tree) | 0 | 744 tests, 0 failures, no compiler warnings (`full-swift-test.log`). The previous entry recorded 737. Its closed-form test ran after the focused run that recorded 37 tests. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`). No PBX change was needed. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Mutation control. M1 replaces the decisions in all three analytic entry points
+(`intrusionArea(of:in:)`, `intrusionArea(of:centeredAt:)` for sectors, and
+`overlapArea`) with the inscribed chord polygon. The file was copied first, edited
+by a scripted replacement with exactly one match per site, tested, restored, and
+confirmed byte-identical with `cmp`:
+
+| Control | Change | Result |
+| --- | --- | --- |
+| M1 | Decisions use the 256-segment chord polygon | 31 failures in 38 tests. Five tests fail: the rectangular cap, the round cap, the opposing cap, the turning cap, and the closed-form sector test (`mutation-logs/M1-inscribed-polygon-decisions.log`). |
+
+Evidence tier. macOS Core XCTest, one mutation control on the repository file with
+a byte-identical restore, and the static scaffold check. No Xcode app build,
+Simulator, physical device, or live-provider run was performed. The app does not
+reference these types, and no app or PBX file changed, so the unsigned iOS build was
+not required.
+
+Limits:
+
+- The 256-segment inscribed polygon is still produced for presentation. Its reported
+  vertices are not the exact boundary.
+- Route widths along round columns still use numerical refinement within each
+  station interval, as the clearance-engine entry records.
+- An overlap below `areaTolerance` (1e-12 m²) remains zero by design. The cap cases
+  are about 1e-9 m², well above that threshold.

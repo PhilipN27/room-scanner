@@ -287,4 +287,51 @@ final class RoomClearanceTurningSpaceTests: XCTestCase {
         )
         Support.assertNotEvaluated(result, .unsupportedSubject)
     }
+
+    // MARK: Door sweep caps
+
+    func testTurningCircleOverSagittaCapOfDoorSweepFailsWithSwingIdentity() throws {
+        // The 60 inch circle reaches the 1 m leaf only in the cap between the chord and the true arc.
+        let door = try Support.door("opening.south", host: "wall.south", offsetInches: 90, widthInches: Support.inchesFromMeters(1))
+        let scene = try Support.room(openings: [door])
+        let leaf = try Support.firstLeaf(scene, opening: "opening.south")
+        let cap = Support.ChordMidpoint(leaf: leaf)
+        let radius = RoomClearanceThresholds.turningSpaceDiameterMeters / 2
+        let center = cap.point(from: leaf.hinge, at: cap.capFaceDepthMeters + radius)
+
+        let result = RoomClearanceValidator.evaluateTurningSpace(
+            id: try turningID(),
+            center: try Support.point(Support.inchesFromMeters(center.x), Support.inchesFromMeters(center.z)),
+            in: scene
+        )
+        guard let measurement = Support.assertEvaluated(result, color: .red, label: .fail) else {
+            return
+        }
+        XCTAssertEqual(measurement.obstructionIDs, [try Support.obstruction(.swing, "opening.south")])
+        XCTAssertEqual(
+            measurement.intrusions.first?.areaSquareMeters ?? -1,
+            RoomClearanceGeometry.diskOverlapArea(leaf.hinge, leaf.radius, center, radius),
+            accuracy: 1e-12
+        )
+    }
+
+    func testTurningCircleTangentToDoorSweepPassesWithZeroArea() throws {
+        // The circle touches the 1 m arc at one point. Its exact positive-area intrusion is zero.
+        let door = try Support.door("opening.south", host: "wall.south", offsetInches: 90, widthInches: Support.inchesFromMeters(1))
+        let scene = try Support.room(openings: [door])
+        let leaf = try Support.firstLeaf(scene, opening: "opening.south")
+        let cap = Support.ChordMidpoint(leaf: leaf)
+        let radius = RoomClearanceThresholds.turningSpaceDiameterMeters / 2
+        let center = cap.point(from: leaf.hinge, at: leaf.radius + radius)
+
+        let result = RoomClearanceValidator.evaluateTurningSpace(
+            id: try turningID(),
+            center: try Support.point(Support.inchesFromMeters(center.x), Support.inchesFromMeters(center.z)),
+            in: scene
+        )
+        guard let measurement = Support.assertEvaluated(result, color: .green, label: .pass) else {
+            return
+        }
+        XCTAssertEqual(measurement.intrusions, [])
+    }
 }
