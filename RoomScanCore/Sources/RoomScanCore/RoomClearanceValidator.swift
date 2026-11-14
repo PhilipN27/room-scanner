@@ -16,6 +16,10 @@ import Foundation
 ///   `RoomArchitecturalPlanGeometry.areaTolerance`) and lies inside the room outline.
 /// - A workflow lane is the closest distance between a pharmacist bench and one drug bay or
 ///   will-call rack, measured polygon to polygon.
+/// - Public-route bands and workflow-lane minima compare the measured canonical-meter value
+///   directly with the exact threshold. No length tolerance is added to a width or distance, so a
+///   positive shortfall below a threshold is never approved. Length and area tolerances only govern
+///   topology and degeneracy, such as touching edges and zero-width gauges.
 /// - A swing is the 90 degree sweep of each leaf. It collides when its area overlaps any obstruction
 ///   or another door's sweep by more than the area tolerance.
 public enum RoomClearanceValidator {
@@ -65,25 +69,31 @@ public enum RoomClearanceValidator {
                 }
             }
         }
-        guard let clearance = best, clearance.width > Geometry.lengthTolerance else {
+        guard let clearance = best, clearance.width > 0 else {
             return notEvaluated(subject, .noClearance, "The route has zero clear width.")
         }
         return .evaluated(subject, routeMeasurement(clearance))
     }
 
+    /// The public-route band for a clear width in canonical meters. Each threshold is compared
+    /// directly. A width equal to a threshold belongs to the higher band, and no tolerance is added
+    /// to the width, so no geometric tolerance can move it across a band.
+    static func publicRouteBand(widthMeters width: Double) -> (color: RoomClearanceColor, label: RoomClearanceLabel) {
+        if width < RoomClearanceThresholds.publicRouteMinimumMeters {
+            return (.red, .minimumFailure)
+        }
+        if width < RoomClearanceThresholds.publicRouteWarningMeters {
+            return (.amber, .minimumCompliant)
+        }
+        if width < RoomClearanceThresholds.publicRouteOptimalMeters {
+            return (.amber, .warning)
+        }
+        return (.green, .optimal)
+    }
+
     private static func routeMeasurement(_ clearance: Clearance) -> RoomClearanceMeasurement {
         let width = clearance.width
-        let tolerance = Geometry.lengthTolerance
-        let (color, label): (RoomClearanceColor, RoomClearanceLabel)
-        if width + tolerance < RoomClearanceThresholds.publicRouteMinimumMeters {
-            (color, label) = (.red, .minimumFailure)
-        } else if width + tolerance < RoomClearanceThresholds.publicRouteWarningMeters {
-            (color, label) = (.amber, .minimumCompliant)
-        } else if width + tolerance < RoomClearanceThresholds.publicRouteOptimalMeters {
-            (color, label) = (.amber, .warning)
-        } else {
-            (color, label) = (.green, .optimal)
-        }
+        let (color, label) = publicRouteBand(widthMeters: width)
         return RoomClearanceMeasurement(
             color: color,
             label: label,
@@ -239,7 +249,7 @@ public enum RoomClearanceValidator {
         guard let pair = closest, pair.distance.isFinite else {
             return notEvaluated(subject, .missingLaneGeometry, "The lane between \(benchID.rawValue) and \(rackID.rawValue) has no measurable gap.")
         }
-        let passed = pair.distance + Geometry.lengthTolerance >= requirement.minimumMeters
+        let passed = workflowLanePasses(distanceMeters: pair.distance, minimumMeters: requirement.minimumMeters)
         return .evaluated(subject, RoomClearanceMeasurement(
             color: passed ? .green : .red,
             label: passed ? .pass : .minimumFailure,
@@ -249,6 +259,12 @@ public enum RoomClearanceValidator {
             segments: [RoomClearanceSegment(start: pair.first, end: pair.second)],
             polygons: benchBodies + rackBodies
         ))
+    }
+
+    /// Whether a measured lane separation in canonical meters meets the configured minimum. The
+    /// minimum itself passes, and any shortfall fails. No tolerance is added to the distance.
+    static func workflowLanePasses(distanceMeters: Double, minimumMeters: Double) -> Bool {
+        distanceMeters >= minimumMeters
     }
 
     // MARK: Swings

@@ -3910,3 +3910,79 @@ Limits and open items:
 - Results are not connected to the app UI, persistence reports, or screenshots yet.
 - Test scenes never use a T junction (note 7). The validator's T-junction rejection
   stays covered by the existing wall-graph tests.
+
+## 2026-11-14 — ArchViz Milestone 1 exact clearance thresholds (`m1-clearance-exact-thresholds`)
+
+Scope is VAL-CORE-025 and VAL-CORE-028 in `RoomScanCore` only. The change
+removes the decision tolerance from public-route bands and workflow-lane minima.
+It adds canonical-meter decision functions, boundary tests, and this record. The
+app, PBX, `HostedService/`, publication V1, `Package.swift`, and CI did not change.
+Earlier entries stay as written. This entry supersedes their statements about the
+route tolerance where they conflict.
+
+- Public-route bands call `RoomClearanceValidator.publicRouteBand(widthMeters:)`.
+  Each threshold is compared directly with the measured width in meters. The
+  previous code compared `width + 1e-9 m` with each threshold. That tolerance
+  could approve a shortfall of up to one nanometer.
+- Workflow lanes call `RoomClearanceValidator.workflowLanePasses(distanceMeters:minimumMeters:)`.
+  A distance equal to the configured minimum passes. Any shortfall is red minimum
+  failure. The previous code added `1e-9 m` to the distance.
+- The zero-width guard now rejects only a width that is not above zero. A touching
+  seam still returns `noClearance`. A positive width below one nanometer is now
+  red minimum failure instead of `noClearance`.
+- Topology checks keep their tolerances: touching-edge classification, zero-length
+  legs, zero-length segments, ray ties, and area thresholds. None of them moves a
+  route width or lane distance across a band.
+
+Reconciliation notes:
+
+1. The previous entry recorded mutation M1 as surviving. Its note said no tested
+   width fell on the rounding boundary. The new tests place widths and lane gaps
+   1e-10 m either side of 36, 42, and 48 inches. A restored 1e-9 m tolerance now
+   fails them (see M1 and M2 below).
+2. Exact-boundary behavior at an angled footprint is limited by double precision.
+   A 30 degree bay at a 42 inch gap measures about 4.4e-16 m below the limit, so
+   direct comparison reports red. The earlier test expected green there. The
+   rewritten test checks the decisions 1e-10 m either side and the measured
+   separation to 1e-12 m. A quarter-turned bay, whose corners round exactly,
+   passes at exactly 42 and 48 inches. Angled exact-boundary acceptance is not
+   claimed.
+3. The validator's public constants are unchanged. `publicRouteBand` and
+   `workflowLanePasses` are internal decision functions. The tests reach them
+   through `@testable import RoomScanCore`.
+
+Commands run from the repository root on macOS. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-clearance-exact-thresholds/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearance(Route\|WorkflowLane\|TurningSpace\|Swing\|Disclaimer\|ExactThreshold)Tests'` | 0 | 68 tests, 0 failures (`focused-run-1.log`). Includes 4 new canonical-meter tests, 2 new route geometry tests, and 3 new lane tests. |
+| `swift test` (full Core suite, final tree) | 0 | 733 tests, 0 failures, no compiler warnings (`full-swift-test.log`). The previous entry recorded 724 tests. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-verify.log`). No PBX change was needed. |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Red and mutation controls. The HEAD control ran the new geometry tests against
+the original `RoomClearanceValidator.swift` from commit `402e9f6`. The file was
+copied first, then restored and confirmed byte-identical. Mutation controls
+changed one tolerant comparison in the current file, ran the route, lane, and
+exact-threshold tests, and restored the file byte-identical:
+
+| Control | Change | Result |
+| --- | --- | --- |
+| HEAD | Original tolerant validator with the new geometry tests | 22 failures in 6 tests. Route 1e-10 m shortfalls and lane 1e-10 m shortfalls fail (`head-red-run.log`). |
+| M1 | `width + lengthTolerance < minimum` in the route minimum band | 7 failures in 31 tests: 4 in the canonical-meter band test, 3 in the 1e-10 m route geometry test (`mutation-logs/M1-route-minimum-tolerance.log`). |
+| M2 | `distance + lengthTolerance >= minimum` in the lane minimum | 45 failures in 31 tests across the lane shortfall, exact-threshold, and quarter-turn tests (`mutation-logs/M2-lane-minimum-tolerance.log`). |
+
+Evidence tier. macOS Core XCTest, mutation controls on the repository file with
+byte-identical restores, and the static scaffold check. No Xcode app build,
+Simulator, physical device, or live-provider run was performed. The app does not
+reference these types, and no app or PBX file changed, so the unsigned iOS build
+was not required.
+
+Limits:
+
+- Angled footprints are limited by double precision, as note 2 records. Their
+  decisions near a boundary are not guaranteed to match the exact real-number
+  separation.
+- Route widths along round columns still use numerical refinement within each
+  station interval, as the clearance-engine entry records.

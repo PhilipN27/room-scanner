@@ -88,15 +88,53 @@ final class RoomClearanceWorkflowLaneTests: XCTestCase {
     // MARK: Angled footprints
 
     func testRotatedBayIsMeasuredAtItsTrueCornerSeparation() throws {
-        // At 30 degrees, the nearest bay corner is not the center of an edge. Its separation to the bench
-        // face is exactly the requested gap, so 42 inches passes and 41.5 inches fails.
-        let passing = try laneScene(gapInches: 42, rotationDegrees: 30)
+        // At 30 degrees, the nearest bay corner is not the center of an edge. Its coordinates carry
+        // double rounding, measured at 2e-16 to 7e-16 m for gaps near 42 inches, so an exact 42 inch
+        // gap cannot be placed reliably. The decision is therefore checked at 1e-10 m either side of
+        // the minimum, and the measured separation is checked against the requested gap at 1e-12 m.
+        let minimumMeters = try requirement(42).minimumMeters
+        let passing = try laneScene(gapInches: (minimumMeters + 1e-10) / 0.0254, rotationDegrees: 30)
         let pass = Support.assertEvaluated(try evaluate(passing, minimum: 42), color: .green, label: .pass)
-        try Support.assertMeters(pass?.measuredMeters ?? -1, inches: 42)
+        XCTAssertEqual(pass?.measuredMeters ?? -1, minimumMeters + 1e-10, accuracy: 1e-12)
 
-        let failing = try laneScene(gapInches: 41.5, rotationDegrees: 30)
+        let failing = try laneScene(gapInches: (minimumMeters - 1e-10) / 0.0254, rotationDegrees: 30)
         let fail = Support.assertEvaluated(try evaluate(failing, minimum: 42), color: .red, label: .minimumFailure)
-        try Support.assertMeters(fail?.measuredMeters ?? -1, inches: 41.5)
+        XCTAssertEqual(fail?.measuredMeters ?? -1, minimumMeters - 1e-10, accuracy: 1e-12)
+    }
+
+    func testQuarterTurnedBayPassesAtExactConfiguredMinimumAndFailsOneTenthNanometerShort() throws {
+        // A 90 degree turn places the corners on the axes, so their coordinates round exactly and the
+        // configured minimum itself is a valid boundary for a rotated footprint.
+        for minimum in [42.0, 48.0] {
+            let minimumMeters = try requirement(minimum).minimumMeters
+            let exact = try laneScene(gapInches: minimum, rotationDegrees: 90)
+            let pass = Support.assertEvaluated(try evaluate(exact, minimum: minimum), color: .green, label: .pass)
+            XCTAssertEqual(pass?.measuredMeters ?? -1, minimumMeters, accuracy: 1e-12, "minimum \(minimum)")
+
+            let short = try laneScene(gapInches: (minimumMeters - 1e-10) / 0.0254, rotationDegrees: 90)
+            _ = Support.assertEvaluated(try evaluate(short, minimum: minimum), color: .red, label: .minimumFailure)
+        }
+    }
+
+    func testOneTenthNanometerShortOfEachConfiguredMinimumIsRed() throws {
+        for minimum in [42.0, 48.0] {
+            let minimumMeters = try requirement(minimum).minimumMeters
+            let scene = try laneScene(gapInches: (minimumMeters - 1e-10) / 0.0254)
+            let result = try evaluate(scene, minimum: minimum)
+            guard let measurement = Support.assertEvaluated(result, color: .red, label: .minimumFailure) else {
+                continue
+            }
+            XCTAssertEqual(measurement.measuredMeters, minimumMeters - 1e-10, accuracy: 1e-12, "minimum \(minimum)")
+        }
+    }
+
+    func testOneTenthNanometerAboveEachConfiguredMinimumPasses() throws {
+        for minimum in [42.0, 48.0] {
+            let minimumMeters = try requirement(minimum).minimumMeters
+            let scene = try laneScene(gapInches: (minimumMeters + 1e-10) / 0.0254)
+            let result = try evaluate(scene, minimum: minimum)
+            _ = Support.assertEvaluated(result, color: .green, label: .pass)
+        }
     }
 
     // MARK: Reports

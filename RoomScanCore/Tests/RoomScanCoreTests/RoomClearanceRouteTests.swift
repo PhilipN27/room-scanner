@@ -86,6 +86,42 @@ final class RoomClearanceRouteTests: XCTestCase {
         try Support.assertMeters(wide?.measuredMeters ?? -1, inches: 47.6)
     }
 
+    func testGeometricGapOneTenthNanometerBelowEachBoundaryFailsItsBand() throws {
+        // Canonical meters: 36, 42, and 48 inches are 0.9144, 1.0668, and 1.2192 m. Each gap is built
+        // 1e-10 m below its boundary, which no length tolerance may approve.
+        let cases: [(boundary: Double, color: RoomClearanceColor, label: RoomClearanceLabel)] = [
+            (0.9144, .red, .minimumFailure),
+            (1.0668, .amber, .minimumCompliant),
+            (1.2192, .amber, .warning)
+        ]
+        for testCase in cases {
+            let clearInches = (testCase.boundary - 1e-10) / 0.0254
+            let (scene, route) = try gapRoom(clearInches: clearInches)
+            let result = try evaluate(scene, route)
+            guard let measurement = Support.assertEvaluated(result, color: testCase.color, label: testCase.label) else {
+                continue
+            }
+            XCTAssertEqual(measurement.measuredMeters, testCase.boundary - 1e-10, accuracy: 1e-12, "boundary \(testCase.boundary)")
+        }
+    }
+
+    func testGeometricGapOneTenthNanometerAboveEachBoundaryEntersTheHigherBand() throws {
+        let cases: [(boundary: Double, color: RoomClearanceColor, label: RoomClearanceLabel)] = [
+            (0.9144, .amber, .minimumCompliant),
+            (1.0668, .amber, .warning),
+            (1.2192, .green, .optimal)
+        ]
+        for testCase in cases {
+            let clearInches = (testCase.boundary + 1e-10) / 0.0254
+            let (scene, route) = try gapRoom(clearInches: clearInches)
+            let result = try evaluate(scene, route)
+            guard let measurement = Support.assertEvaluated(result, color: testCase.color, label: testCase.label) else {
+                continue
+            }
+            XCTAssertEqual(measurement.measuredMeters, testCase.boundary + 1e-10, accuracy: 1e-12, "boundary \(testCase.boundary)")
+        }
+    }
+
     // MARK: Angled and concave obstructions (VAL-CORE-025, VAL-CORE-026)
 
     func testRotatedColumnLimitsWidthAtItsNearestCorner() throws {
