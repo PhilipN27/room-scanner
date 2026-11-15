@@ -6081,3 +6081,99 @@ Limits, reported rather than hidden:
 - Only one mutation (the guard clause) was run. The on-line and opposite-side endpoint paths were not mutated.
 - Evidence tier: macOS SwiftPM XCTest for RoomScanCore only. No app target, PBX, Simulator, device, or hosted evidence
   is claimed.
+
+## 2026-11-15 — ArchViz Milestone 1 radial circle conflict fix (`m1-route-radial-circle-conflict-fix`)
+
+Scrutiny round 4 finding M1R4-B2. `axisCircleMatches` considered only circles whose center shared the endpoint's
+fixed coordinate. A circle that an endpoint met radially, but whose center sat off the candidate axis, was skipped. The
+endpoint kept its exact polygon coordinate, so a column whose stored `center - radius` lay on the face line produced
+false green. The reproduction is a 16.25 inch round column centered at (100, 88.125) inches, above a lower face whose
+top is 32 inches and an upper face whose bottom is 80 inches. Its stored `cz - r - bottom` is -16 units of 2^-59 m,
+about -2.8e-17 m. At station offsets 1e-9, 1.4e-9, and 1.8e-9 m, both signs, HEAD returned green/optimal with a point
+enclosure. The exact width there is below 1.2192 m, so green was false.
+
+Change (`RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`, 36 insertions, 30 deletions):
+
+- `axisCircleMatches` now matches every circle whose endpoint-to-center distance minus radius has magnitude at most
+  `rootUncertainty`, regardless of the center's fixed coordinate. A circle outside that bound does not participate.
+- `exactFree` is computed only for an exactly coaxial match, meaning the center's fixed coordinate equals the
+  endpoint's exactly. An off-axis match has `exactFree` nil, so it always conflicts, even when its on-axis extremum
+  equals the polygon coordinate.
+- A conflicted endpoint keeps its original coordinates and loses exact-provenance privileges. Its enclosure is the
+  conservative hull of the polygon point and every matching circle's directed extent. No rounded square-root
+  coordinate is introduced, and matching does not depend on shape order or IDs.
+- Stale on-axis-only doc comments were updated: `Result`, `coordinateInterval`, `AxisResolution`,
+  `resolvedAxisChord`, `AxisCircleMatch`, `axisCircleMatches`, and `exactAxisChord`.
+
+Test-only oracle (`RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSquaredLengthOracle.swift`, 48 insertions) adds
+`signOfUnitSquareSum` and `compareCircleChord`. The second returns the sign of
+`(cz - sqrt(r² - offset²) - lowTop) - bound` with no square root, using 128-bit unit squares and nil for off-grid or
+overflowing setup. Its three self-tests are in `RoomClearanceSquaredLengthOracleTests.swift`.
+
+New tests (`RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceRadialCircleConflictTests.swift`, 5 cases, all new; each
+runs in all 8 variants: transposed frame, reversed holes, renamed IDs, mirrored route):
+
+- `testRoundFourStationSweepFailsClosedInEveryVariant`: offsets 0, ±5e-10, ±1e-9, ±1.4e-9, ±1.8e-9, ±2e-9, and ±5e-9.
+  Every variant returns uncertainWidth with a non-point enclosure. The lower bound does not exceed `cz - r - lowTop`
+  and lies below 1.2192. The upper bound reaches `min(L, F)`, decided exactly by the oracle.
+- `testFormerlyGreenStationsAreProvenBelowOptimalAndFailClosed`: offsets ±1e-9, ±1.4e-9, and ±1.8e-9, where the oracle
+  proves `L(offset) < 1.2192` exactly. Every variant fails closed.
+- `testOffAxisExactEqualCircleConflictsAtItsPolygonEndpoint`: `resolvedAxisChord` reports `hasConflictingCircle`, not
+  exact, no exact provenance, and original endpoints, for ±1e-9 and ±5e-9 in every variant. The verdict is either
+  uncertainWidth or a green point at exactly 1.2192 m, never amber or red.
+- `testCoaxialExactEqualCircleStillBandsGreenInEveryVariant`: the exact center-line chord is exact with no conflict,
+  and every variant bands green with a point enclosure, as before.
+- `testDistantCircleOutsideRootUncertaintyKeepsExactPolygonBand`: a circle 1e-6 m above the face does not participate,
+  so the off-axis polygon chord stays a green point.
+
+Red and mutation controls. The final test files were run against HEAD production sources, and each mutation was applied
+to the fixed file and then restored from a byte-verified backup. The fixed file's sha256 is
+`2faa636860a269b5bcaa21d607788cdeb13ff97560ac0098dc82bfb4d5452b8e` before and after the mutation runs.
+
+| Control | Exit | Executed / failures | Result |
+| --- | --- | --- | --- |
+| Final tests on HEAD production (`red-final-head-production.log`) | 1 | 14 / 768 | The sweep, formerly-green, and off-axis control tests fail. The coaxial, distant, and 9 oracle tests pass. |
+| Mutation (a): center-axis filter restored in `axisCircleMatches` (`mutation-a-axis-filter.log`) | 1 | 14 / 768 | The same three tests fail. The coaxial, distant, and oracle tests pass. |
+| Mutation (b): `exactFree` computed for off-axis matches, so the coaxial condition is removed (`mutation-b-coaxial-exactfree.log`) | 1 | 14 / 192 | Only `testOffAxisExactEqualCircleConflictsAtItsPolygonEndpoint` fails. |
+
+Mutation (b) is detected only at the resolution level. Its failures are `hasConflictingCircle`, `isExact`, and
+`hasExactProvenance` for each of the 32 runs, logged twice each. The end-to-end verdict assertions still pass under it,
+because the exact width is 1.2192 m and an independent exact witness accepts either permitted verdict. See Limits.
+
+Earlier HEAD red run (`red-focused.log`, an older version of the off-axis test) also failed the sweep and formerly-green
+tests. The guard had been red before the fix.
+
+Commands from the repository root. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-radial-circle-conflict-fix/`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --scratch-path <readiness>/build --filter 'RoomClearanceRadialCircleConflictTests\|RoomClearanceSquaredLengthOracleTests'` (final tree) | 0 | 14 executed, 0 failures (`fix-focused-rerun2.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 964 executed, 0 failures, 309.4 s. This is the 956 baseline plus 8 new cases (`full-core-after-fix.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`unittest-scripts.log`) |
+| `git diff --check` | 0 | No output (`diff-check.log`) |
+
+Evidence tier: macOS SwiftPM XCTest for RoomScanCore only. The repository has no native app or PBX change, and this
+feature claims no app target, Simulator, device, or hosted evidence.
+
+Limits, reported rather than hidden:
+
+- At +5e-9 m, HEAD returned green, and that green was exact. The arc clears the face there, so the exact width is
+  1.2192 m. The fixed engine returns uncertainWidth. `expectedBehavior` requires uncertainWidth for formerly green
+  round-4 cases, so this is spec-mandated. It conflicts with the architecture's rule that a provably exact threshold
+  result must not be relabeled uncertain. Certifying the arc clearance exactly would resolve that, and it is a follow-up.
+- The off-axis exact-equal control's end-to-end verdict is masked. For negative offsets the column's bottom point lies on
+  the leg, so an exact crosscut at 1.2192 m exists. For positive offsets the logged witness lies within about 2e-9 m of
+  that point. It comes from the limit path, and it is not an ordinary crossing. The exact width is 1.2192 m at every
+  station, so green there is correct. The control therefore checks the conflict at
+  the resolution level, and it accepts only uncertainWidth or an exact green point. The first version of the control
+  expected uncertainWidth everywhere, and that expectation was wrong. It was corrected after exact analysis, and the
+  deviation is recorded in the feature handoff.
+- The positive-offset witness depends on the closure-limit path. That path belongs to the supporting-line sub-tolerance
+  work, tracked by `m1-route-supporting-line-subtolerance-fix`, and this change does not touch it.
+- Mutation (a) restores the on-axis filter in the matching guard. It is not a byte copy of HEAD, because HEAD's
+  `exactFree` branch also differs. The HEAD red run covers the exact HEAD behavior.
+- `RoomClearanceCrosscut.isFreeCrosscut` still uses rounded intersection quotients on the ordinary path, unchanged.
+- The full suite took 309.4 s in this run, against 306.7 s in the prior reconciliation.

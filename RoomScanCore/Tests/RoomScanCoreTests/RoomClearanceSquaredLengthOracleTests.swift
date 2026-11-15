@@ -63,4 +63,60 @@ final class RoomClearanceSquaredLengthOracleTests: XCTestCase {
         XCTAssertEqual(Squared.band(from: origin, to: horizontal(1.2192.nextDown)), .amberWarning)
         XCTAssertEqual(Squared.band(from: origin, to: horizontal(1.2192)), .green)
     }
+
+    /// The circle-chord comparison is exact at a tie. With r = 1.25 and offset 0.75, the lower arc sits exactly one unit
+    /// below the center, so the chord `cz - sqrt(r² - offset²) - lowTop` is exactly 1.5 for cz = 3 and lowTop = 0.5.
+    func testCircleChordComparisonIsExactAtTiesAndSignedOffEachSide() {
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 1.5), 0)
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: -0.75, lowTop: 0.5, bound: 1.5), 0)
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 1.5.nextUp), -1)
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 1.5.nextDown), 1)
+        // A bound above `cz - lowTop` makes the rise minus the bound negative, so the chord is below it.
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 2.75), -1)
+        // At 2.5 the rise minus the bound is zero, so the sign follows `A² + offset² - r²`, which is negative here.
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 2.5), -1)
+        XCTAssertEqual(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 0.25), 1)
+    }
+
+    /// Off-grid offsets and bounds, offsets beyond the radius, and a negative radius are rejected, never rounded.
+    func testCircleChordComparisonRejectsOffGridAndOutOfRangeSetup() {
+        XCTAssertNil(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 1e-30, lowTop: 0.5, bound: 1.5))
+        XCTAssertNil(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 0.75, lowTop: 0.5, bound: 1e-30))
+        XCTAssertNil(Squared.compareCircleChord(centerZ: 3, radius: 1.25, stationOffset: 2, lowTop: 0.5, bound: 1.5))
+        XCTAssertNil(Squared.compareCircleChord(centerZ: 3, radius: -1.25, stationOffset: 0, lowTop: 0.5, bound: 1.5))
+    }
+
+    /// Away from ties, the square-root-free sign matches a double evaluation of the same chord, which is accurate to
+    /// about 1e-15 at these magnitudes. The check covers the round-4 column and station offsets of both signs. Each
+    /// offset is a difference of stored doubles, as the route stations are, so it lies on the oracle grid.
+    func testCircleChordComparisonAgreesWithDoubleEvaluationAwayFromTies() throws {
+        let centerZ = try RoomArchitecturalUnits.meters(fromInches: 88.125)
+        let radius = try RoomArchitecturalUnits.meters(fromInches: 16.25) / 2
+        let lowTop = try RoomArchitecturalUnits.meters(fromInches: 32)
+        let station = try RoomArchitecturalUnits.meters(fromInches: 100)
+        var offsets: [Double] = [0]
+        for eps in [1e-9, 1.8e-9, 5e-9] {
+            offsets += [(station + eps) - station, (station - eps) - station]
+        }
+        offsets += [0.25 * radius, -0.25 * radius]
+        var checked = 0
+        for offset in offsets {
+            XCTAssertNotNil(Squared.compareCircleChord(centerZ: centerZ, radius: radius, stationOffset: offset, lowTop: lowTop, bound: 1.2192), "offset \(offset) is on grid")
+            for step in -8...8 {
+                let bound = 1.2192 + Double(step) * 0x1p-30
+                let chord = centerZ - (radius * radius - offset * offset).squareRoot() - lowTop
+                guard abs(chord - bound) > 1e-12 else {
+                    continue
+                }
+                let expected = chord < bound ? -1 : 1
+                XCTAssertEqual(
+                    Squared.compareCircleChord(centerZ: centerZ, radius: radius, stationOffset: offset, lowTop: lowTop, bound: bound),
+                    expected,
+                    "offset \(offset), bound \(bound)"
+                )
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 100)
+    }
 }

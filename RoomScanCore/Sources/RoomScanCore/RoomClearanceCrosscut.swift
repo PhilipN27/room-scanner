@@ -52,7 +52,7 @@ enum RoomClearanceCrosscut {
         /// A closed interval that contains the exact minimum width. It is a single point when every valid
         /// candidate is exact. It widens by rounding: one unit in the last place for an axis chord whose stored-double
         /// subtraction is not exact, and `rootUncertainty` for every other candidate that is not proven exact, angled
-        /// chords included. A chord with a conflicting circle on its axis also spans that circle's directed extent.
+        /// chords included. A chord with a conflicting circle also spans the directed extent of every circle that it meets radially.
         let lowerBoundMeters: Double
         let upperBoundMeters: Double
         /// True when the witness is a closure-limit segment. It is either collinear with a leg's supporting line or a
@@ -143,9 +143,9 @@ enum RoomClearanceCrosscut {
 
     /// A closed interval that contains an endpoint's exact coordinate along `axis`, or nil when none is known. The
     /// coordinate is exact when `proven` says so, or when the endpoint is a polygon vertex or an edge point whose
-    /// constant coordinate is `axis`. An exact coordinate stands alone only when no conflicting circle sits on the
-    /// candidate axis. Otherwise the interval is the hull of the exact point, when there is one, and the directed
-    /// `center ± radius` extent of every circle that the endpoint meets within `rootUncertainty`. Identical circles give
+    /// constant coordinate is `axis`. An exact coordinate stands alone only when no conflicting circle meets the endpoint.
+    /// Otherwise the interval is the hull of the exact point, when there is one, and the directed `center ± radius`
+    /// extent of every circle that the endpoint meets radially within `rootUncertainty`, coaxial or not. Identical circles give
     /// the same extent, and the hull never depends on shape order. A conflicting circle's true boundary can be the
     /// shorter one, so the hull keeps it inside the enclosure.
     private static func coordinateInterval(
@@ -202,9 +202,9 @@ enum RoomClearanceCrosscut {
     /// agree within `rootUncertainty`, so the axis rule governs the chord even when its exactness is not proven.
     /// `hasExactProvenance` is true when both endpoints are exact points of the geometry, a polygon point or an exact
     /// circle point, so only the transverse or subtraction proof failed. Otherwise the endpoints are unchanged.
-    /// `hasConflictingCircle` is true when a polygon endpoint on the candidate axis meets a circle whose exact
-    /// `center ± radius` differs from it or has a residual. Such a chord is never exact, keeps its candidate coordinates,
-    /// and has no exact-provenance subtraction privilege.
+    /// `hasConflictingCircle` is true when a polygon endpoint meets a circle radially that is off-axis, or that is coaxial
+    /// with an exact `center ± radius` differing from the polygon coordinate or carrying a residual. Such a chord is never
+    /// exact, keeps its candidate coordinates, and has no exact-provenance subtraction privilege.
     struct AxisResolution {
         let first: Point
         let second: Point
@@ -221,16 +221,18 @@ enum RoomClearanceCrosscut {
     /// - the fixed coordinates are identical, so the chord has no transverse component;
     /// - each endpoint has eligible provenance: a polygon vertex, a point on an axis-aligned polygon edge whose free
     ///   coordinate is that edge's constant, or the boundary point of one unique circle with an exact `center ± radius`;
-    /// - every circle on the candidate axis that a polygon endpoint meets agrees with it exactly: its exact
-    ///   `center ± radius` equals the polygon coordinate, with no residual;
+    /// - every circle that a polygon endpoint meets radially agrees with it exactly: each such circle is exactly coaxial,
+    ///   and its exact `center ± radius` equals the polygon coordinate, with no residual;
     /// - the free-coordinate subtraction is exact, by compensated arithmetic. Polygon-only chords get the same proof.
     ///
-    /// Polygon provenance is not enough by itself. A polygon endpoint that a conflicting circle on the candidate axis
-    /// meets is not certified, whatever the shape order. The chord keeps its candidate coordinates, is not exact, has no
-    /// exact-provenance subtraction privilege, and reports `hasConflictingCircle`, so its enclosure spans the polygon
-    /// point and the circle extents. Only an endpoint without polygon provenance may be replaced by a circle point, and
-    /// only when exactly one circle matches it. Several matches decline reconstruction in any order. A chord that fails
-    /// a proof keeps its endpoints, is not exact, and keeps a rounding bound.
+    /// Polygon provenance is not enough by itself. A polygon endpoint that any circle meets radially, coaxial or not, is
+    /// not certified, whatever the shape order. An off-axis circle has no exact `center ± radius` on the candidate axis,
+    /// so it always conflicts, even when its on-axis extremum happens to equal the polygon coordinate. The chord keeps its
+    /// candidate coordinates, is not exact, has no exact-provenance subtraction privilege, and reports
+    /// `hasConflictingCircle`, so its enclosure spans the polygon point and every matching circle's extent. Only an
+    /// endpoint without polygon provenance may be replaced by a circle point, and only when exactly one circle matches it
+    /// and that circle is exactly coaxial. Several matches decline reconstruction in any order. A chord that fails a
+    /// proof keeps its endpoints, is not exact, and keeps a rounding bound.
     static func resolvedAxisChord(_ connector: Connector, shapes: [RoomClearanceShape]) -> AxisResolution {
         let axes = [PlanAxis.x, PlanAxis.z].filter { fixed in
             abs(connector.first.coordinate(fixed) - connector.second.coordinate(fixed)) <= rootUncertainty
@@ -249,40 +251,44 @@ enum RoomClearanceCrosscut {
         )
     }
 
-    /// A circle on the candidate axis that an endpoint meets. Its center shares the endpoint's fixed coordinate, and the
-    /// endpoint lies on its boundary along the free coordinate, both within `rootUncertainty`. `exactFree` is the exact
-    /// `center ± radius` on the endpoint's side of the center, or nil when that sum has a compensated residual.
+    /// A circle that an endpoint meets radially: the endpoint's distance to the center differs from the radius by at most
+    /// `rootUncertainty`. The center may sit off the candidate axis. `exactFree` is the exact `center ± radius` on the
+    /// endpoint's side of the center. It is nil unless the circle is exactly coaxial with the endpoint, and nil also
+    /// when that sum has a compensated residual. Only an exactly coaxial match can supply an exact free coordinate.
     private struct AxisCircleMatch {
         let center: Point
         let exactFree: Double?
     }
 
-    /// The circles on the candidate axis that `endpoint` meets, in shape order. Every match counts, exact or not.
+    /// The circles that `endpoint` meets radially, in shape order. Every match counts, coaxial or not, exact or not.
+    /// A circle outside the radial bound does not participate at all.
     private static func axisCircleMatches(of endpoint: Point, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> [AxisCircleMatch] {
         let free = fixed.other
         var matches: [AxisCircleMatch] = []
         for shape in shapes {
             guard case let .circle(center, radius, _) = shape,
-                  abs(center.coordinate(fixed) - endpoint.coordinate(fixed)) <= rootUncertainty
+                  abs(Geometry.distance(endpoint, center) - radius) <= rootUncertainty
             else {
                 continue
             }
-            let offset = endpoint.coordinate(free) - center.coordinate(free)
-            guard abs(abs(offset) - radius) <= rootUncertainty else {
-                continue
+            var exactFree: Double?
+            if center.coordinate(fixed) == endpoint.coordinate(fixed) {
+                let offset = endpoint.coordinate(free) - center.coordinate(free)
+                let signedRadius = offset >= 0 ? radius : -radius
+                let centerFree = center.coordinate(free)
+                exactFree = RoomClearanceDoubleDouble.isExactSum(centerFree, signedRadius) ? centerFree + signedRadius : nil
             }
-            let signedRadius = offset >= 0 ? radius : -radius
-            let centerFree = center.coordinate(free)
-            let exactFree = RoomClearanceDoubleDouble.isExactSum(centerFree, signedRadius) ? centerFree + signedRadius : nil
             matches.append(AxisCircleMatch(center: center, exactFree: exactFree))
         }
         return matches
     }
 
-    /// The chord resolved along one fixed axis. A polygon endpoint keeps its point only when every circle on the axis
-    /// that it meets agrees with it exactly. Otherwise the chord conflicts and keeps its candidate coordinates. An
-    /// endpoint without polygon provenance takes the exact point of its one matching circle, when that point is exact.
-    /// The chord is exact only when the transverse and subtraction proofs also hold.
+    /// The chord resolved along one fixed axis. A polygon endpoint keeps its point only when every circle that it meets
+    /// radially agrees with it exactly. An off-axis match never agrees, so it conflicts, and so does a coaxial match whose
+    /// exact `center ± radius` differs from the polygon coordinate or has a residual. A conflict keeps the candidate
+    /// coordinates. An endpoint without polygon provenance takes the exact point of its one matching circle, when that
+    /// circle is exactly coaxial and that point is exact. The chord is exact only when the transverse and subtraction
+    /// proofs also hold.
     private static func exactAxisChord(_ connector: Connector, fixed: PlanAxis, shapes: [RoomClearanceShape]) -> AxisResolution {
         let free = fixed.other
         var endpoints: [Point] = []

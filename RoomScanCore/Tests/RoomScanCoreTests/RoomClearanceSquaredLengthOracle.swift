@@ -115,6 +115,54 @@ enum RoomClearanceSquaredLengthOracle {
         return .green
     }
 
+    /// The sign of `a² + b² - c²` for values in units. Each square is a full 128-bit product, so no step overflows
+    /// for magnitudes below 2^63 units. Nil only when the checked sum does not fit.
+    static func signOfUnitSquareSum(_ a: Int64, _ b: Int64, minusSquareOf c: Int64) -> Int? {
+        guard let sum = Wide(square: a.magnitude).adding(Wide(square: b.magnitude)) else {
+            return nil
+        }
+        let limit = Wide(square: c.magnitude)
+        if sum < limit {
+            return -1
+        }
+        return sum == limit ? 0 : 1
+    }
+
+    /// The sign of `(centerZ - sqrt(radius² - stationOffset²) - lowTop) - bound`, decided without a square root.
+    ///
+    /// This is the length of the chord from a lower top at `lowTop` up to a circle's lower arc at station offset
+    /// `stationOffset` from the center line. With `A = centerZ - lowTop - bound`, the chord minus the bound has the sign
+    /// of `A - sqrt(radius² - stationOffset²)`. That sign is -1 when `A < 0`. Otherwise it is the sign of
+    /// `A² + stationOffset² - radius²`, because both sides are nonnegative. Nil when a value is off grid, when
+    /// `|stationOffset| > radius`, or when an intermediate difference overflows.
+    static func compareCircleChord(
+        centerZ: Double,
+        radius: Double,
+        stationOffset: Double,
+        lowTop: Double,
+        bound: Double
+    ) -> Int? {
+        guard let center = Oracle.units(centerZ),
+              let radiusUnits = Oracle.units(radius),
+              let offset = Oracle.units(stationOffset),
+              let low = Oracle.units(lowTop),
+              let limit = Oracle.units(bound),
+              radiusUnits >= 0,
+              offset.magnitude <= radiusUnits.magnitude
+        else {
+            return nil
+        }
+        let (rise, riseOverflow) = center.subtractingReportingOverflow(low)
+        let (difference, differenceOverflow) = rise.subtractingReportingOverflow(limit)
+        guard !riseOverflow, !differenceOverflow else {
+            return nil
+        }
+        guard difference >= 0 else {
+            return -1
+        }
+        return signOfUnitSquareSum(difference, offset, minusSquareOf: radiusUnits)
+    }
+
     /// True when the exact value `units · 2^-59` is a double, which holds when its odd part has at most 53 bits.
     static func isRepresentable(units value: Int64) -> Bool {
         guard value != 0 else {
