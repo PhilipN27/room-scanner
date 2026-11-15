@@ -42,6 +42,20 @@ enum RoomClearanceExactPredicates {
         )
     }
 
+    /// The exact sign of `|point - center|² - radius²`. It is positive when `point` lies strictly outside the circle, zero
+    /// on its boundary, and negative inside. Each coordinate difference, square, and the squared radius is an exact
+    /// expansion, so no rounded distance or double-double value decides the sign.
+    static func squaredDistanceSign(
+        _ point: RoomArchitecturalPlanPoint,
+        center: RoomArchitecturalPlanPoint,
+        radius: Double
+    ) -> Int {
+        let dx = Exact.difference(Exact.expansion(point.x), Exact.expansion(center.x))
+        let dz = Exact.difference(Exact.expansion(point.z), Exact.expansion(center.z))
+        let radiusSquared = Exact.product(Exact.expansion(radius), Exact.expansion(radius))
+        return Exact.sign(Exact.difference(Exact.sum(Exact.product(dx, dx), Exact.product(dz, dz)), radiusSquared))
+    }
+
     /// The exact sign of `(a1 - a0) . (b1 - b0)`.
     static func dotSign(_ a0: Point, _ a1: Point, _ b0: Point, _ b1: Point) -> Int {
         let ax = Exact.difference(a1.x, a0.x)

@@ -89,7 +89,8 @@ enum RoomClearanceCrosscut {
 
     /// The enclosure of a candidate's exact length, as lower and upper bounds in meters.
     ///
-    /// - An exact axis chord has a point enclosure.
+    /// - An exact axis chord has a point enclosure, and so does a conflicted polygon-polygon chord that passes the
+    ///   independent polygon certificate. The raw resolution keeps its conflict either way.
     /// - A chord with exact provenance, no conflicting circle, and a common fixed coordinate has exact length
     ///   `|later - earlier|` on its free coordinate, even when that subtraction is not exact. Compensated arithmetic
     ///   encloses it to one unit in the last place, so the rounding is not a symmetric bound.
@@ -102,7 +103,7 @@ enum RoomClearanceCrosscut {
         length: Double,
         shapes: [RoomClearanceShape]
     ) -> (lower: Double, upper: Double) {
-        if resolution.isExact {
+        if resolution.isExact || hasIndependentPolygonCertificate(resolution, shapes: shapes) {
             return (length, length)
         }
         // A candidate is longer than `tolerance`, so the free axis is the one that carries the length. For an axis
@@ -257,6 +258,7 @@ enum RoomClearanceCrosscut {
     /// when that sum has a compensated residual. Only an exactly coaxial match can supply an exact free coordinate.
     private struct AxisCircleMatch {
         let center: Point
+        let radius: Double
         let exactFree: Double?
     }
 
@@ -278,7 +280,7 @@ enum RoomClearanceCrosscut {
                 let centerFree = center.coordinate(free)
                 exactFree = RoomClearanceDoubleDouble.isExactSum(centerFree, signedRadius) ? centerFree + signedRadius : nil
             }
-            matches.append(AxisCircleMatch(center: center, exactFree: exactFree))
+            matches.append(AxisCircleMatch(center: center, radius: radius, exactFree: exactFree))
         }
         return matches
     }
@@ -365,6 +367,42 @@ enum RoomClearanceCrosscut {
                 let high = max(start.coordinate(fixed), end.coordinate(fixed))
                 if low <= endpoint.coordinate(fixed), endpoint.coordinate(fixed) <= high {
                     return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// The independent polygon certificate. It recovers the exact length of a conflicted axis chord whose endpoints are
+    /// both polygon points, without changing the raw resolution, rebinding an endpoint, or dropping any other candidate.
+    ///
+    /// - Both endpoints have exact polygon provenance along the chord, and their fixed coordinates are identical.
+    /// - The free subtraction is exact by compensated arithmetic, so the length is the stored polygon difference.
+    /// - Every circle that an endpoint meets radially either reconstructs that endpoint exactly, or lies strictly clear
+    ///   of it by an exact-sign squared distance. A rounded distance or double-double sign never proves clearance.
+    ///
+    /// Off-axis circles conflict, so they qualify only through the clearance rule. A strictly inside, boundary, or
+    /// unproven match withdraws the certificate.
+    private static func hasIndependentPolygonCertificate(_ resolution: AxisResolution, shapes: [RoomClearanceShape]) -> Bool {
+        guard resolution.hasConflictingCircle else {
+            return false
+        }
+        for fixed in [PlanAxis.x, PlanAxis.z] where resolution.first.coordinate(fixed) == resolution.second.coordinate(fixed) {
+            let free = fixed.other
+            guard hasExactFreeCoordinate(resolution.first, fixed: fixed, shapes: shapes),
+                  hasExactFreeCoordinate(resolution.second, fixed: fixed, shapes: shapes)
+            else {
+                return false
+            }
+            let later = max(resolution.first.coordinate(free), resolution.second.coordinate(free))
+            let earlier = min(resolution.first.coordinate(free), resolution.second.coordinate(free))
+            guard RoomClearanceDoubleDouble.isExactSum(later, -earlier) else {
+                return false
+            }
+            return [resolution.first, resolution.second].allSatisfy { endpoint in
+                axisCircleMatches(of: endpoint, fixed: fixed, shapes: shapes).allSatisfy { match in
+                    match.exactFree == endpoint.coordinate(free)
+                        || RoomClearanceExactPredicates.squaredDistanceSign(endpoint, center: match.center, radius: match.radius) > 0
                 }
             }
         }

@@ -6177,3 +6177,97 @@ Limits, reported rather than hidden:
   `exactFree` branch also differs. The HEAD red run covers the exact HEAD behavior.
 - `RoomClearanceCrosscut.isFreeCrosscut` still uses rounded intersection quotients on the ordinary path, unchanged.
 - The full suite took 309.4 s in this run, against 306.7 s in the prior reconciliation.
+
+## 2026-11-15 — ArchViz Milestone 1 independent polygon certificate (`m1-route-independent-polygon-certificate-fix`, reconciliation)
+
+Correction of the historical +5e-9 claim. The radial entry above says that at +5e-9 m HEAD's green was exact, with width
+1.2192 m, and its limits say the exact width is 1.2192 m at every station. Both statements are wrong for the round-four
+column. That column is centered at (100, 88.125) inches with radius 8.125 inches, and its stored `cz - r` lies 16 units of
+2^-59 m below the 80 inch face line. A tilted chord from the lower face top to the column's lower arc is shorter than
+1.2192 m by 3.302103e-18 m. The arc endpoint lies 2.02e-9 m from the column's bottom, and the lower endpoint is solved to
+cross the leg at its origin. The witness was checked in 38-digit decimal arithmetic on the stored doubles, and the test
+is `testTiltedArcWitnessIsValidAndShorterThanTheFaceAtPlusFiveNanometers`. HEAD's +5e-9 green therefore reported a point
+at 1.2192 m where the infimum lies 3.3e-18 m lower. The fixed engine returns uncertainWidth at +5e-9 m in all sixteen
+variants, with an enclosure that contains the witness. That verdict is correct. The earlier follow-up to certify the arc
+clearance exactly is withdrawn. This change adds no arc-family bound and no leg-constrained lower-bound theory.
+
+The 1.2192 m statement still holds for the exact-equal off-axis control. In that scene the column's bottom is exactly
+80 inches and its radius is 0.125 m. Every crossing chord joins a point at or below 32 inches to a point at or above 80
+inches, so the exact width is 1.2192 m at every station there.
+
+Change (`RoomScanCore/Sources/RoomScanCore/RoomClearanceExactPredicates.swift`, 14 insertions;
+`RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`, 44 changed lines):
+
+- `RoomClearanceExactPredicates.squaredDistanceSign(_:center:radius:)` returns the exact sign of `|p - c|² - r²`, using
+  fixed-size `RoomClearanceExactArithmetic` expansions. Rounded Double and double-double signs are not clearance proofs,
+  and no production big-number dependency is added.
+- `hasIndependentPolygonCertificate` recovers a conflicted polygon-polygon axis chord only when both endpoints have exact
+  polygon provenance, their fixed coordinates are equal, and the free subtraction is exact by compensated arithmetic.
+  Every circle that an endpoint meets radially must either reconstruct that endpoint exactly, or clear it by a strictly
+  positive exact squared distance. A strictly inside, boundary, or unproven match withdraws the certificate.
+- `enclosure(of:resolution:length:shapes:)` gives a point when the raw resolution is exact or the certificate applies.
+  `AxisResolution` is unchanged. Conflicts stay, `isExact` stays false, and endpoints stay where they were.
+- `minimum` applies that enclosure to three candidate paths: ordinary crossings, ordinary-rejected connectors that pass
+  `isFreeCrosscut` and `approachLeg` (the connector-derived limit path), and supporting-line closure-limit hit pairs.
+  Endpoints, `isFreeCrosscut`, candidate ordering, and the lower bound over every uncertain candidate are unchanged.
+- Circle matching is not narrowed. Strictly clear circles stay in `axisCircleMatches`, and no exact-green-witness
+  shortcut is added.
+
+Tests (all in `RoomScanCore/Tests/RoomScanCoreTests/`):
+
+- `RoomClearanceRadialCircleConflictTests.swift` (9 cases, changed). The round-four sweep now expects uncertainWidth at
+  +5e-9 m in all sixteen variants, with an enclosure that contains the tilted witness. Also covered:
+  `testTiltedArcWitnessIsValidAndShorterThanTheFaceAtPlusFiveNanometers`, which checks the witness in decimal arithmetic;
+  `testCompareCircleChordSignsFollowTheLegMinimum`, which pins the raw signs +1 at +5e-9 and -1 at -5e-9 without treating
+  them as a global proof; `testCertifiedChordDoesNotHideUncertainShorterCandidate`, the -5e-9 global-selection control;
+  and `testOffAxisExactEqualCircleIsExactGreenAtEveryOffset`, the exact-equal recovery control at ±1e-9 and ±5e-9.
+- `RoomClearanceCertificateRecoveryTests.swift` (new, 2 cases):
+  `testConnectorDerivedLimitRecoversTheExactFaceChordThroughTheCertificate` and
+  `testSupportingLineHitPairRecoversTheExactFaceChordThroughTheCertificate`. Each runs the public route through its own
+  candidate path, at offsets ±1e-9 and ±5e-9 in four variants (chord direction by hole order), and asserts exact
+  1.2192 m green with a point enclosure.
+- `RoomClearanceSquaredDistanceSignTests.swift` (new, 7 cases): positive, zero, and negative exact signs, including
+  points where a rounded distance sees a boundary point.
+- `RoomClearanceHighPrecisionWitness.swift` (new test helper): decimal construction of the tilted witness on the stored
+  doubles. It uses Foundation `Decimal` in test code only.
+
+Test scene change. The exact-equal off-axis control now ends its faces at the station. In the first run the faces
+spanned x 80 to 120 inches, and a polygon-only vertical chord at x = 120 inches supplied an exact 1.2192 m without the
+certificate. The control then stayed green when the certificate was disabled, so it did not prove recovery. Its
+expectations are unchanged. Only the scene that it builds changed.
+
+Red and mutation controls. The mutations were applied one at a time to `RoomClearanceCrosscut.swift` by
+`<readiness>/mutate.py`. The file was restored from a byte-verified backup each time, and the driver reported
+`restored_byte_identical=True`. Each run executed the unmutated count of 18 tests.
+
+| Control | Exit | Executed / assertion failures | Result |
+| --- | --- | --- | --- |
+| Unmutated focused suites (`focused-run9.log`) | 0 | 18 / 0 | Passes |
+| disable-certificate (`mutation-disable-certificate.log`) | 1 | 18 / 352 | The two connector and hit-pair recovery tests and `testOffAxisExactEqualCircleIsExactGreenAtEveryOffset` fail, as required. +5e-9 stays uncertain and raw conflicts remain. |
+| always-true-clearance (`mutation-always-true-clearance.log`) | 1 | 18 / 1400 | `testFormerlyGreenStationsAreProvenBelowOptimalAndFailClosed` and `testRoundFourStationSweepFailsClosedInEveryVariant` fail, so below-optimal stations are falsely approved. |
+| discard-uncertain-candidates (`mutation-discard-uncertain-candidates.log`) | 1 | 18 / 1888 | `testCertifiedChordDoesNotHideUncertainShorterCandidate`, `testFormerlyGreenStationsAreProvenBelowOptimalAndFailClosed`, `testRoundFourPlusFiveNanometerStationFailsClosedAroundTheTiltedWitness`, and `testRoundFourStationSweepFailsClosedInEveryVariant` fail. |
+
+Commands from the repository root. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-independent-polygon-certificate-fix/`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --scratch-path <readiness>/build --filter 'RoomClearanceCertificateRecoveryTests\|RoomClearanceRadialCircleConflictTests\|RoomClearanceSquaredDistanceSignTests'` | 0 | 18 executed, 0 failures (`focused-run9.log`) |
+| `python3 -B <readiness>/mutate.py` | 0 | Three mutations, each 18 executed and exit 1, all restored byte-identical (`mutation-driver-final.log`) |
+| `swift test` (full Core suite, final tree) | 0 | 977 executed, 0 failures, 316.7 s. This is the 964 count of the prior reconciliation plus 13 new cases (`full-run2.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-final.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides-final.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest-final.log`) |
+| `git diff --check` | 0 | No output (`diff-check-final.log`) |
+
+Evidence tier: macOS SwiftPM XCTest for RoomScanCore only. The change has no app target, PBX, Simulator, device, or
+hosted evidence.
+
+Limits, reported rather than hidden:
+
+- Historical entries are not rewritten. The correction above supersedes their +5e-9 exact-green claim and their
+  "1.2192 m at every station" limit for the round-four column.
+- The `supportingHits` merge can keep a near-duplicate hit one ulp away from a stored corner. For a leg that starts at
+  40 inches, the hit is 2.0319999999999996 instead of 2.032, and the case becomes uncertain. The connector-derived test
+  uses a 60 inch leg start to avoid it. This is a non-blocking follow-up, and this change does not touch it.
+- `RoomClearanceCrosscut.isFreeCrosscut` still uses rounded intersection quotients on the ordinary path, unchanged.
