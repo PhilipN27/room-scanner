@@ -14,7 +14,8 @@ import Foundation
 ///   are never proposed.
 /// - A free boundary connector that ordinary crossing rejects is offered unchanged. Its endpoints stay where they are,
 ///   and they are never projected onto a leg or another boundary. The connector is a limit only when it has positive
-///   projected overlap with the leg and passes the approach test.
+///   projected overlap with the leg and passes the approach test. Its stored endpoints must not both lie strictly on
+///   one side of the leg's line, which is decided by exact sign.
 ///
 /// A candidate is accepted when:
 /// - its length is positive and its interval overlaps the leg's extent in a closed interval of positive length;
@@ -64,9 +65,11 @@ enum RoomClearanceClosureLimits {
     /// The first leg that a free connector approaches as a closure limit, or nil.
     ///
     /// The connector must not be an ordinary crosscut of that leg, and the caller has already checked that it is
-    /// free. This function only asks whether its own endpoints are approached from opposite sides of the leg, with
-    /// positive projected overlap. The endpoints are used as given, so an endpoint that lies within the tolerance band
-    /// of the leg's line still qualifies when the approach is real.
+    /// free. A leg is skipped when the connector's two stored endpoints are strictly on one side of its line, decided
+    /// by exact sign. Such a connector has no zero-offset crossing, so no sequence of valid crosscuts approaches it,
+    /// and a fixed-offset witness must not establish a limit. Endpoints on the line, or strictly on opposite sides,
+    /// go on to the approach test. That test uses the endpoints as given, so an endpoint within the tolerance band of
+    /// the leg's line still qualifies when the approach is real.
     static func approachLeg(
         _ first: Point,
         _ second: Point,
@@ -74,7 +77,7 @@ enum RoomClearanceClosureLimits {
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
     ) -> Int? {
-        for (index, leg) in legs.enumerated() {
+        for (index, leg) in legs.enumerated() where !isStrictlySameSide(first, second, leg: leg) {
             let alongFirst = Geometry.dot(Geometry.subtract(first, leg.origin), leg.direction)
             let alongSecond = Geometry.dot(Geometry.subtract(second, leg.origin), leg.direction)
             if isApproachable(
@@ -333,6 +336,20 @@ enum RoomClearanceClosureLimits {
         RoomClearanceExactArithmetic.rounded(
             RoomClearanceExactPredicates.lineSideExpansion(origin: leg.origin, direction: leg.direction, point: point)
         )
+    }
+
+    /// The exact sign of the side of `point` from the leg's line, from the same predicate that orients every witness:
+    /// -1, 0, or 1. No tolerance is applied.
+    private static func exactSign(_ point: RoomClearanceExactPoint, leg: RoomClearanceCrosscut.Leg) -> Int {
+        RoomClearanceExactArithmetic.sign(
+            RoomClearanceExactPredicates.lineSideExpansion(origin: leg.origin, direction: leg.direction, point: point)
+        )
+    }
+
+    /// True when both stored endpoints of a connector are strictly on one side of the leg's line. The product of their
+    /// exact signs is then positive. A zero sign, meaning on the line, never counts as a side.
+    private static func isStrictlySameSide(_ first: Point, _ second: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
+        exactSign(RoomClearanceExactPoint(first), leg: leg) * exactSign(RoomClearanceExactPoint(second), leg: leg) > 0
     }
 
     private static func station(of point: Point, leg: RoomClearanceCrosscut.Leg) -> Double {

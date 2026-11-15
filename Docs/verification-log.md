@@ -6024,3 +6024,60 @@ Limits, reported rather than hidden:
 - The mission architecture §5 sentence, "Exact polygon provenance takes priority during reconstruction," now needs
   clarification. A conflicting circle withdraws exactness. That file is outside the repository and is orchestrator-owned,
   so it is not edited here.
+
+## 2026-11-15 — ArchViz Milestone 1 route zero-offset crossing fix (`m1-route-zero-offset-crossing-fix`)
+
+Scrutiny round 4 finding M1R4-B1: a free boundary connector whose two stored endpoints lie strictly on one side of a
+route leg's line was approached through a fixed-offset witness, `witnessOffsetMeters` 1e-7. No valid crosscut reaches
+such a connector, so the witness lowered the reported route width. Each reproduced false value sits below the true
+infimum, which lies just above its threshold, so the band was wrong. The false values were 0.91439998 m at 36 inches
+(red), 1.06679998 m at 42 inches (minimumCompliant), and 1.21919998 m at 48 inches (warning).
+
+Change (`RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`, 22 insertions, 5 deletions):
+
+- `approachLeg` skips a leg when `isStrictlySameSide` is true for the connector's two stored endpoints. That check
+  multiplies their exact line-side signs from `RoomClearanceExactPredicates.lineSideExpansion`, the predicate that
+  orients the witnesses, and asks whether the product is strictly positive. No tolerance is used.
+- An endpoint with exact sign zero, on the line, never counts as a side. Such a connector, and a strictly
+  opposite-side connector, continues through the unchanged fixed-offset solver.
+- Supporting-line enumeration, the solver, and ordinary crosscut and free-space behavior are unchanged.
+
+New tests (`RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceZeroOffsetCrossingTests.swift`, 3 cases, all new):
+
+- `testReproducedOffsetReturnsTheClosedFormInfimumAtEveryThresholdOnBothRoutes`: offset d = 3e-8 at 36, 42, and 48
+  inches on the centered and short routes. Each result matches the closed-form infimum within 1e-12 m and lands in
+  its own band: amber/minimumCompliant, amber/warning, green/optimal.
+- `testPersistenceAndControlOffsetsReturnTheClosedFormInfimumOnBothRoutes`: d = 5e-8, 6e-8 (the false width persists
+  inside the 1e-7 neighborhood) and 8e-8 (the previously correct control). Same assertions.
+- `testSameSideApexConnectorIsNotApproachedOnEitherRouteLeg`: `approachLeg` returns nil for each threshold and route.
+
+Closed form used by the tests: with `b = xr - 1.5`, `q = b d / (xr - s - d)`, and `L = sqrt((b + q)^2 + q^2)`, where
+`s` is the leg's start station and `xr = 1.5 + (threshold - 2e-8)`.
+
+Commands from the repository root. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-zero-offset-crossing-fix/logs/`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearanceZeroOffsetCrossingTests\|RoomClearanceConstructive'` (guard in place) | 0 | 29 executed, 0 failures (`focused-guard-1.log`) |
+| Guard mutation: the `where !isStrictlySameSide` clause removed from `approachLeg` | 1 | 29 executed, 38 failures, all in `RoomClearanceZeroOffsetCrossingTests.swift` (`mut-M1-guard-disabled.log`) |
+| Restore of the guarded file | n/a | Byte-identical; sha256 `697126b6f14428c2ffef6bd9aca769ec093697ecb29ae462d7f287f6c6d6b83f` before and after |
+| `swift test` (full Core suite, final tree) | 0 | 956 executed, 0 failures, 306.7 s. This is the 953 baseline plus the 3 new cases (`full-core-1.log`) |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-1.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides-1.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`python-unittest-1.log`) |
+| `git diff --check` | 0 | No output for the tracked diff. The new test file has no whitespace errors under `git diff --no-index --check` |
+
+The WIP that preceded this correction was reverted to `4b4a4d6` within its touched paths. Its untracked test file was
+removed. Earlier readiness and backup copies of the WIP are kept outside the repository.
+
+Limits, reported rather than hidden:
+
+- The supporting-line sub-tolerance issue is a separate finding, tracked by `m1-route-supporting-line-subtolerance-fix`.
+  Its WIP tests and generalized sweep experiments are not included, and this connector guard does not fix or hide it.
+- M1R4-B2 (radial circle conflict) is outside this correction.
+- The ordinary crosscut path still uses rounded intersection quotients in `RoomClearanceCrosscut.isFreeCrosscut`,
+  unchanged.
+- Only one mutation (the guard clause) was run. The on-line and opposite-side endpoint paths were not mutated.
+- Evidence tier: macOS SwiftPM XCTest for RoomScanCore only. No app target, PBX, Simulator, device, or hosted evidence
+  is claimed.
