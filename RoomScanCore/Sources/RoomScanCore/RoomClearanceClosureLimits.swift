@@ -9,9 +9,10 @@ import Foundation
 /// resolved-axis, uncertainty, sorting, tie, and owner pipeline as ordinary candidates.
 ///
 /// Two sources propose limits, and both use the same approach test:
-/// - For each leg, the boundary hits on its supporting line are sorted and deduplicated, and both endpoints of each
-///   collinear polygon edge are added. Only consecutive hits form candidates, so nonconsecutive and disjoint pairs
-///   are never proposed.
+/// - For each leg, the boundary hits on its supporting line are sorted and deduplicated. Each polygon edge contributes
+///   by the exact signs of its stored endpoints, so an edge that lies strictly on one side of the line contributes
+///   nothing, however close it passes within tolerance. Only consecutive hits form candidates, so nonconsecutive and
+///   disjoint pairs are never proposed.
 /// - A free boundary connector that ordinary crossing rejects is offered unchanged. Its endpoints stay where they are,
 ///   and they are never projected onto a leg or another boundary. The connector is a limit only when it has positive
 ///   projected overlap with the leg and passes the approach test. Its stored endpoints must not both lie strictly on
@@ -101,18 +102,23 @@ enum RoomClearanceClosureLimits {
         let point: Point
     }
 
-    /// The boundary points on the leg's supporting line, sorted by station with duplicates removed. A line that runs
-    /// along a polygon edge does not hit it, so both endpoints of each collinear edge are added explicitly.
+    /// The boundary points on the leg's supporting line, sorted by station with duplicates removed. Circles contribute
+    /// their roots as before. Polygon edges contribute through `edgeSupportingPoints`, which decides by exact sign, with
+    /// endpoints within rounding of the line counted as on it.
     private static func supportingHits(of leg: RoomClearanceCrosscut.Leg, shapes: [RoomClearanceShape]) -> [Hit] {
-        var points = RoomClearanceCrosscut.lineHits(origin: leg.origin, direction: leg.direction, shapes: shapes).map(\.point)
+        let circles = shapes.filter { shape in
+            if case .circle = shape {
+                return true
+            }
+            return false
+        }
+        var points = RoomClearanceCrosscut.lineHits(origin: leg.origin, direction: leg.direction, shapes: circles).map(\.point)
         for shape in shapes {
             guard case let .polygon(corners, _, _) = shape else {
                 continue
             }
             for (start, end) in Geometry.edges(of: corners) where Geometry.distance(start, end) > tolerance {
-                if isOnSupportingLine(start, leg), isOnSupportingLine(end, leg) {
-                    points += [start, end]
-                }
+                points += edgeSupportingPoints(start, end, leg: leg)
             }
         }
         let hits = points
@@ -128,8 +134,49 @@ enum RoomClearanceClosureLimits {
         return unique
     }
 
-    private static func isOnSupportingLine(_ point: Point, _ leg: RoomClearanceCrosscut.Leg) -> Bool {
-        abs(Geometry.cross(leg.direction, Geometry.subtract(point, leg.origin))) <= tolerance
+    /// True when `point` lies within the rounding uncertainty of the leg's line. This is far below the topology tolerance,
+    /// so a shallow offset edge is never treated as collinear.
+    private static func isWithinRoundingOfLine(_ point: Point, _ leg: RoomClearanceCrosscut.Leg) -> Bool {
+        abs(Geometry.cross(leg.direction, Geometry.subtract(point, leg.origin))) <= RoomClearanceCrosscut.rootUncertainty
+    }
+
+    /// The side of `point` from the leg's line for edge classification. A point within rounding of the line counts as on
+    /// it, and any other point takes its exact sign.
+    private static func supportingSide(_ point: Point, leg: RoomClearanceCrosscut.Leg) -> Int {
+        if isWithinRoundingOfLine(point, leg) {
+            return 0
+        }
+        return exactSign(RoomClearanceExactPoint(point), leg: leg)
+    }
+
+    /// The supporting-line points of one polygon edge. An endpoint on the line contributes its stored coordinates, never
+    /// a computed intersection that may differ by a rounding. An edge strictly on one side of the line contributes
+    /// nothing, however close it passes within tolerance. Only an edge with strictly opposite endpoints contributes its
+    /// computed crossing. An edge whose two endpoints both lie within rounding of the line is collinear with it and
+    /// contributes both stored endpoints.
+    private static func edgeSupportingPoints(_ start: Point, _ end: Point, leg: RoomClearanceCrosscut.Leg) -> [Point] {
+        let startSign = supportingSide(start, leg: leg)
+        let endSign = supportingSide(end, leg: leg)
+        switch (startSign, endSign) {
+        case _ where startSign * endSign > 0:
+            return []
+        case (0, 0):
+            return [start, end]
+        case (0, _):
+            return [start]
+        case (_, 0):
+            return [end]
+        default:
+            guard let hit = RoomClearanceCrosscut.intersection(
+                origin: leg.origin,
+                direction: leg.direction,
+                start: start,
+                end: end
+            ) else {
+                return []
+            }
+            return [Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), hit.fraction))]
+        }
     }
 
     private static func isLimit(

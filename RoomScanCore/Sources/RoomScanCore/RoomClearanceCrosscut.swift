@@ -646,7 +646,7 @@ enum RoomClearanceCrosscut {
     /// `alongEdge` is the distance from `start` along the segment, and `fraction` is the same position as a
     /// share of the segment, so a point on the edge can be built as `start + fraction * (end - start)`. That
     /// keeps axis-aligned edges exact, where `origin + t * direction` would round them.
-    private static func intersection(
+    static func intersection(
         origin: Point,
         direction: Point,
         start: Point,

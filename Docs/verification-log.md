@@ -6271,3 +6271,102 @@ Limits, reported rather than hidden:
   40 inches, the hit is 2.0319999999999996 instead of 2.032, and the case becomes uncertain. The connector-derived test
   uses a 60 inch leg start to avoid it. This is a non-blocking follow-up, and this change does not touch it.
 - `RoomClearanceCrosscut.isFreeCrosscut` still uses rounded intersection quotients on the ordinary path, unchanged.
+
+## 2026-11-15 — ArchViz Milestone 1 supporting-line sub-tolerance fix (`m1-route-supporting-line-subtolerance-fix`, partial)
+
+Scope. This repairs the supporting-line hit-pair false result at sub-tolerance heights on the round-four scene. The
+d = 9e-10 reproduction is fixed on both routes, in its centered and rotated forms. The d = 5e-10 reproduction, the
+opposite-side 48 inch residual, and the 40 inch case are not fixed. They are listed under Residuals.
+
+Cause at HEAD (99ca1fd). `supportingHits` took tolerance-extended `lineHits` on polygon edges, and its collinear-edge
+check used the 1e-9 tolerance. At d = 9e-10, the block corner (xr, 2.63 + d) projected to (xr, 2.63), which is not a
+boundary point. The triangle edge crossed the route line at x = 1.5 − d. Those two points formed a horizontal candidate
+of length W + d, which is 4.4e-10 above the closed-form infimum. At d = 5e-10 the triangle crossing sat at x = 1.5 + d,
+and the pair formed W − d, which bands red where the closed form bands amber.
+
+Change.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`. `supportingHits` passes only circles to
+  `lineHits`. Each polygon edge goes through `edgeSupportingPoints`, which classifies both stored endpoints by exact sign
+  through `supportingSide`. A point within `RoomClearanceCrosscut.rootUncertainty` (1e-12 m) of the leg line counts as on
+  it. Same-side edges contribute nothing. An on-line endpoint contributes its stored coordinates. Only strictly opposite
+  endpoints contribute a computed crossing, from `RoomClearanceCrosscut.intersection`. `isOnSupportingLine` is removed.
+  The header documentation describes the new classification. The connector path, the constructive solver, ordinary
+  crosscut topology, and rotated shallow limits are unchanged.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`. `intersection` changes from `private` to internal
+  (one line). Its logic is unchanged.
+
+Rejected experiments (not kept).
+
+- An exact one-sided prefilter in `lineHits`. At a 2e-8 margin it produced 15 failures. At a 5e-10 margin it produced 12,
+  including a false green on the short route at d = 5e-10 (1.134 against 0.914) and +4.5e-10 overestimates at 42 and 48
+  inches. The file was reverted byte-identical.
+- A tolerance-band collinear gate (1e-9) in `edgeSupportingPoints`. It regressed
+  `testRotatedShallowWedgeKeepsRedInfimumsInNonAxisFrames` (angle 1.0, h = 1e-9: green 3.32 against red 0.83), because a
+  wedge apex about 1e-16 off the rotated line received an exact nonzero sign. It also re-admitted the 9e-10 defect. The
+  rounding-scale gate replaces it.
+
+Tests. `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSupportingLineSubtoleranceTests.swift` (new, 5 cases):
+
+- `testSubToleranceHeightReturnsTheClosedFormInfimumOnBothRoutes`: d = 9e-10, centered and short routes, 36, 42, and 48
+  inches, accuracy 1e-12, public band.
+- `testRotatedSubToleranceSceneKeepsTheClosedFormInfimum`: the same scene rotated by 0.3 and −0.7 rad about the apex.
+- `testOnLineEndpointsKeepTheirSegmentAsTheLimit`: on-line control. The width W lies below its threshold.
+- `testRotatedOnLineEndpointsKeepTheirSegmentAsTheLimit`: rotated on-line control about a pivot 0.2 m above the line.
+- `testOppositeSideConnectorAboveToleranceCrossesTheCenteredLegAtItsOrdinaryLength`: d = 5e-9 opposite-side connector at
+  36 and 42 inches, with length hypot(W, 2d). The 48 inch case is excluded, because its crossing lies past the leg end.
+
+Red baseline. The committed test file on HEAD 99ca1fd (`red-fix6-head.log`): 5 executed, 9 failures. All nine are the
+d = 9e-10 centered and rotated cases at 36, 42, and 48 inches. For example, the 36 inch centered public value is
+0.9144000004000001, against a closed-form 0.9144000008394532. The on-line, short-route, and opposite 5e-9 cases pass at
+HEAD.
+
+Focused run. `fix9-focused.log`: 17 executed across the subtolerance, constructive-limit, and certificate-recovery
+classes, 0 failures.
+
+Mutations (final tree, filter `Subtolerance|CertificateRecovery|ConstructiveLimit`, 17 executed each, every mutation
+restored byte-identical, `mutation-summary.txt`):
+
+| Mutation | Executed | Failures | Result |
+| --- | --- | --- | --- |
+| baseline | 17 | 0 | pass |
+| HEAD `RoomClearanceClosureLimits.swift` restored (defective hit-pair classification) | 17 | 9 | killed by the 9e-10 centered and rotated cases |
+| raw float endpoint sign in `supportingSide` (no rounding band, no exact predicate) | 17 | 3 | killed by the rotated wedge, so the constructive-limit class is required |
+| connector-only disabled (`approachLeg` returns nil) | 17 | 82 | killed |
+| supporting-line-only disabled (`candidates` returns no supporting pairs) | 17 | 19 | killed (16 in the 80 inch supporting recovery test, 3 in the wedge) |
+
+Full gates on the final tree. One comment-only edit came after the mutation runs. A diff against the tested backup proved
+that only comments changed, and the full suite reran on the final tree.
+
+- `swift test` (full RoomScanCore): `final3-full-core.log`, 982 executed, 0 failures, exit 0, 316.9 s. This is the 977
+  of the prior reconciliation plus 5 new cases.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed` (`scaffold-final2.log`).
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 9 tracked guides, 0 findings (`agent-guides-final2.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK (`python-unittest-final2.log`).
+- `git diff --check`: exit 0 (`diff-check-final2.log`).
+
+Residuals (disclosed, not fixed).
+
+1. d = 5e-10 on the same side. The public result comes from the connector path, not the supporting list. On the final
+   tree (`residual-probe-final.txt`), the 36 inch public minimum equals W exactly (0.9143999995). The closed form is
+   0.9144000002, which bands amber, while W bands red. The 42 and 48 inch minimums sit about 7e-10 and 6.6e-10 below W.
+   The cause is `anchoredConnectors`, which admits connector endpoints through the tolerance-based `lineHits`, together
+   with the tolerance in `isFreeCrosscut`'s touches-interior test. An exact `lineHits` prefilter was rejected above. The
+   test file does not assert d = 5e-10.
+2. Opposite-side connector at 48 inches, d = 5e-9. The public minimum is 1.5503864858601446e-10 below W. The crossing lies
+   at x = 2.1096, past the centered leg's end at 2.1. This is not diagnosed, and the test excludes the 48 inch case.
+3. The 40 inch case. This is a dated correction to the 2026-11-15 reconciliation above, which attributed the one-ulp
+   value 2.0319999999999996 to `supportingHits` deduplication. Probe evidence does not support that attribution. At HEAD,
+   the candidate list already contains the stored chord (2.54, 0.8128) → (2.54, 2.032). `probe6-report.txt` is
+   byte-identical to `probe6-report-head.txt`, so this fix neither changes nor fixes the case. The 2.0319999999999996
+   value appears as an endpoint of the enclosure minimum. In the off-axis rows the candidate is `isExact=false
+   conflict=true`, which is the circle-conflict enclosure. The minimum's lower bound is 1.2191999999999996, one ulp below
+   the exact 1.2192. The exact-equal off=0 row also reports that lower bound. Across the 40 probe cases, 22 return green
+   optimal at 1.2192, and 18 return no measurement. A fix belongs in the enclosure path, which this feature excludes. No
+   test is written for this case.
+4. Connector path isolation test not written. The feature asks for a bounded connector scene that asserts connector
+   membership, `crossedLeg` rejection, free-space and `approachLeg` admission, and supporting-family absence. Only
+   mutation evidence exists for the connector and supporting paths (rows 4 and 5 of the table above).
+
+Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change adds
+no dependency and touches no HostedService or professional-boundary code.
