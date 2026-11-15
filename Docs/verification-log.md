@@ -6370,3 +6370,125 @@ Residuals (disclosed, not fixed).
 
 Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change adds
 no dependency and touches no HostedService or professional-boundary code.
+
+## 2026-11-15 — ArchViz Milestone 1 connector exact topology fix (`m1-route-connector-exact-topology-fix`)
+
+Scope. This closes the d = 5e-10 supporting-line residual and the 48 inch opposite-side residual that the supporting-line
+entry above left open. It also writes the strict connector isolation test that residual 4 asked for. The 40 inch
+enclosure case (residual 3) is not changed here. It belongs to `m1-route-exact-equal-global-lower-bound-fix`.
+
+Causes, confirmed by the mutation rows below.
+
+- Tolerance-extended anchored hits. `anchoredConnectors` took `lineHits`, which admits polygon edges that pass within
+  1e-9 of an anchor's crosscut line.
+- Tolerance free-space admission. `touchesInterior` admitted an edge whose intersection lay within 1e-9 of its extent,
+  so a chord passing beside an edge endpoint was rejected. This produces the centered d = 5e-10 phantom limits at 42
+  and 48 inches.
+- Opposite-side clamping. A strictly opposite connector whose crossing lay past the leg end was clamped into the leg.
+  At 48 inches and d = 5e-9 that returned 1.2191999993449611 (red) instead of the leg-end-limited 1.219199999655039
+  (warning).
+
+Change.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`.
+  - `exactAnchoredLineHits` replaces `lineHits` at both `anchoredConnectors` call sites. Each polygon edge is classified
+    by `exactLineSide`, which applies the existing 1e-12 rounding-only band and then the exact expansion sign. A
+    strictly same-side edge contributes nothing. An on-line endpoint contributes its stored coordinates bit for bit. Only
+    a strictly opposite edge contributes a computed crossing.
+  - `circleLineHits` is extracted from `lineHits` and shared. Global `lineHits`, `supportingHits`, and flat families are
+    unchanged.
+  - `touchesInterior` admits edges through `exactCrossingParameter`, which uses exact orientation signs. Open-chord
+    parameter handling, `overlapsCollinearly`, circle rules, and the constructive solver are unchanged.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`.
+  - `supportingSide` delegates to `RoomClearanceCrosscut.exactLineSide`. The former `isWithinRoundingOfLine` is removed.
+  - `approachLeg` passes `isConnector: true`. For strictly opposite stored endpoints, `connectorStation` aims the approach
+    at the connector's own crossing when that crossing lies inside the leg. A crossing past a leg end is accepted only
+    when the chord passes that leg end within `rootUncertainty` (1e-12 m). That is a geometric check, and the sides are
+    still exact. Any other out-of-leg crossing is rejected, never clamped. `stationSolutions` solves the offsets for that
+    station.
+  - Supporting-line pairs and on-line endpoints keep the midpoint and fractional approach. `fractionSolutions` is the
+    original relation, extracted unchanged.
+  - `isStrictlySameSide` is unchanged.
+
+Rejected in this round. A rounding-band witness start in `witnesses(at:)` (1e-12 instead of the 1e-9 tolerance) was
+tried and removed, because no test required it. The final tree keeps the HEAD tolerance there. An earlier M1 run on the
+tree that still had that change showed only 3 failures, because the change masked the phantom. Every mutation was then
+rerun on the final tree, and only those numbers are reported here.
+
+Tests.
+
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSupportingLineSubtoleranceTests.swift` (modified, 6 cases).
+  - `testSubToleranceHeightReturnsTheClosedFormInfimumOnBothRoutes`: d = 5e-10 and 9e-10, centered route at 36, 42, and
+    48 inches, short route at 9e-10. Expected values are `t = W d / (reach - d)` and `L = hypot(W + t, t)`, with accuracy
+    1e-12 and the public band.
+  - `testShortRouteFiveNanometerInfimumIsItsClosedFormValueAndFailsClosed`: short route at d = 5e-10. Its independently
+    computed literals are 0.9144000000000547, 1.0668000000000468, and 1.219200000000041. The enclosure must contain the
+    threshold, and the public result must be `uncertainWidth` with no band. See Limits, item 1.
+  - `testRotatedSubToleranceSceneKeepsTheClosedFormInfimum`: centered route, d = 5e-10 and 9e-10, rotated 0.3 and −0.7
+    rad about the apex.
+  - `testOnLineEndpointsKeepTheirSegmentAsTheLimit` and `testRotatedOnLineEndpointsKeepTheirSegmentAsTheLimit`: genuine
+    on-line controls, plain and rotated.
+  - `testOppositeSideConnectorAboveToleranceKeepsItsWidthAtEveryThreshold`: d = 5e-9 at 36, 42, and 48 inches, identity
+    and rotations 0.3 and −0.7. The expected value is `hypot(W, 2d)` at 36 and 42 inches. At 48 inches it is the
+    leg-end-limited root, 1.219199999655039, in the warning band.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceConnectorIsolationTests.swift` (new, 7 cases).
+  - `testFiveNanometerConnectorIsStrictlyIsolatedAndSuppliesTheCenteredWidth`: at 36, 42, and 48 inches, the connector is
+    a member, ordinary crossing rejects it (`crossedLeg` nil), it is a free crosscut, `approachLeg` returns 0, and the
+    supporting-line candidate list is empty. The public width is the closed form, with its band.
+  - `testLegDisjointOppositeSideConnectorIsRejectedNotClampedIntoTheLeg`: at 36 and 42 inches `crossedLeg` is 0. At 48
+    inches `crossedLeg` and `approachLeg` are both nil.
+  - `testAnchoredLineThroughTheApexPassingBelowTheBlockCornerHasNoBlockHit`.
+  - `testAnchoredLineFromTheBlockCornerThroughTheLegStartHitsTheApexEdge`.
+  - `testAnchoredLineHitsKeepStoredCoordinatesOfOnLineEndpointsExactly`.
+  - `testChordPassingFiveNanometersBeyondAnEdgeEndpointIsFree`.
+  - `testChordCrossingAnEdgeInsideItsExtentIsNotFree`.
+
+Red baseline on HEAD sources. The sources came from `git archive eca9ca8046f392aed7814b6421a5623dc1a017a7`, with the
+new test files copied in. `red-head-both-files.log`: the isolation file does not compile, because the
+`exactAnchoredLineHits` symbol does not exist at HEAD (131 compiler errors). `red-head-subtolerance.log`: 6 executed, 39
+failures. The failures are the rotated matrix (16), the short route (12), the centered and short matrix at
+`testSubToleranceHeight...` (8), and the opposite-side case (3). The on-line controls pass at HEAD, as expected.
+
+Mutation controls (final tree, `mutation-summary.txt`). Each row is a run of `swift test --filter RoomClearance`, and
+each mutation was restored byte-identical and checked by md5. `mutation-apply.py` defines each replacement as an
+exact-one-match edit. The unmutated run executed 314 tests, with 0 failures.
+
+| Mutation | Executed | Failures | Killed by |
+| --- | --- | --- | --- |
+| baseline (final tree) | 314 | 0 | none |
+| M1: tolerance-extended anchored hits at both call sites | 314 | 47 | rotated sub-tolerance 16, short route 12, centered sub-tolerance 8, isolation 8, opposite-side 3 |
+| M2: tolerance alongEdge free-space admission (HEAD test) | 314 | 26 | short route 12, rotated 4, centered 2 (42 and 48 inches at d = 5e-10), isolation 4, free-chord 1, constructive near-vertex 3 |
+| M3: opposite crossing clamped into the leg | 314 | 4 | opposite-side 48 inches 3, leg-disjoint isolation 1 |
+| M4: raw float side signs, no band and no exact sign | 314 | 9 | rotated shallow wedge 9 |
+| M5: `isStrictlySameSide` removed from `approachLeg` | 314 | 117 | M1R4-B1 same-side apex 6, plus the rotated, centered, and short sub-tolerance tests, zero-offset tests, isolation 8, opposite-side 3 |
+| M6: connector-derived limits disabled | 314 | 159 | connector certificate recovery 16, isolation 10. The supporting-line hit-pair control still passes. |
+| M7: supporting-line candidates disabled | 314 | 25 | supporting-line hit-pair certificate recovery 16, rotated shallow wedge 9. The isolation test and connector recovery still pass. |
+| M1 and M2 together | 314 | 50 | the union of M1 and M2 |
+
+The M1 row shows that the tolerance anchored hits feed the d = 5e-10 phantom, and M2 is the free-space half of the same
+phantom. M6 and M7 split the same way, as the spec requires.
+
+Final-tree gates.
+
+- `swift test --filter RoomClearance`, unmutated: 314 executed, 0 failures (`mut-baseline.log`).
+- `swift test` (full RoomScanCore): 990 executed, 0 failures, exit 0, 329.5 s (`final-full-core.log`). The count
+  reconciles with the 982 recorded at eca9ca8: 7 new isolation cases and 1 new short-route case.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed` (`scaffold-final.log`).
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 9 tracked guides, 0 findings (`agent-guides-final.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK (`python-unittest-final.log`).
+- `git diff --check`: see `diff-check-final.log`, run on the staged change.
+
+Limits.
+
+1. The short route at d = 5e-10 has no band. Its closed-form infimum is 5.47e-14 m above the threshold at 36 inches.
+   That lies inside the 1e-12 rounding bound of the tilted chord, so the engine cannot certify a side and returns
+   `uncertainWidth`. The test asserts the closed-form value and the enclosure, not a band. Certifying that case would
+   need an exact certificate, which is outside this feature.
+2. The 48 inch leg-end rule uses a 1e-12 m miss check (`rootUncertainty`). It decides whether a connector through a leg
+   end is admitted at that end station. Side decisions remain exact. An earlier probe found that a stored 48 inch connector
+   crosses about 6.6e-9 m past the leg end, and this rule admits it. That probe is not re-recorded in this entry.
+3. Residuals 1, 2, and 4 of the supporting-line entry above are closed by this entry, with the short-route limit in item
+   1. Residual 3 (40 inch) is unchanged and remains owned by `m1-route-exact-equal-global-lower-bound-fix`. This is a
+   dated reconciliation. The earlier section is not rewritten.
+4. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change
+   adds no dependency and touches no HostedService or professional-boundary code.

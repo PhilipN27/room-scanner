@@ -2,9 +2,10 @@ import Foundation
 import XCTest
 @testable import RoomScanCore
 
-/// Supporting-line hit pairs at sub-tolerance heights (M1R4-B1 follow-up).
+/// Sub-tolerance heights for the round-four scene, where the apex and the block corner sit `d` meters from the route line
+/// (M1R4-B1 follow-up).
 ///
-/// The round-4 scene has a triangular floor hole whose apex is `(1.5, 2.63 + d)` and a block whose lower-left corner is
+/// The round-four scene has a triangular floor hole whose apex is `(1.5, 2.63 + d)` and a block whose lower-left corner is
 /// `(xr, 2.63 + d)`. The route line is `z = 2.63`. For `d` inside the 1e-9 tolerance band, the apex and the block
 /// corner are within tolerance of the route line.
 ///
@@ -19,11 +20,14 @@ import XCTest
 /// where the closed form bands amber. The supporting-line classification now decides each polygon edge by the exact
 /// signs of its stored endpoints, so the corner projection is no longer proposed and the pair is gone.
 ///
-/// Not covered here: d = 5e-10, and the opposite-side connector at sub-tolerance heights. After this fix the supporting
-/// list is empty for both heights, so the public result comes from the connector path. That path still uses the
-/// tolerance-admitting `lineHits` (see `anchoredConnectors`), and at d = 5e-10 it returns `W`, which bands red at 36
-/// inches. Making `lineHits` exact there was tested and rejected: it made the short route a false green. That residual
-/// is a separate connector-path result, and this file does not assert it.
+/// The d = 5e-10 centered and rotated matrices are asserted here as well. Their public result comes from the connector
+/// path, and `RoomClearanceConnectorIsolationTests` proves that path in isolation. The short route at d = 5e-10 has a
+/// closed-form infimum only 5e-14 m above each threshold, inside the 1e-12 rounding bound of its tilted chord, so it is
+/// asserted as a fail-closed `uncertainWidth` result with its independently computed value.
+///
+/// The opposite-side connector at d = 5e-9 is asserted for all three thresholds. At 36 and 42 inches its crossing lies
+/// inside the leg, so its length is hypot(W, 2d). At 48 inches its crossing lies past the leg end, so it is not a
+/// connector limit, and its infimum is the leg-end-limited chord through the leg's end station.
 final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
     private typealias Point = RoomArchitecturalPlanPoint
 
@@ -80,6 +84,22 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
         return hypot(width + offset, offset)
     }
 
+    /// The opposite-side connector at offset `height` for the centered leg. Inside the leg the connector's crossing is
+    /// ordinary, and its length is hypot(W, 2d). At 48 inches the crossing lies at x = 2.1096, past the leg end at 2.1,
+    /// so the connector is not a limit. Its infimum is the smaller positive root `t` of
+    /// `t^2 + (r - W - 2d) t + d (W - 2r) = 0`, with `r` the leg end's distance from the apex, and `L = hypot(W + t, 2d - t)`.
+    private func oppositeSideExpected(inches: Double, height d: Double) throws -> Double {
+        let width = 1.5 + (try RoomArchitecturalUnits.meters(fromInches: inches) - shortfall) - apexX
+        guard inches >= 48 else {
+            return hypot(width, 2 * d)
+        }
+        let r = centered.end - apexX
+        let b = r - width - 2 * d
+        let c = d * (width - 2 * r)
+        let root = (-b - (b * b - 4 * c).squareRoot()) / 2
+        return hypot(width + root, 2 * d - root)
+    }
+
     /// Rotates `point` about `pivot` by `angle` radians.
     private func rotate(_ point: Point, about pivot: Point, by angle: Double) -> Point {
         let dx = point.x - pivot.x
@@ -113,25 +133,63 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
 
     // MARK: Sub-tolerance closed forms
 
-    /// At d = 9e-10, both routes and every threshold return the closed-form infimum. The closed form lies above its
-    /// threshold, so the public band is the one at or above it. A false `W - 1e-9` result would land in the band beneath.
+    /// At d = 5e-10 and d = 9e-10, the centered route and the short route at d = 9e-10 return the closed-form infimum in
+    /// the band above each threshold. The closed form lies above its threshold, so the public band is the one at or above
+    /// it. A false `W - 1e-9` result would land in the band beneath. The short route at d = 5e-10 is covered by its own
+    /// fail-closed test below.
     func testSubToleranceHeightReturnsTheClosedFormInfimumOnBothRoutes() throws {
-        let height = 9e-10
-        for leg in [centered, short] {
-            for band in bands {
-                let message = "\(leg.name) route, \(band.threshold) inches, d=\(height)"
-                let scene = try scene(inches: band.threshold, apexOffset: height, cornerOffset: height)
-                let expected = try closedForm(inches: band.threshold, start: leg.start, height: height)
-                XCTAssertGreaterThan(expected, try RoomArchitecturalUnits.meters(fromInches: band.threshold), message)
-                try assertMeasurement(
-                    scene,
-                    route: route(leg),
-                    expected: expected,
-                    band: band.above,
-                    accuracy: 1e-12,
-                    message
-                )
+        for height in [5e-10, 9e-10] {
+            for leg in [centered, short] where !(leg.name == short.name && height < 9e-10) {
+                for band in bands {
+                    let message = "\(leg.name) route, \(band.threshold) inches, d=\(height)"
+                    let scene = try scene(inches: band.threshold, apexOffset: height, cornerOffset: height)
+                    let expected = try closedForm(inches: band.threshold, start: leg.start, height: height)
+                    XCTAssertGreaterThan(expected, try RoomArchitecturalUnits.meters(fromInches: band.threshold), message)
+                    try assertMeasurement(
+                        scene,
+                        route: route(leg),
+                        expected: expected,
+                        band: band.above,
+                        accuracy: 1e-12,
+                        message
+                    )
+                }
             }
+        }
+    }
+
+    /// The short route at d = 5e-10 has a closed-form infimum only 5e-14 m above each threshold, within the 1e-12 rounding
+    /// bound of its tilted chord. The engine cannot prove which side it lies on, so it returns `uncertainWidth` and
+    /// certifies no band. The test asserts the measured infimum against independent literals, computed in exact decimal
+    /// arithmetic from the same closed form, and asserts that its enclosure contains the threshold.
+    func testShortRouteFiveNanometerInfimumIsItsClosedFormValueAndFailsClosed() throws {
+        let literals: [(inches: Double, expected: Double)] = [
+            (36, 0.9144000000000547),
+            (42, 1.0668000000000468),
+            (48, 1.219200000000041),
+        ]
+        for (inches, expected) in literals {
+            let message = "short route, \(inches) inches, d=5e-10"
+            let scene = try scene(inches: inches, apexOffset: 5e-10, cornerOffset: 5e-10)
+            let obstacles = RoomClearanceObstacles(scene: scene)
+            let leg = RoomClearanceCrosscut.Leg(from: p(short.start, routeLine), to: p(short.end, routeLine))
+            let minimum = try XCTUnwrap(
+                RoomClearanceCrosscut.minimum(legs: [leg], shapes: obstacles.shapes, isInRoom: obstacles.isInRoom),
+                message
+            )
+            XCTAssertEqual(minimum.lengthMeters, expected, accuracy: 1e-12, message)
+            XCTAssertEqual(
+                try closedForm(inches: inches, start: short.start, height: 5e-10),
+                expected,
+                accuracy: 1e-12,
+                message
+            )
+            let threshold = try RoomArchitecturalUnits.meters(fromInches: inches)
+            XCTAssertLessThanOrEqual(minimum.lowerBoundMeters, threshold, message)
+            XCTAssertGreaterThanOrEqual(minimum.upperBoundMeters, threshold, message)
+            let result = try RouteSceneSupport.evaluate(scene, route(short))
+            XCTAssertNil(result.measurement, message)
+            XCTAssertEqual(result.diagnostics.first?.reason, .uncertainWidth, message)
         }
     }
 
@@ -140,28 +198,29 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
     /// The same sub-tolerance scene rotated about the apex keeps its infimum, because rotation is an isometry. The
     /// rotated hit pairs are not axis aligned, so the rounding of the rotated coordinates is the only difference.
     func testRotatedSubToleranceSceneKeepsTheClosedFormInfimum() throws {
-        let height = 9e-10
-        for angle in [0.3, -0.7] {
-            let pivot = p(apexX, routeLine)
-            let rotation: (Point) -> Point = { self.rotate($0, about: pivot, by: angle) }
-            for band in bands {
-                let message = "rotated \(angle) rad, \(band.threshold) inches, d=\(height)"
-                let scene = try scene(
-                    inches: band.threshold,
-                    apexOffset: height,
-                    cornerOffset: height,
-                    transform: rotation
-                )
-                let expected = try closedForm(inches: band.threshold, start: centered.start, height: height)
-                XCTAssertGreaterThan(expected, try RoomArchitecturalUnits.meters(fromInches: band.threshold), message)
-                try assertMeasurement(
-                    scene,
-                    route: route(centered, transform: rotation),
-                    expected: expected,
-                    band: band.above,
-                    accuracy: 1e-12,
-                    message
-                )
+        for height in [5e-10, 9e-10] {
+            for angle in [0.3, -0.7] {
+                let pivot = p(apexX, routeLine)
+                let rotation: (Point) -> Point = { self.rotate($0, about: pivot, by: angle) }
+                for band in bands {
+                    let message = "rotated \(angle) rad, \(band.threshold) inches, d=\(height)"
+                    let scene = try scene(
+                        inches: band.threshold,
+                        apexOffset: height,
+                        cornerOffset: height,
+                        transform: rotation
+                    )
+                    let expected = try closedForm(inches: band.threshold, start: centered.start, height: height)
+                    XCTAssertGreaterThan(expected, try RoomArchitecturalUnits.meters(fromInches: band.threshold), message)
+                    try assertMeasurement(
+                        scene,
+                        route: route(centered, transform: rotation),
+                        expected: expected,
+                        band: band.above,
+                        accuracy: 1e-12,
+                        message
+                    )
+                }
             }
         }
     }
@@ -213,28 +272,40 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
     }
 
     /// The apex is above the line by d and the block corner is below it by d, with d far above the tolerance band. The
-    /// connector between them crosses the line at x = (1.5 + xr) / 2. That station lies inside the centered leg for the
-    /// 36 and 42 inch bands, so ordinary crossing supplies the width. Its length is hypot(W, 2d), which lies below its
-    /// threshold, so the band beneath applies. No chord between these boundaries is shorter than W, because every
-    /// triangle point lies at x <= 1.5 and every block point at x >= xr.
-    ///
-    /// The 48 inch band is not asserted here. Its crossing lies at x = 2.1096, past the centered leg's end at 2.1, so
-    /// this premise does not hold, and its public result lies 1.55e-10 below W. That residual has not been diagnosed,
-    /// and it is disclosed in the feature handoff rather than asserted here.
-    func testOppositeSideConnectorAboveToleranceCrossesTheCenteredLegAtItsOrdinaryLength() throws {
+    /// connector between them crosses the line at x = (1.5 + xr) / 2. At 36 and 42 inches that station lies inside the
+    /// centered leg, so ordinary crossing supplies the width, and its length is hypot(W, 2d). At 48 inches the crossing
+    /// lies past the leg end, so the connector is not a limit, and the infimum is the leg-end-limited chord, which is
+    /// longer than W. No chord between these boundaries is shorter than W, because every triangle point lies at x <= 1.5
+    /// and every block point at x >= xr. Each case is also checked under a rotation about the apex.
+    func testOppositeSideConnectorAboveToleranceKeepsItsWidthAtEveryThreshold() throws {
         let height = 5e-9
-        for band in bands where band.threshold < 48 {
-            let message = "opposite sides, \(band.threshold) inches, d=\(height)"
-            let scene = try scene(inches: band.threshold, apexOffset: height, cornerOffset: -height)
-            let width = 1.5 + (try RoomArchitecturalUnits.meters(fromInches: band.threshold) - shortfall) - apexX
-            try assertMeasurement(
-                scene,
-                route: route(centered),
-                expected: hypot(width, 2 * height),
-                band: band.below,
-                accuracy: 1e-12,
-                message
-            )
+        let rotations: [(name: String, transform: (Point) -> Point)] = [
+            ("identity", { $0 }),
+            ("rotated 0.3", { self.rotate($0, about: self.p(self.apexX, self.routeLine), by: 0.3) }),
+            ("rotated -0.7", { self.rotate($0, about: self.p(self.apexX, self.routeLine), by: -0.7) }),
+        ]
+        for rotation in rotations {
+            for band in bands {
+                let message = "opposite sides, \(band.threshold) inches, d=\(height), \(rotation.name)"
+                let scene = try scene(
+                    inches: band.threshold,
+                    apexOffset: height,
+                    cornerOffset: -height,
+                    transform: rotation.transform
+                )
+                let expected = try oppositeSideExpected(inches: band.threshold, height: height)
+                try assertMeasurement(
+                    scene,
+                    route: route(centered, transform: rotation.transform),
+                    expected: expected,
+                    band: band.below,
+                    accuracy: 1e-12,
+                    message
+                )
+                if band.threshold == 48, rotation.name == "identity" {
+                    XCTAssertEqual(expected, 1.219199999655039, accuracy: 1e-12, "the leg-end-limited 48 inch width")
+                }
+            }
         }
     }
 }

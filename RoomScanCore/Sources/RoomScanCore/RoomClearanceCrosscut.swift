@@ -588,7 +588,7 @@ enum RoomClearanceCrosscut {
             if isStrictlyInside(first, shape) || isStrictlyInside(second, shape) || isStrictlyInside(midpoint, shape) {
                 return false
             }
-            if touchesInterior(first: first, delta: delta, length: length, shape: shape) {
+            if touchesInterior(first: first, second: second, delta: delta, length: length, shape: shape) {
                 return false
             }
         }
@@ -596,7 +596,13 @@ enum RoomClearanceCrosscut {
     }
 
     /// True when the open segment `first + t * delta`, for 0 < t < 1, meets the shape's boundary.
-    private static func touchesInterior(first: Point, delta: Point, length: Double, shape: RoomClearanceShape) -> Bool {
+    private static func touchesInterior(
+        first: Point,
+        second: Point,
+        delta: Point,
+        length: Double,
+        shape: RoomClearanceShape
+    ) -> Bool {
         let epsilon = tolerance / length
         switch shape {
         case let .polygon(corners, _, _):
@@ -605,9 +611,8 @@ enum RoomClearanceCrosscut {
                 guard edgeLength > tolerance else {
                     continue
                 }
-                if let hit = intersection(origin: first, direction: delta, start: start, end: end),
-                   hit.parameter > epsilon, hit.parameter < 1 - epsilon,
-                   hit.alongEdge >= -tolerance, hit.alongEdge <= edgeLength + tolerance {
+                if let parameter = exactCrossingParameter(first: first, second: second, start: start, end: end),
+                   parameter > epsilon, parameter < 1 - epsilon {
                     return true
                 }
                 if overlapsCollinearly(first: first, delta: delta, length: length, start: start, end: end) {
@@ -623,6 +628,32 @@ enum RoomClearanceCrosscut {
             let closest = Geometry.add(first, Geometry.scale(delta, fraction))
             return Geometry.distance(closest, center) < radius + tolerance
         }
+    }
+
+    /// The chord parameter of the crossing between the chord `first`–`second` and a closed edge `start`–`end`, or nil when
+    /// the two closed segments do not meet. Each side decision is an exact orientation sign, so no tolerance admits an
+    /// edge that passes beside an endpoint. A collinear edge has no single crossing and is decided by `overlapsCollinearly`.
+    private static func exactCrossingParameter(first: Point, second: Point, start: Point, end: Point) -> Double? {
+        let chordStart = RoomClearanceExactPoint(first)
+        let chordEnd = RoomClearanceExactPoint(second)
+        let edgeStart = RoomClearanceExactPoint(start)
+        let edgeEnd = RoomClearanceExactPoint(end)
+        let startSide = RoomClearanceExactPredicates.orientation(chordStart, chordEnd, edgeStart)
+        let endSide = RoomClearanceExactPredicates.orientation(chordStart, chordEnd, edgeEnd)
+        guard startSide * endSide <= 0, !(startSide == 0 && endSide == 0) else {
+            return nil
+        }
+        let firstSide = RoomClearanceExactPredicates.orientation(edgeStart, edgeEnd, chordStart)
+        let secondSide = RoomClearanceExactPredicates.orientation(edgeStart, edgeEnd, chordEnd)
+        guard firstSide * secondSide <= 0 else {
+            return nil
+        }
+        let edge = Geometry.subtract(end, start)
+        let denominator = Geometry.cross(Geometry.subtract(second, first), edge)
+        guard denominator != 0 else {
+            return nil
+        }
+        return Geometry.cross(Geometry.subtract(start, first), edge) / denominator
     }
 
     /// True when an edge lies on the crosscut's line and overlaps its open interior by more than the tolerance.
@@ -865,7 +896,7 @@ enum RoomClearanceCrosscut {
     ) -> [Connector] {
         var pairs: [(Point, Point)] = []
         // Perpendicular crosscuts through the endpoint: consecutive boundary hits along the leg normal.
-        let perpendicular = lineHits(origin: anchor, direction: Geometry.leftNormal(leg.direction), shapes: shapes)
+        let perpendicular = exactAnchoredLineHits(origin: anchor, direction: Geometry.leftNormal(leg.direction), shapes: shapes)
         for index in 0..<max(0, perpendicular.count - 1) {
             pairs.append((perpendicular[index].point, perpendicular[index + 1].point))
         }
@@ -877,7 +908,7 @@ enum RoomClearanceCrosscut {
                 continue
             }
             let direction = Geometry.scale(offset, 1 / distance)
-            for hit in lineHits(origin: vertex, direction: direction, shapes: shapes) where hit.parameter > tolerance {
+            for hit in exactAnchoredLineHits(origin: vertex, direction: direction, shapes: shapes) where hit.parameter > tolerance {
                 pairs.append((vertex, hit.point))
             }
         }
@@ -929,20 +960,106 @@ enum RoomClearanceCrosscut {
                     hits.append((hit.parameter, Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), hit.fraction))))
                 }
             case let .circle(center, radius, _):
-                let offset = Geometry.subtract(center, origin)
-                let along = Geometry.dot(offset, direction)
-                let perpendicular = Geometry.cross(direction, offset)
-                let discriminant = radius * radius - perpendicular * perpendicular
-                guard discriminant >= 0 else {
-                    continue
-                }
-                let half = discriminant.squareRoot()
-                for parameter in [along - half, along + half] {
-                    hits.append((parameter, Geometry.add(origin, Geometry.scale(direction, parameter))))
-                }
+                hits += circleLineHits(origin: origin, direction: direction, center: center, radius: radius)
             }
         }
         return hits.sorted { $0.parameter < $1.parameter }
+    }
+
+    /// The roots of the line `origin + t * direction` with a circle, as the smaller and then the larger parameter. A line
+    /// that misses the circle has none.
+    private static func circleLineHits(
+        origin: Point,
+        direction: Point,
+        center: Point,
+        radius: Double
+    ) -> [(parameter: Double, point: Point)] {
+        let offset = Geometry.subtract(center, origin)
+        let along = Geometry.dot(offset, direction)
+        let perpendicular = Geometry.cross(direction, offset)
+        let discriminant = radius * radius - perpendicular * perpendicular
+        guard discriminant >= 0 else {
+            return []
+        }
+        let half = discriminant.squareRoot()
+        return [along - half, along + half].map { parameter in
+            (parameter: parameter, point: Geometry.add(origin, Geometry.scale(direction, parameter)))
+        }
+    }
+
+    /// Every boundary hit of the line `origin + t * direction` for the anchored connector families, sorted by `t`.
+    ///
+    /// A polygon edge is classified by the exact sides of its stored endpoints, with the rounding-only on-line band of
+    /// `exactLineSide`. An edge strictly on one side of the line contributes nothing, however close its extension
+    /// passes. An endpoint on the line contributes its stored coordinates bit for bit. Only an edge with strictly
+    /// opposite endpoints contributes a computed crossing, and that crossing lies inside the edge by construction, so no
+    /// extent tolerance is needed. Circles contribute their roots as in `lineHits`.
+    static func exactAnchoredLineHits(
+        origin: Point,
+        direction: Point,
+        shapes: [RoomClearanceShape]
+    ) -> [(parameter: Double, point: Point)] {
+        var hits: [(parameter: Double, point: Point)] = []
+        for shape in shapes {
+            switch shape {
+            case let .polygon(corners, _, _):
+                for (start, end) in Geometry.edges(of: corners) where Geometry.distance(start, end) > tolerance {
+                    for point in anchoredEdgePoints(start, end, origin: origin, direction: direction) {
+                        hits.append((anchoredParameter(of: point, origin: origin, direction: direction), point))
+                    }
+                }
+            case let .circle(center, radius, _):
+                hits += circleLineHits(origin: origin, direction: direction, center: center, radius: radius)
+            }
+        }
+        return hits.sorted { $0.parameter < $1.parameter }
+    }
+
+    /// The side of `point` from the line `origin + t * direction`: -1, 0, or 1. A point within `rootUncertainty` of the
+    /// line counts as on it, because rounding alone can place it there. Any other point takes its exact sign.
+    static func exactLineSide(of point: Point, origin: Point, direction: Point) -> Int {
+        if abs(Geometry.cross(direction, Geometry.subtract(point, origin))) <= rootUncertainty {
+            return 0
+        }
+        return RoomClearanceExactArithmetic.sign(
+            RoomClearanceExactPredicates.lineSideExpansion(
+                origin: origin,
+                direction: direction,
+                point: RoomClearanceExactPoint(point)
+            )
+        )
+    }
+
+    /// The points where one polygon edge meets an anchored line, decided by exact sides. See `exactAnchoredLineHits`.
+    private static func anchoredEdgePoints(_ start: Point, _ end: Point, origin: Point, direction: Point) -> [Point] {
+        let startSide = exactLineSide(of: start, origin: origin, direction: direction)
+        let endSide = exactLineSide(of: end, origin: origin, direction: direction)
+        if startSide * endSide > 0 {
+            return []
+        }
+        if startSide == 0, endSide == 0 {
+            return [start, end]
+        }
+        if startSide == 0 {
+            return [start]
+        }
+        if endSide == 0 {
+            return [end]
+        }
+        // The rounded exact sides keep their opposite signs, so their ratio places the crossing inside the edge.
+        let startValue = RoomClearanceExactArithmetic.rounded(
+            RoomClearanceExactPredicates.lineSideExpansion(origin: origin, direction: direction, point: RoomClearanceExactPoint(start))
+        )
+        let endValue = RoomClearanceExactArithmetic.rounded(
+            RoomClearanceExactPredicates.lineSideExpansion(origin: origin, direction: direction, point: RoomClearanceExactPoint(end))
+        )
+        let fraction = startValue / (startValue - endValue)
+        return [Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), fraction))]
+    }
+
+    /// The parameter `t` of `point` on the line `origin + t * direction`.
+    private static func anchoredParameter(of point: Point, origin: Point, direction: Point) -> Double {
+        Geometry.dot(Geometry.subtract(point, origin), direction) / Geometry.dot(direction, direction)
     }
 
     /// The closest pair of two non-touching edges. Its endpoints are edge vertices or projections of them.
