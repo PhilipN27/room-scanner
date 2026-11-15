@@ -5895,3 +5895,132 @@ Limits, reported rather than hidden:
   not exactly.
 - Circle-endpoint generalization (M1R3-B3) and non-axis hypot zero uncertainty (M1R3-B4) remain owned by the later
   feature `m1-route-general-enclosure-fix`.
+
+## 2026-11-14 — M1 route general enclosure fix (`m1-route-general-enclosure-fix`, reconciliation)
+
+Evidence tier: macOS Swift package XCTest (`swift test`) on the working tree at `cb1dc2c` plus this feature's changes.
+The evidence includes single-rule mutation controls restored byte for byte, a red witness built from `git show HEAD`
+sources, the Python verifiers, and `git diff --check`. This is local Core evidence. No app, PBX, dependency,
+HostedService, or professional-boundary file changed, so no Xcode build or Simulator run was made.
+
+This entry resolves the M1R3-B3 and M1R3-B4 findings from scrutiny round 3. The constructive-approach reconciliation
+above left both to this feature, and that statement is kept as written.
+
+What changed:
+
+- A polygon endpoint keeps exact provenance only when every circle on the candidate axis that it meets has an exact
+  `center ± radius` equal to the polygon coordinate, with zero compensated residual. A conflicting circle, in either
+  shape order, leaves the candidate at its own coordinates. It marks the candidate inexact, withdraws exact-provenance
+  subtraction, and sets `hasConflictingCircle`.
+- For such a conflict, the coordinate interval is the hull of the exact polygon point, when there is one, and each
+  matching circle's directed `center ± radius` extent. The lower bound therefore cannot exclude a shorter circle
+  boundary.
+- Exact-equal mixed chords and polygon-only chords keep their exact point enclosures. Their bands are unchanged.
+- Only a proven exact axis chord has zero uncertainty. Every other candidate, including every angled chord, carries
+  `rootUncertainty` (1e-12 m) or its connector's larger declared bound. The `touchesCircle` rule is removed. A rounded
+  `hypot` is no longer an exact length proof.
+- Test-only: `RoomClearanceSquaredLengthOracle` compares exact squared lengths on the 2^-59 m grid with
+  `UInt64.multipliedFullWidth` and checked addition. Off-grid setup fails the test instead of being read as expected
+  uncertainty. Production code adds no big-number arithmetic.
+
+Legacy gates changed (four tests). Each old expectation asserted polygon-first exactness, which is the M1R3-B3
+false-green pattern. Each new expectation keeps the polygon endpoint, marks the chord inexact, and requires an enclosure
+that contains the exact stored width:
+
+- `RoomClearanceExactIdentityTests.testAmbiguousCirclesNeverOverrideExactPolygonEdgeProvenance`: exact red with a
+  point enclosure becomes `uncertainWidth`, with the enclosure containing 0.9143999999999998.
+- `RoomClearanceExactIdentityTests.testExactPolygonEndpointIsNotOverriddenByAmbiguousCircles`: `isExact` becomes
+  `!isExact`, `!hasExactProvenance`, and `hasConflictingCircle`.
+- `RoomClearanceExactIdentityTests.testSingleExactCircleCannotRebindPolygonEdgeOneUlpAway`: `hasExactProvenance`
+  becomes the conflict flags.
+- `RoomClearanceCircleRouteTests.testNearbyCircleCannotRebindSubThresholdEdgeEndpoint`: exact red becomes
+  `uncertainWidth`.
+
+Tests added:
+
+`RoomClearanceMixedBoundaryEnclosureTests` (7):
+
+- `testFlushCircleFortyEightInchCounterexampleFailsClosedNotGreen`: the M1R3-B3 48-inch scene, in forward and reversed
+  shape order, returns `uncertainWidth`. The enclosure has lower < 1.2192 ≤ upper and contains the exact stored width.
+- `testFlushCircleFortyTwoInchCounterpartCannotBeAmberWarning`: the 42-inch counterpart fails closed. It is a guard,
+  not a red control. See the limits below.
+- `testDecimalThreeFourFiveDiagonalFailsClosedBelowFortyEightInches` and
+  `testDecimalThreeFourFiveDiagonalFailsClosedBelowFortyTwoInches`: M1R3-B4 decimal 3-4-5 diagonals. The exact squared
+  sign is −1, the result is `uncertainWidth`, and the enclosure straddles the threshold.
+- `testCanonicalMeterRoundedUpAndDownDiagonalControlsFailClosed`: rounded-up and rounded-down canonical corners at 48
+  inches, with exact squared signs +1 and −1. Both return `uncertainWidth`.
+- `testAxisMixedBoundaryMatrixMatchesExactOracleInBothOrientations`: axis chords at 36, 42, and 48 inches, with offsets
+  −2^-20, 0, and +2^-20, in both orientations. The five kinds are polygon-polygon, circle-circle, exact-equal mixed,
+  conflicting inward, and conflicting outward. Evaluated cells band as the exact oracle. The six uncertain cells, which
+  are the outward conflict at offset 0, enclose the exact width. Reversed shape order gives an identical crosscut.
+- `testPolygonDiagonalMatrixMatchesSquaredOracleAtEveryThreshold`: polygon-polygon diagonals at 36, 42, and 48 inches.
+  Offsets of ±1e-9 band by the exact squared comparison. Offset 0 is uncertain.
+
+`RoomClearanceSquaredLengthOracleTests` (6): full-width squares, checked carry and overflow, exact squared unit
+differences, off-grid rejection, round-up and round-down diagonal controls, and exact bands at each canonical threshold.
+
+Red control on pre-feature sources. The production file and the two modified legacy test files were replaced with
+`git show HEAD` copies. The new test files were unchanged. Each was restored byte for byte afterward.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test --filter 'RoomClearanceMixedBoundaryEnclosureTests\|RoomClearanceSquaredLengthOracleTests'` on HEAD sources | 1 | 13 executed, 84 failures. Failing: 48-inch flush, 48- and 42-inch decimal 3-4-5, canonical round-up/down, axis matrix, polygon diagonal matrix. The six oracle tests and the 42-inch flush guard passed (`red-head-control.log`) |
+
+On the same HEAD sources, the 48-inch flush probe returns green 1.2192, which reproduces M1R3-B3. The decimal 48-inch
+diagonal returns green 1.2192, which reproduces M1R3-B4 (`probe-head-flush.log`). The axis matrix shows HEAD
+enclosures whose lower bound lies above the exact width at 42 and 48 inches for the outward conflict. Two earlier
+attempts are not used as witnesses. `red-focused.log` did not compile, and `red-focused-2.log` ran during partial
+production edits.
+
+Commands from the repository root. Logs are in
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m1-route-general-enclosure-fix/`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `swift test` (full Core suite, final tree) | 0 | 953 tests, 0 failures, 296.9 s (`full-swift-test-final.log`); the prior baseline was 940 |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (`scaffold-final.log`) |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings (`agent-guides-final.log`) |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 120 tests, OK (`unittest-final.log`) |
+| `git diff --check` | 0 | No output for the tracked diff (`diff-check-final.log`). The new files were checked with `git show --check` on the feature commit |
+
+Mutation controls (`mutation-summary.txt`, final tree). Each control edits one rule in place, runs the 30-test
+baseline filter `RoomClearanceMixedBoundaryEnclosureTests|RoomClearanceExactIdentityTests|RoomClearanceCircleRouteTests`,
+and restores the file. The restored file matched its backup byte for byte after each run.
+
+| Mutation (one rule each) | Exit | Executed / failures | Killed by |
+| --- | --- | --- | --- |
+| Baseline (unmutated) | 0 | 30 / 0 | Clean |
+| M1 polygon-first certification: conflict check removed | 1 | 30 / 62 | Six tests: the four rewritten legacy gates, the axis matrix, and the 48-inch flush |
+| M2 only `isExact` flipped in the conflict return, provenance kept | 1 | 30 / 60 | The same six tests |
+| M3 uncertainty without circle-aware intervals | 1 | 30 / 1 | The axis matrix only |
+| M4 hull omits circle extents | 1 | 30 / 46 | The axis matrix and the 48-inch flush |
+| M5 zero uncertainty restored for non-axis chords | 1 | 30 / 55 | Six tests: two tilted-root circle-route tests, the decimal 48- and 42-inch diagonals, the canonical controls, and the polygon diagonal matrix |
+| M6 non-axis enclosures collapsed to a point | 1 | 30 / 55 | The same six tests as M5 |
+
+All six mutations were applied, and each one failed the baseline filter. None survived. The campaign ran after the
+last test edit.
+
+Limits, reported rather than hidden:
+
+- The 42-inch flush counterpart is a guard, not a red control. At `cb1dc2c`, its geometry already returns
+  `uncertainWidth`, because the circle connector lands one ulp below the stored face coordinate (HEAD length
+  1.0667999999999997 in `probe-head-flush.log`). A HEAD search over 1,351 inch-grid 42-inch flush geometries
+  (`probe-head-flush-search.log`) found 210 amber/warning results. All 210 have exact widths at or above 1.0668, so none
+  is a mislabel. The scrutiny report of a 42-inch mislabel at `827c4b2` is not reproduced at `cb1dc2c` with these
+  geometries. The 42-inch wrong-label evidence is the decimal 3-4-5 diagonal, which returns amber/warning 1.0668 at HEAD
+  against an exact amber/minimum width, and the outward-conflict matrix cells.
+- Every angled chord is uncertain within 1e-12 m of a threshold. An exact angled width that close to a threshold now
+  fails closed. The orchestrator ruled that sub-ulp enclosures touching a threshold may fail closed.
+- The diagonal matrices cover polygon-polygon chords only. Circle-circle and circle-polygon matrices are on axis chords.
+  No circle diagonal matrix was added.
+- VAL-CORE-026: the uncertain results are checked as `notEvaluated` with no color. Obstruction-ID ordering was not newly
+  tested here.
+- No new whole-route station/angle brute-force differential was added, because this feature did not assign one. The
+  seeded route differentials (`RoomClearanceRouteSeededDifferentialTests` and
+  `RoomClearanceRouteFamilyDifferentialTests`) run unchanged in the full suite and passed.
+- `RoomClearanceCrosscut.isFreeCrosscut` still uses rounded intersection quotients on the ordinary path, unchanged from
+  the prior reconciliation.
+- The full suite took 296.9 s in this run, against 284.5 s in the prior reconciliation. The CI timeout is unchanged.
+- The mission architecture §5 sentence, "Exact polygon provenance takes priority during reconstruction," now needs
+  clarification. A conflicting circle withdraws exactness. That file is outside the repository and is orchestrator-owned,
+  so it is not edited here.

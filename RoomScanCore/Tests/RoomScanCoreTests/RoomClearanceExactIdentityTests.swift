@@ -256,9 +256,11 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
         XCTAssertEqual(measurement.label, .minimumCompliant)
     }
 
-    /// Exact polygon provenance is authoritative. Two identical columns have bottoms at 1.7644 m, one ulp above the edge
-    /// at 1.7643999999999997 m. Both match the edge endpoint, so circle reconstruction is ambiguous. The edge endpoint is
-    /// kept, and the exact stored width 0.9143999999999998 m is red with no enclosure.
+    /// Conflicting circles keep the polygon endpoint, and that endpoint is no longer certified exact. Two identical
+    /// columns have bottoms at 1.7644 m, one ulp above the edge at 1.7643999999999997 m. Both meet the edge endpoint on the
+    /// candidate axis with a nonzero residual, so the endpoint carries no exact provenance. The stored width
+    /// 0.9143999999999998 m is a true shortfall, but the enclosure must span the edge point and both circle extents, and it
+    /// contains the 0.9144 threshold. The route is therefore uncertain, never red or amber on a rounded value.
     func testAmbiguousCirclesNeverOverrideExactPolygonEdgeProvenance() throws {
         let edgeZ = 1.7643999999999997
         let nearCenter = RoomArchitecturalPlanPoint(x: try Support.inches(100), z: 1.8144)
@@ -278,15 +280,14 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
 
         XCTAssertEqual(try XCTUnwrap(Oracle.difference(edgeZ, minus: 0.85)), try XCTUnwrap(Oracle.units(width)))
         let result = try crosscut(scene, waypoints)
-        XCTAssertEqual(result.lowerBoundMeters, width, "lower enclosure")
-        XCTAssertEqual(result.upperBoundMeters, width, "upper enclosure")
-        let evaluated = try evaluate(scene, waypoints)
-        let measurement = try XCTUnwrap(evaluated.measurement, "expected an evaluated result, got \(evaluated.outcome)")
-        XCTAssertEqual(measurement.measuredMeters, width)
-        XCTAssertEqual(measurement.color, .red)
-        XCTAssertEqual(measurement.label, .minimumFailure)
-        let segment = try XCTUnwrap(measurement.segments.first)
-        XCTAssertTrue(segment.start.z == edgeZ || segment.end.z == edgeZ, "the exact polygon endpoint must be kept")
+        XCTAssertEqual(result.lengthMeters, width, "stored width")
+        XCTAssertLessThan(result.lowerBoundMeters, result.upperBoundMeters, "the conflict widens the enclosure")
+        XCTAssertLessThanOrEqual(result.lowerBoundMeters, width, "lower enclosure contains the exact width")
+        XCTAssertGreaterThanOrEqual(result.upperBoundMeters, width, "upper enclosure contains the exact width")
+        XCTAssertLessThan(result.lowerBoundMeters, 0.9144, "the enclosure reaches below the threshold")
+        XCTAssertGreaterThanOrEqual(result.upperBoundMeters, 0.9144, "the enclosure reaches the threshold")
+        XCTAssertTrue(result.segment.start.z == edgeZ || result.segment.end.z == edgeZ, "the polygon endpoint is kept")
+        Support.assertNotEvaluated(try evaluate(scene, waypoints), .uncertainWidth)
     }
 
     // MARK: Focused arithmetic gates
@@ -391,7 +392,8 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
         XCTAssertTrue(isExact(point(x, 0.85), point(x, 1.7644), shapes))
     }
 
-    /// Gate: an exact polygon endpoint is authoritative. Two ambiguous circles at the edge do not replace it.
+    /// Gate: a polygon endpoint that a circle on the axis meets with a nonzero residual is never certified exact. The
+    /// endpoint keeps its polygon coordinate, and the chord has no exact-provenance privilege.
     func testExactPolygonEndpointIsNotOverriddenByAmbiguousCircles() throws {
         let edgeZ = 1.7644
         let shapes: [RoomClearanceShape] = [
@@ -406,13 +408,15 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
             RoomClearanceCrosscut.Connector(first: point(x, 0.85), second: polygonPoint),
             shapes: shapes
         )
-        XCTAssertTrue(resolution.isExact)
+        XCTAssertFalse(resolution.isExact, "a residual circle on the axis leaves the chord uncertified")
+        XCTAssertFalse(resolution.hasExactProvenance, "the polygon endpoint loses its exact provenance")
+        XCTAssertTrue(resolution.hasConflictingCircle)
         XCTAssertEqual(resolution.second, polygonPoint, "the polygon endpoint must not be replaced by a circle point")
     }
 
-    /// Gate: one exact circle does not rebind a polygon edge one ulp away. The circle's top is `edgeZ.nextUp`, and its
-    /// `center + radius` has a zero residual, so it reconstructs exactly and matches the edge point within
-    /// `rootUncertainty`. Exact polygon provenance is authoritative, so the endpoint keeps the edge's stored coordinate.
+    /// Gate: one exact circle that sits one ulp from a polygon edge conflicts with it. The circle's top is `edgeZ.nextUp`,
+    /// and its `center + radius` is exact, so it differs from the edge point that it meets within `rootUncertainty`. The
+    /// edge keeps its stored coordinate, and the chord has no exact provenance.
     func testSingleExactCircleCannotRebindPolygonEdgeOneUlpAway() throws {
         let topZ = 0.85
         let edgeZ = 1.7644
@@ -426,7 +430,9 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
             RoomClearanceCrosscut.Connector(first: point(x, topZ), second: point(x, edgeZ)),
             shapes: shapes
         )
-        XCTAssertTrue(resolution.hasExactProvenance, "both endpoints have polygon provenance")
+        XCTAssertTrue(resolution.hasConflictingCircle, "the circle conflicts with the edge endpoint")
+        XCTAssertFalse(resolution.hasExactProvenance, "a conflicting circle removes exact provenance")
+        XCTAssertFalse(resolution.isExact)
         XCTAssertEqual(resolution.second.z, edgeZ, "the exact polygon edge keeps its stored coordinate")
     }
 }

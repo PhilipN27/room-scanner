@@ -392,11 +392,12 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
         }
     }
 
-    /// Provenance control. Edge B sits at `1.7643999999999997`, one ulp below the bottom `1.7644` of circle C, and C
-    /// shares the station's x line. The exact chord from A's top to B is 0.9143999999999998 m, a true shortfall. An
-    /// axis reconstruction that tried C first would rebind B's endpoint to C's bottom, which is a 0.9144 m exact chord
-    /// and amber. B's endpoint is an exact polygon edge point, so its provenance keeps it at the edge: red, with
-    /// identical lower and upper enclosures.
+    /// Conflict control. Edge B sits at `1.7643999999999997`, one ulp below the bottom `1.7644` of circle C, and C
+    /// shares the station's x line. The exact chord from A's top to B is 0.9143999999999998 m, a true shortfall. C's
+    /// bottom meets B within rounding but differs from it exactly, so B keeps its polygon coordinate without exact
+    /// provenance. Rebinding B to C's bottom would give a 0.9144 m chord that is amber, and that chord is blocked by B.
+    /// The enclosure spans B's point and C's directed extent, so it contains the shortfall and the threshold. The route
+    /// must fail closed with `uncertainWidth`, with the polygon endpoint kept.
     func testNearbyCircleCannotRebindSubThresholdEdgeEndpoint() throws {
         let width = 0.9143999999999998
         let fixture = try XCTUnwrap(bandEdge(width: width), "no exact edge exists for the shortfall")
@@ -418,23 +419,22 @@ final class RoomClearanceCircleRouteTests: XCTestCase {
         let crosscut = try bandCrosscut(scene, route: stationRoute)
 
         XCTAssertEqual(crosscut.lengthMeters, width, "stored width")
-        XCTAssertEqual(crosscut.lowerBoundMeters, width, "lower enclosure")
-        XCTAssertEqual(crosscut.upperBoundMeters, width, "upper enclosure")
+        XCTAssertLessThan(crosscut.lowerBoundMeters, crosscut.upperBoundMeters, "the conflict widens the enclosure")
+        XCTAssertLessThanOrEqual(crosscut.lowerBoundMeters, width, "lower enclosure contains the exact width")
+        XCTAssertGreaterThanOrEqual(crosscut.upperBoundMeters, width, "upper enclosure contains the exact width")
+        XCTAssertLessThan(crosscut.lowerBoundMeters, 0.9144, "the enclosure reaches below the threshold")
+        XCTAssertGreaterThanOrEqual(crosscut.upperBoundMeters, 0.9144, "the enclosure reaches the threshold")
+        XCTAssertTrue(
+            crosscut.segment.start.z == edgeZ || crosscut.segment.end.z == edgeZ,
+            "the crosscut must keep the polygon edge endpoint at z \(edgeZ)"
+        )
 
         let result = RoomClearanceValidator.evaluatePublicRoute(
             id: try Support.identifier("route.main"),
             waypoints: stationRoute,
             in: scene
         )
-        let measurement = try XCTUnwrap(result.measurement, "expected an evaluated result, got \(result.outcome)")
-        XCTAssertEqual(measurement.measuredMeters, width, "measured width")
-        XCTAssertEqual(measurement.color, .red)
-        XCTAssertEqual(measurement.label, .minimumFailure)
-        let segment = try XCTUnwrap(measurement.segments.first)
-        XCTAssertTrue(
-            segment.start.z == edgeZ || segment.end.z == edgeZ,
-            "the crosscut must keep the exact polygon edge endpoint at z \(edgeZ)"
-        )
+        Support.assertNotEvaluated(result, .uncertainWidth)
     }
 
     // MARK: Circle-circle minimum through a station
