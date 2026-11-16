@@ -175,7 +175,12 @@ enum RoomClearanceEndpointProvenance: Equatable {
     case storedVertex
     /// An exact rational point of the stored geometry. Its rounded coordinates are the reported endpoint.
     case exact(RoomClearanceRationalPoint)
-    /// A rounded computation, such as a circle root, a rounded interpolation, or an unproven crossing.
+    /// A rounded root of one circle. Its exact point lies on that circle, so its exact height is at least the circle's
+    /// lowest point along every axis. The circle is the stored center and radius that the family intersected.
+    case circleRoot(center: RoomArchitecturalPlanPoint, radius: Double)
+    /// A rounded point on a polygon edge that is constant along `axis`. Its exact coordinate along `axis` is `height`.
+    case planarEdge(axis: PlanAxis, height: Double)
+    /// A rounded computation, such as a rounded interpolation or an unproven crossing.
     case computed
 
     /// True when the endpoint is an exact point of the stored geometry, so its exact coordinates are known.
@@ -183,7 +188,7 @@ enum RoomClearanceEndpointProvenance: Equatable {
         switch self {
         case .storedVertex, .exact:
             return true
-        case .computed:
+        case .circleRoot, .planarEdge, .computed:
             return false
         }
     }
@@ -195,7 +200,7 @@ enum RoomClearanceEndpointProvenance: Equatable {
             return .stored(point)
         case let .exact(rational):
             return rational
-        case .computed:
+        case .circleRoot, .planarEdge, .computed:
             return nil
         }
     }

@@ -539,14 +539,13 @@ enum RoomClearanceCrosscut {
                     shapes: shapes,
                     thresholds: thresholds
                 )
-                candidates.append(Candidate(
-                    first: resolution.first,
-                    second: resolution.second,
+                candidates.append(candidate(
+                    connector: connector,
+                    resolution: resolution,
                     length: length,
+                    bounds: bounds,
                     leg: leg,
-                    isLimit: false,
-                    lowerLength: bounds.lower,
-                    upperLength: bounds.upper
+                    isLimit: false
                 ))
                 continue
             }
@@ -572,20 +571,24 @@ enum RoomClearanceCrosscut {
                 shapes: shapes,
                 thresholds: thresholds
             )
-            candidates.append(Candidate(
-                first: resolution.first,
-                second: resolution.second,
+            candidates.append(candidate(
+                connector: connector,
+                resolution: resolution,
                 length: length,
+                bounds: bounds,
                 leg: limitLeg,
-                isLimit: true,
-                lowerLength: bounds.lower,
-                upperLength: bounds.upper
+                isLimit: true
             ))
         }
         // Closure-limit segments on a leg's supporting line measure through the same pipeline. They are infimum
         // witnesses, not crossings, so their leg comes from the enumeration rather than from `crossedLeg`.
         for limit in RoomClearanceClosureLimits.candidates(legs: legs, shapes: shapes, isInRoom: isInRoom) {
-            let connector = Connector(first: limit.first, second: limit.second)
+            let connector = Connector(
+                first: limit.first,
+                second: limit.second,
+                firstProvenance: limit.firstProvenance,
+                secondProvenance: limit.secondProvenance
+            )
             let resolution = resolvedAxisChord(connector, shapes: shapes)
             let length = Geometry.distance(resolution.first, resolution.second)
             guard length > tolerance else {
@@ -598,28 +601,34 @@ enum RoomClearanceCrosscut {
                 shapes: shapes,
                 thresholds: thresholds
             )
-            candidates.append(Candidate(
-                first: resolution.first,
-                second: resolution.second,
+            candidates.append(candidate(
+                connector: connector,
+                resolution: resolution,
                 length: length,
+                bounds: bounds,
                 leg: limit.leg,
-                isLimit: true,
-                lowerLength: bounds.lower,
-                upperLength: bounds.upper
+                isLimit: true
             ))
         }
         candidates.sort(by: Candidate.isOrderedBefore)
+        // The free candidates in length order. An uncertain circle-root chord that the tangent bound proves no shorter than
+        // a certified face is left out of selection, so it neither sets the minimum nor the enclosure. Faces never leave.
+        let free = candidates.filter { isFreeCrosscut($0.first, $0.second, shapes: shapes, isInRoom: isInRoom) }
+        let faces = free.compactMap(\.face)
+        let selected = free.filter { candidate in
+            guard let connector = candidate.tangentConnector else {
+                return true
+            }
+            return !faces.contains { RoomClearanceTangentBound.isNoShorter(connector, than: $0) }
+        }
 
         var minimumLength: Double?
         var lowerBound = Double.infinity
         var upperBound = Double.infinity
         var ties: [Tie] = []
-        for candidate in candidates {
+        for candidate in selected {
             if upperBound.isFinite, candidate.length - rootUncertainty > upperBound {
                 break
-            }
-            guard isFreeCrosscut(candidate.first, candidate.second, shapes: shapes, isInRoom: isInRoom) else {
-                continue
             }
             let shortest = minimumLength ?? candidate.length
             minimumLength = shortest
@@ -640,6 +649,37 @@ enum RoomClearanceCrosscut {
             lowerBoundMeters: min(lowerBound, minimumLength),
             upperBoundMeters: max(upperBound, minimumLength),
             isLimitWitness: chosen.candidate.isLimit
+        )
+    }
+
+    /// A candidate for a resolved chord, with the facts that the global lower-bound proof reads. The tangent connector is set
+    /// only for an uncertain chord that keeps its connector's endpoints, so an exact chord and a rebound chord are never
+    /// excluded. The face is set only for a point-certified chord. See `RoomClearanceTangentBound`.
+    private static func candidate(
+        connector: Connector,
+        resolution: AxisResolution,
+        length: Double,
+        bounds: (lower: Double, upper: Double),
+        leg: Int,
+        isLimit: Bool
+    ) -> Candidate {
+        let keepsEndpoints = resolution.first == connector.first && resolution.second == connector.second
+        return Candidate(
+            first: resolution.first,
+            second: resolution.second,
+            length: length,
+            leg: leg,
+            isLimit: isLimit,
+            lowerLength: bounds.lower,
+            upperLength: bounds.upper,
+            face: RoomClearanceTangentBound.face(
+                first: resolution.first,
+                second: resolution.second,
+                firstProvenance: connector.firstProvenance,
+                secondProvenance: connector.secondProvenance,
+                lengths: bounds
+            ),
+            tangentConnector: resolution.isExact || !keepsEndpoints ? nil : connector
         )
     }
 
@@ -1065,7 +1105,14 @@ enum RoomClearanceCrosscut {
         for circle in circles {
             for edge in edges {
                 result += RoomClearanceCircleAnchor.edgeCandidates(anchor: anchor, circle: circle, edge: edge)
-                    .map { connector(through: anchor, .computed($0.0), .computed($0.1), uncertainty: rootUncertainty) }
+                    .map { candidate in
+                        connector(
+                            through: anchor,
+                            RoomClearanceEndpoint(point: candidate.0, provenance: .circleRoot(center: circle.center, radius: circle.radius)),
+                            RoomClearanceEndpoint(point: candidate.1, provenance: edgeProvenance(of: candidate.1, edge: edge)),
+                            uncertainty: rootUncertainty
+                        )
+                    }
             }
         }
         for (index, first) in circles.enumerated() {
@@ -1100,6 +1147,27 @@ enum RoomClearanceCrosscut {
             firstProvenance: first.provenance,
             secondProvenance: second.provenance
         )
+    }
+
+    /// The provenance of a point on `edge`. A point equal to an endpoint of the edge has the stored doubles exactly. Any
+    /// other point keeps the edge's constant coordinate when the edge is axis-aligned, and is computed otherwise.
+    static func edgeProvenance(of point: Point, edge: (Point, Point)) -> RoomClearanceEndpointProvenance {
+        if point == edge.0 || point == edge.1 {
+            return .storedVertex
+        }
+        return planarProvenance(of: edge) ?? .computed
+    }
+
+    /// The provenance of a point on `edge`, when the edge is constant along one axis. Its points keep that coordinate
+    /// exactly, because a constant stored coordinate interpolates to itself. Any other edge yields nil.
+    static func planarProvenance(of edge: (Point, Point)) -> RoomClearanceEndpointProvenance? {
+        if edge.0.z == edge.1.z {
+            return .planarEdge(axis: .z, height: edge.0.z)
+        }
+        if edge.0.x == edge.1.x {
+            return .planarEdge(axis: .x, height: edge.0.x)
+        }
+        return nil
     }
 
     /// Every boundary hit of the line `origin + t * direction` with a polygon edge or circle, sorted by `t`.
@@ -1349,6 +1417,11 @@ enum RoomClearanceCrosscut {
         /// Bounds on the candidate's exact length, in meters. They are equal when the length is exact.
         let lowerLength: Double
         let upperLength: Double
+        /// The certified face that this candidate is, or nil. See `RoomClearanceTangentBound.face`.
+        let face: RoomClearanceTangentBound.Face?
+        /// The connector that proposed this candidate, only when the candidate is uncertain and keeps that connector's
+        /// endpoints. The tangent bound reads the endpoint facts of this connector, so a rebound candidate has none.
+        let tangentConnector: Connector?
 
         var normalizedSegment: RoomClearanceSegment {
             let (start, end) = Candidate.normalized(first, second)
@@ -1399,8 +1472,9 @@ enum RoomClearanceCrosscut {
     }
 }
 
-/// One of the two canonical coordinates of a plan point, used to reconstruct axis-aligned crosscuts.
-private enum PlanAxis {
+/// One of the two canonical coordinates of a plan point, used to reconstruct axis-aligned crosscuts and to name the
+/// axis of a tangent-bound endpoint. See `RoomClearanceEndpointProvenance`.
+enum PlanAxis {
     case x
     case z
 

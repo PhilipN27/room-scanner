@@ -30,11 +30,14 @@ enum RoomClearanceClosureLimits {
     typealias Point = RoomArchitecturalPlanPoint
     typealias Geometry = RoomClearanceGeometry
 
-    /// A proposed limit segment and the index of the leg whose supporting line contains it.
+    /// A proposed limit segment and the index of the leg whose supporting line contains it. Each endpoint carries the
+    /// provenance of its source: a circle root keeps its circle, and a stored polygon point keeps its exact coordinates.
     struct Candidate: Equatable {
         let first: Point
         let second: Point
         let leg: Int
+        let firstProvenance: RoomClearanceEndpointProvenance
+        let secondProvenance: RoomClearanceEndpointProvenance
     }
 
     /// The largest distance from a limit endpoint at which witness chords start. It is far above the geometric
@@ -57,7 +60,13 @@ enum RoomClearanceClosureLimits {
                 guard isLimit(first, second, leg: leg, shapes: shapes, isInRoom: isInRoom) else {
                     continue
                 }
-                result.append(Candidate(first: first.point, second: second.point, leg: index))
+                result.append(Candidate(
+                    first: first.point,
+                    second: second.point,
+                    leg: index,
+                    firstProvenance: first.provenance,
+                    secondProvenance: second.provenance
+                ))
             }
         }
         return result
@@ -128,19 +137,23 @@ enum RoomClearanceClosureLimits {
         /// The station of the point along the leg's direction, measured from the leg's origin.
         let along: Double
         let point: Point
+        let provenance: RoomClearanceEndpointProvenance
     }
 
-    /// The boundary points on the leg's supporting line, sorted by station with duplicates removed. Circles contribute
-    /// their roots as before. Polygon edges contribute through `edgeSupportingPoints`, which decides by exact sign, with
-    /// endpoints within rounding of the line counted as on it.
+    /// The boundary points on the leg's supporting line, sorted by station with duplicates removed. Each circle's roots
+    /// keep that circle as their provenance. Polygon edges contribute through `edgeSupportingPoints`, which decides by
+    /// exact sign, with endpoints within rounding of the line counted as on it.
     private static func supportingHits(of leg: RoomClearanceCrosscut.Leg, shapes: [RoomClearanceShape]) -> [Hit] {
-        let circles = shapes.filter { shape in
-            if case .circle = shape {
-                return true
+        var points: [(point: Point, provenance: RoomClearanceEndpointProvenance)] = []
+        for shape in shapes {
+            guard case let .circle(center, radius, _) = shape else {
+                continue
             }
-            return false
+            let roots = RoomClearanceCrosscut.lineHits(origin: leg.origin, direction: leg.direction, shapes: [shape])
+            points += roots.map { root in
+                (point: root.point, provenance: RoomClearanceEndpointProvenance.circleRoot(center: center, radius: radius))
+            }
         }
-        var points = RoomClearanceCrosscut.lineHits(origin: leg.origin, direction: leg.direction, shapes: circles).map(\.point)
         for shape in shapes {
             guard case let .polygon(corners, _, _) = shape else {
                 continue
@@ -150,7 +163,7 @@ enum RoomClearanceClosureLimits {
             }
         }
         let hits = points
-            .map { Hit(along: Geometry.dot(Geometry.subtract($0, leg.origin), leg.direction), point: $0) }
+            .map { Hit(along: Geometry.dot(Geometry.subtract($0.point, leg.origin), leg.direction), point: $0.point, provenance: $0.provenance) }
             .sorted { $0.along < $1.along }
         var unique: [Hit] = []
         for hit in hits {
@@ -174,18 +187,22 @@ enum RoomClearanceClosureLimits {
     /// nothing, however close it passes within tolerance. Only an edge with strictly opposite endpoints contributes its
     /// computed crossing. An edge whose two endpoints both lie within rounding of the line is collinear with it and
     /// contributes both stored endpoints.
-    private static func edgeSupportingPoints(_ start: Point, _ end: Point, leg: RoomClearanceCrosscut.Leg) -> [Point] {
+    private static func edgeSupportingPoints(
+        _ start: Point,
+        _ end: Point,
+        leg: RoomClearanceCrosscut.Leg
+    ) -> [(point: Point, provenance: RoomClearanceEndpointProvenance)] {
         let startSign = supportingSide(start, leg: leg)
         let endSign = supportingSide(end, leg: leg)
         switch (startSign, endSign) {
         case _ where startSign * endSign > 0:
             return []
         case (0, 0):
-            return [start, end]
+            return [(start, .storedVertex), (end, .storedVertex)]
         case (0, _):
-            return [start]
+            return [(start, .storedVertex)]
         case (_, 0):
-            return [end]
+            return [(end, .storedVertex)]
         default:
             guard let hit = RoomClearanceCrosscut.intersection(
                 origin: leg.origin,
@@ -195,7 +212,8 @@ enum RoomClearanceClosureLimits {
             ) else {
                 return []
             }
-            return [Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), hit.fraction))]
+            let point = Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), hit.fraction))
+            return [(point, RoomClearanceCrosscut.edgeProvenance(of: point, edge: (start, end)))]
         }
     }
 

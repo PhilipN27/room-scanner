@@ -6736,3 +6736,56 @@ Limits.
 3. Supporting-line and explicit circle-root families keep their existing uncertainty. No tighter bound was proven, so the remove-tight-bound mutation does not apply.
 4. Residual 3 (40 inch exact-equal global lower bound) is unchanged and remains owned by `m1-route-exact-equal-global-lower-bound-fix`.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. The change adds no dependency and touches no HostedService, production big-number, or professional-boundary code.
+
+## 2026-11-16 — ArchViz Milestone 1 exact-equal global lower-bound fix (`m1-route-exact-equal-global-lower-bound-fix`)
+
+Scope. In the disclosed 40 inch exact-equal scene, the column's stored center minus radius equals the 80 inch face line exactly. At HEAD `e3c4158`, 18 of the 20 forty-inch cases (offsets 0, plus or minus 1e-9 and 5e-9, both axis orientations, both shape orders) returned no measurement with an uncertain width. The exact corner-to-corner face is 1.2192 m with a point enclosure. The failure came from global selection. An uncertain circle-root chord whose lower bound rounds to 1.2191999999999996 stayed selected, so the minimum's enclosure dipped below the band threshold. This change adds a global lower-bound proof. It removes an uncertain candidate from global selection only when exact geometry proves the candidate is no shorter than a certified face. It does not narrow endpoint windows, snap hits, canonicalize proximity, or drop any other uncertain candidate. This entry resolves residual 3 of the 2026-11-15 reconciliation for the disclosed scene.
+
+Dated correction, 2026-11-16. Item 3 of the 2026-11-15 supporting-line sub-tolerance entry attributed the one-ulp value 2.0319999999999996 to `supportingHits` deduplication. That attribution is withdrawn. `probe6-report.txt` at HEAD already lists the stored chord `(2.54, 0.8128) -> (2.54, 2.032)` among the candidates at 40 inches for offsets plus or minus 1e-9 and 5e-9, in both orientations. At offset -5e-9, the reported minimum has a witness endpoint at 2.0319999999999996. That endpoint belongs to a different uncertain circle-root or closure-limit chord, which the global scan selected. Supporting-hit deduplication is not the cause. Scratch debugging before this fix (`debug-run*.log` in the readiness directory) traced the shortest failing candidates to closure-limit segments built without endpoint provenance. Threading that provenance through closure-limit candidates is part of this change.
+
+Changes.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceTangentBound.swift` (new). `face` certifies an axis chord when its endpoints share the fixed coordinate exactly, its length enclosure is a point, neither endpoint is a circle root, and its certified length does not exceed the exact gap of the stored heights. `isNoShorter` proves that a candidate with one circle-root endpoint and one endpoint at exact height `lower` is no shorter than the face. The other endpoint must be a stored vertex, or a point on an edge that is constant along the face axis. The proof also requires the circle's exact lowest point, `center - radius`, to be at or above the face's upper height. All comparisons use exact expansion signs.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalChord.swift`. `RoomClearanceEndpointProvenance` gains `circleRoot(center:radius:)` and `planarEdge(axis:height:)`. Neither case is authoritative, and neither reports a rational point.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`. Each candidate carries an optional certified `face` and an optional `tangentConnector`. `tangentConnector` is set only for free, uncertain candidates that keep their connector's endpoints. `minimum` removes a candidate from selection only when a certified face proves it no shorter. Faces are never removed. Circle-edge connectors tag endpoints with circle and edge provenance. `PlanAxis` is now internal for the proof.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`. Closure-limit candidates keep their endpoint provenance. Circle roots keep their circle. Stored endpoints on a supporting line are `storedVertex`. Computed polygon crossings take their edge's provenance.
+
+Tests.
+
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceExactEqualTangentTests.swift` (new, 2 cases). `testFortyInchExactEqualSceneIsExactGreenAtEveryOffsetAndOrientation` checks all 20 forty-inch cases. Each must return the exact face, 1.2192 m, as its minimum length and as a point enclosure, and must evaluate green and optimal at measured 1.2192 m. `testSixtyInchExactEqualControlsStayExactGreenAtEveryOffsetAndOrientation` checks the 20 sixty-inch controls over the same matrix.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceTangentBoundTests.swift` (new, 16 cases). Five cases cover the face certificate: an exact vertical face, an uncertain length, a circle-root endpoint, a slanted chord, and a length above the exact gap. Ten cases cover the tangent proof: tangency at the bottom plane, endpoint order, a circle one ulp below the plane (not excluded), a circle above the plane, the other endpoint one ulp above `lower` (not excluded), no exact height (not excluded), a stored-vertex height, an axis absent from the face, zero radius, and no circle root. One case covers edge provenance.
+
+Red and green evidence.
+
+- Red, before production edits (`red-run.log`): `RoomClearanceExactEqualTangentTests` ran 2 tests with 72 failures, all in the 40-inch regression. The 60-inch control passed.
+- Green (`green-run3.log`): the same class ran 2 tests with 0 failures. `unit-run1.log` ran the tangent-bound and exact-equal classes together, 18 tests with 0 failures.
+
+Mutation controls. Filter: `RoomClearanceExactEqualTangentTests|RoomClearanceTangentBoundTests|RoomClearanceRadialCircleConflictTests`. The unmutated baseline ran 27 tests with 0 failures (`mut-baseline.log`). Each mutation changed one rule in place. Each source was restored from a SHA-256-verified backup and checked with `cmp`.
+
+| Mutation | Executed | Failures | Result |
+| --- | --- | --- | --- |
+| Baseline, unmutated | 27 | 0 | green |
+| a: every free candidate stays selected, so the proof is disabled | 27 | 72 assertions in 18 of 20 forty-inch cases | Killed by the 40-inch regression. Round-four and predicate tests still pass, so round-four stays uncertain. |
+| b: bottom-plane check removed, so the proof applies to the protruding circle | 27 | 80 assertions in `testRoundFourPlusFiveNanometerStationFailsClosedAroundTheTiltedWitness`, plus `testCircleProtrudingOneUlpBelowTheBottomPlaneIsNotExcluded` | Killed. The round-four +5e-9 witness is falsely approved. |
+| c1: planar-edge height rule removed | 27 | 40 assertions in 10 of 20 forty-inch cases, plus three predicate tests | Killed. |
+| c2: stored-vertex height rule removed | 27 | 64 assertions in 16 of 20 forty-inch cases, plus `testStoredVertexOtherEndpointUsesItsStoredHeight` | Killed. |
+| d: face certificate accepts an interval length | 27 | 1, `testFaceNeedsAPointLengthEnclosure` | Killed by the direct control only. The public regression does not change, because the forty-inch faces are point-certified. The point requirement guards the case where rounded endpoints would make the stored gap an unproven length. |
+| e: keep-endpoints guard removed from `tangentConnector` | 27 | 0 | Survived. The guard keeps the proof off candidates whose endpoints `exactAxisChord` rebound, where connector provenance may not describe the endpoints used. No focused test produces a rebound candidate that changes the minimum. The guard is conservative, and no control was added for it. |
+
+Restored source hashes matched the pre-mutation backups: `RoomClearanceCrosscut.swift` 80ad89ba…, `RoomClearanceTangentBound.swift` 55f559a6….
+
+Final-tree gates, run after the restores.
+
+- `swift test` (full RoomScanCore): 1049 executed, 0 failures, exit 0, 398.6 s (`full-swift-test-run1.log`). The 2026-11-15 entry above reported 1031 executed. The difference is the 18 new tests.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK.
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 0 findings. Run as a precaution; no guide changed.
+- `git diff --check`: exit 0, no output.
+
+Limits.
+
+1. Mutation e survives, as recorded above. Its guard is conservative and has no dedicated control.
+2. The proof covers one shape only. A circle-root chord whose other endpoint is computed, a chord that is not a face, or a chord with no circle-root endpoint stays uncertain and selected.
+3. The round-four +5e-9 tilted witness is unchanged and remains uncertain. It passed in every run, including mutation a.
+4. The exact-equal proof is exact under its stated conditions only. It is not a general theorem for every tangent circle.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. Core tests are not referenced by the Xcode project, so no PBX change was needed. No dependency, HostedService, production big-number, or professional-boundary code changed.
