@@ -419,35 +419,46 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
         ), "reversed endpoint order")
     }
 
-    /// The near-corner analog has the same false apex-to-corner chord, one shortfall below the threshold.
+    /// The near-corner analog has the same false apex-to-corner chord, one shortfall below the threshold. Both shortfalls
+    /// below the coordinate rounding are checked, in both endpoint orders for `approachLeg`.
     func testNearCornerApexToCornerChordIsNotAClosureCandidate() throws {
-        let scene = try makeScene(0.9144, shortfall: 1e-11, apexOffset: 0, cornerOffset: 1e-10)
-        let obstacles = RoomClearanceObstacles(scene: scene)
-        let leg = RoomClearanceCrosscut.Leg(from: centered[0], to: centered[1])
-        let apex = p(1.5, 2.63)
-        let corner = p(1.5 + (0.9144 - 1e-11), 2.63 + 1e-10)
-        XCTAssertNil(RoomClearanceClosureLimits.approachLeg(
-            RoomClearanceEndpoint.stored(apex),
-            RoomClearanceEndpoint.stored(corner),
-            legs: [leg],
-            shapes: obstacles.shapes,
-            isInRoom: obstacles.isInRoom
-        ))
-        let limits = RoomClearanceClosureLimits.candidates(legs: [leg], shapes: obstacles.shapes, isInRoom: obstacles.isInRoom)
-        XCTAssertFalse(
-            limits.contains { candidate in
-                (candidate.first == apex && candidate.second == corner) || (candidate.first == corner && candidate.second == apex)
-            },
-            "no closure candidate may join the apex to the block corner"
-        )
+        for shortfall in [1e-11, 2e-11] {
+            let scene = try makeScene(0.9144, shortfall: shortfall, apexOffset: 0, cornerOffset: 1e-10)
+            let obstacles = RoomClearanceObstacles(scene: scene)
+            let leg = RoomClearanceCrosscut.Leg(from: centered[0], to: centered[1])
+            let apex = p(1.5, 2.63)
+            let corner = p(1.5 + (0.9144 - shortfall), 2.63 + 1e-10)
+            XCTAssertNil(RoomClearanceClosureLimits.approachLeg(
+                RoomClearanceEndpoint.stored(apex),
+                RoomClearanceEndpoint.stored(corner),
+                legs: [leg],
+                shapes: obstacles.shapes,
+                isInRoom: obstacles.isInRoom
+            ), "shortfall \(shortfall)")
+            XCTAssertNil(RoomClearanceClosureLimits.approachLeg(
+                RoomClearanceEndpoint.stored(corner),
+                RoomClearanceEndpoint.stored(apex),
+                legs: [leg],
+                shapes: obstacles.shapes,
+                isInRoom: obstacles.isInRoom
+            ), "shortfall \(shortfall), reversed endpoint order")
+            let limits = RoomClearanceClosureLimits.candidates(legs: [leg], shapes: obstacles.shapes, isInRoom: obstacles.isInRoom)
+            XCTAssertFalse(
+                limits.contains { candidate in
+                    (candidate.first == apex && candidate.second == corner) || (candidate.first == corner && candidate.second == apex)
+                },
+                "no closure candidate may join the apex to the block corner, shortfall \(shortfall)"
+            )
+        }
     }
 
     // MARK: Mixed-sign zero-offset station membership
 
     /// The apex is exactly on the route line at `apexX`, and the corner is 3e-8 m above the line. The leg runs from 1.8 to 2.1.
     /// Only an apex whose exact station lies in the closed leg may approach it. One representable step before the origin is
-    /// out of the leg, and the origin and one step inside it are in. Each case is checked in both endpoint orders.
-    private func mixedSignApproach(apexX: Double, cornerX: Double = 2.5) throws -> Int? {
+    /// out of the leg, and the origin and one step inside it are in. Callers check each case in both endpoint orders by
+    /// passing `reversed` as false and then true.
+    private func mixedSignApproach(apexX: Double, cornerX: Double = 2.5, reversed: Bool = false) throws -> Int? {
         let triangle = [p(apexX, routeLine), p(1.39, routeLine - 0.41), p(1.39, routeLine + 0.41)]
         let block = [p(cornerX, routeLine + 3e-8), p(2.7, routeLine + 3e-8), p(2.7, 3.3), p(cornerX, 3.3)]
         let scene = try RouteSceneSupport.scene(
@@ -459,8 +470,8 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
         let apex = RoomClearanceEndpoint.stored(p(apexX, routeLine))
         let corner = RoomClearanceEndpoint.stored(p(cornerX, routeLine + 3e-8))
         return RoomClearanceClosureLimits.approachLeg(
-            apex,
-            corner,
+            reversed ? corner : apex,
+            reversed ? apex : corner,
             legs: [leg],
             shapes: obstacles.shapes,
             isInRoom: obstacles.isInRoom
@@ -470,14 +481,17 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
     func testZeroSignApexOneStepBeforeTheLegOriginIsRejected() throws {
         let outside = 1.8.nextDown
         XCTAssertNil(try mixedSignApproach(apexX: outside), "exact station before the origin")
+        XCTAssertNil(try mixedSignApproach(apexX: outside, reversed: true), "exact station before the origin, reversed")
     }
 
     func testZeroSignApexExactlyAtTheLegOriginIsAccepted() throws {
         XCTAssertEqual(try mixedSignApproach(apexX: 1.8), 0, "exact origin is a closed-leg end")
+        XCTAssertEqual(try mixedSignApproach(apexX: 1.8, reversed: true), 0, "exact origin is a closed-leg end, reversed")
     }
 
     func testZeroSignApexOneStepInsideTheLegOriginIsAccepted() throws {
         XCTAssertEqual(try mixedSignApproach(apexX: 1.8.nextUp), 0, "representable station just inside the leg")
+        XCTAssertEqual(try mixedSignApproach(apexX: 1.8.nextUp, reversed: true), 0, "representable station just inside, reversed")
     }
 
     /// The apex sits on the route line 1e-12 inside the far end, and the block corner sits beyond the end. Their projections
@@ -485,6 +499,11 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
     /// closed leg, so the approach is admitted. A rounded tolerance test on the overlap would reject it.
     func testZeroSignApexJustInsideTheFarEndWithOverlapBelowTheToleranceIsAdmitted() throws {
         XCTAssertEqual(try mixedSignApproach(apexX: 2.1 - 1e-12, cornerX: 2.5), 0, "overlap below the length tolerance")
+        XCTAssertEqual(
+            try mixedSignApproach(apexX: 2.1 - 1e-12, cornerX: 2.5, reversed: true),
+            0,
+            "overlap below the length tolerance, reversed"
+        )
     }
 
     /// The apex sits on the route line 1 to 12 representable steps inside the far end. Each has an approach that crosses the
@@ -495,7 +514,63 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
         for step in 1...12 {
             apexX = apexX.nextDown
             XCTAssertEqual(try mixedSignApproach(apexX: apexX, cornerX: 2.5), 0, "\(step) representable steps inside the far end")
+            XCTAssertEqual(
+                try mixedSignApproach(apexX: apexX, cornerX: 2.5, reversed: true),
+                0,
+                "\(step) representable steps inside the far end, reversed"
+            )
         }
+    }
+
+    /// The apex exactly at the far end, 2.1, has no positive projected overlap with the leg: the corner projects beyond the
+    /// end, so the overlap is the single point 2.1. Every local approach of the apex crosses the line beyond the far end,
+    /// so no approach exists. This is the correct behaviour, not a tolerance decision. The apex one representable step
+    /// beyond the end is rejected for the same reason.
+    func testZeroSignApexExactlyAtTheFarEndHasNoPositiveOverlapAndIsRejected() throws {
+        XCTAssertNil(try mixedSignApproach(apexX: 2.1), "apex exactly at the far end, no positive overlap")
+        XCTAssertNil(try mixedSignApproach(apexX: 2.1, reversed: true), "apex exactly at the far end, reversed")
+    }
+
+    func testZeroSignApexJustBeyondTheFarEndIsRejected() throws {
+        let beyond = 2.1.nextUp
+        XCTAssertNil(try mixedSignApproach(apexX: beyond), "representable station just beyond the far end")
+        XCTAssertNil(try mixedSignApproach(apexX: beyond, reversed: true), "representable station just beyond, reversed")
+    }
+
+    // MARK: Independent discriminator for the approach tolerance (M6)
+
+    /// A chord from the leg's far end `(1, 0)` to the block corner `(0.9, 0.5)` projects onto the leg over `[0.9, 1]`, so it
+    /// has positive overlap. Every valid approach crosses the leg's line strictly beyond the far end, so none is admitted.
+    /// A tolerance membership test accepts the station `1 + 7.8125e-10`, which is exactly `7.8125e-10` beyond the end and
+    /// within the length tolerance. The Fraction witness that reaches it is the offset `s = 1666667/938666920000000` along
+    /// the triangle's edge from `(1, 0)` and `e = 1e-7` along the block edge from `(0.9, 0.5)`, as checked independently in
+    /// `oracle/m6_discriminator.py`. The mutant must fail here in both endpoint orders.
+    func testApproachStationBeyondTheFarEndByAToleranceStepIsRejectedInBothOrders() throws {
+        let scene = try RouteSceneSupport.scene(
+            outline: RouteSceneSupport.rectangle(minX: 0, minZ: -1, maxX: 2, maxZ: 1),
+            holes: [
+                (name: "hole.triangle", corners: [p(1, 0), p(1.3, -0.4), p(0.5, 0)]),
+                (name: "hole.block", corners: [p(0.9, 0.5), p(0.9, 0.8), p(0.5, 0.8), p(0.5, 0.5)]),
+            ]
+        )
+        let obstacles = RoomClearanceObstacles(scene: scene)
+        let leg = RoomClearanceCrosscut.Leg(from: RouteSceneSupport.point(0, 0), to: RouteSceneSupport.point(1, 0))
+        let farEnd = RoomClearanceEndpoint.stored(p(1, 0))
+        let blockCorner = RoomClearanceEndpoint.stored(p(0.9, 0.5))
+        XCTAssertNil(RoomClearanceClosureLimits.approachLeg(
+            farEnd,
+            blockCorner,
+            legs: [leg],
+            shapes: obstacles.shapes,
+            isInRoom: obstacles.isInRoom
+        ), "far-end chord, approached only beyond the end")
+        XCTAssertNil(RoomClearanceClosureLimits.approachLeg(
+            blockCorner,
+            farEnd,
+            legs: [leg],
+            shapes: obstacles.shapes,
+            isInRoom: obstacles.isInRoom
+        ), "far-end chord, reversed endpoint order")
     }
 
     // MARK: Terminal crosscuts keep exact closed-leg membership
@@ -559,21 +634,24 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
         )
     }
 
+    /// Chords across the leg `(0, 0)` to `(1, 0)`, with their expected membership. They cover the exact ends, representable
+    /// neighbours just inside and just outside each end, and a perpendicular chord.
+    private let membershipCases: [(name: String, first: Point, second: Point, expected: Bool)] = [
+        ("exact origin", RouteSceneSupport.point(0, 1), RouteSceneSupport.point(0, -1), true),
+        ("representable neighbour just inside the origin", RouteSceneSupport.point(0x1p-52, 1), RouteSceneSupport.point(0x1p-52, -1), true),
+        ("representable neighbour just outside the origin", RouteSceneSupport.point(-0x1p-52, 1), RouteSceneSupport.point(-0x1p-52, -1), false),
+        ("exact end", RouteSceneSupport.point(1, 1), RouteSceneSupport.point(1, -1), true),
+        ("representable neighbour just inside the end", RouteSceneSupport.point(1.0.nextDown, 1), RouteSceneSupport.point(1.0.nextDown, -1), true),
+        ("representable neighbour just outside the end", RouteSceneSupport.point(1.0.nextUp, 1), RouteSceneSupport.point(1.0.nextUp, -1), false),
+    ]
+
     /// A rational chord point classifies exactly like its stored point for every nonzero denominator, including nonunit and
     /// negative ones, and for mixed denominators on the two endpoints. The cases cover the exact leg ends, representable
     /// neighbours just inside and just outside each end, and both endpoint orders.
     func testScaledDenominatorRationalChordsClassifyLikeTheirStoredValues() {
         let leg = RoomClearanceCrosscut.Leg(from: RouteSceneSupport.point(0, 0), to: RouteSceneSupport.point(1, 0))
-        let cases: [(name: String, first: Point, second: Point, expected: Bool)] = [
-            ("exact origin", p(0, 1), p(0, -1), true),
-            ("representable neighbour just inside the origin", p(0x1p-52, 1), p(0x1p-52, -1), true),
-            ("representable neighbour just outside the origin", p(-0x1p-52, 1), p(-0x1p-52, -1), false),
-            ("exact end", p(1, 1), p(1, -1), true),
-            ("representable neighbour just inside the end", p(1.0.nextDown, 1), p(1.0.nextDown, -1), true),
-            ("representable neighbour just outside the end", p(1.0.nextUp, 1), p(1.0.nextUp, -1), false),
-        ]
         let denominators: [Double] = [1, 3, -3, -7, 0.5]
-        for testCase in cases {
+        for testCase in membershipCases {
             XCTAssertEqual(
                 RoomClearanceClosureLimits.crossesClosedLeg(testCase.first, testCase.second, leg: leg),
                 testCase.expected,
@@ -599,6 +677,63 @@ final class RoomClearanceClosedLegMembershipTests: XCTestCase {
                         testCase.expected,
                         "\(message), reversed"
                     )
+                }
+            }
+        }
+    }
+
+    /// Exact isometries with stored double coordinates: quarter and half turns and reflections, which only swap and negate
+    /// coordinates. A leg and its chords moved by one of them keep their membership, so every expectation is unchanged.
+    /// The leg is also taken in both orientations, and each chord is checked stored and with non-unit or negative
+    /// denominators, in both endpoint orders.
+    private let exactIsometries: [(name: String, apply: (Point) -> Point)] = [
+        ("identity", { $0 }),
+        ("quarter turn", { Point(x: -$0.z, z: $0.x) }),
+        ("half turn", { Point(x: -$0.x, z: -$0.z) }),
+        ("reflection in the leg line", { Point(x: $0.x, z: -$0.z) }),
+        ("reflection across the diagonal", { Point(x: $0.z, z: $0.x) }),
+    ]
+
+    func testExactIsometriesKeepRationalChordMembership() {
+        let denominators: [Double] = [1, -3, 0.5]
+        for isometry in exactIsometries {
+            let origin = isometry.apply(RouteSceneSupport.point(0, 0))
+            let end = isometry.apply(RouteSceneSupport.point(1, 0))
+            for leg in [
+                RoomClearanceCrosscut.Leg(from: origin, to: end),
+                RoomClearanceCrosscut.Leg(from: end, to: origin),
+            ] {
+                for testCase in membershipCases {
+                    let first = isometry.apply(testCase.first)
+                    let second = isometry.apply(testCase.second)
+                    let message = "\(isometry.name), \(testCase.name)"
+                    XCTAssertEqual(
+                        RoomClearanceClosureLimits.crossesClosedLeg(first, second, leg: leg),
+                        testCase.expected,
+                        message
+                    )
+                    XCTAssertEqual(
+                        RoomClearanceClosureLimits.crossesClosedLeg(second, first, leg: leg),
+                        testCase.expected,
+                        "\(message), reversed"
+                    )
+                    for firstDenominator in denominators {
+                        for secondDenominator in denominators {
+                            let rationalFirst = scaled(first, by: firstDenominator)
+                            let rationalSecond = scaled(second, by: secondDenominator)
+                            let scaledMessage = "\(message), denominators \(firstDenominator) and \(secondDenominator)"
+                            XCTAssertEqual(
+                                RoomClearanceClosureLimits.crossesClosedLeg(rationalFirst, rationalSecond, leg: leg),
+                                testCase.expected,
+                                scaledMessage
+                            )
+                            XCTAssertEqual(
+                                RoomClearanceClosureLimits.crossesClosedLeg(rationalSecond, rationalFirst, leg: leg),
+                                testCase.expected,
+                                "\(scaledMessage), reversed"
+                            )
+                        }
+                    }
                 }
             }
         }

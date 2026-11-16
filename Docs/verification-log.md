@@ -6929,3 +6929,57 @@ Limits.
 4. M6 survives, as described above.
 5. The aim count rose from 24 to 28, adding about 16% more aim solves per station approach. I did not isolate its timing cost. The full suite took 1065.9 s; earlier full runs on this machine ranged from about 940 to 1150 s.
 6. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. `crossedLeg` gained an `anchor` parameter and loses only its terminal tolerance. No dependency or HostedService change.
+
+## 2026-11-16 — ArchViz Milestone 1 closed-leg membership reconciliation (`m1-route-exact-closed-leg-membership-fix`, M6 and steps-24 controls)
+
+Scope. This reconciliation completes the feature after the partial commit `9b56cc9`, whose entry above recorded M6 as surviving and the apex-at-2.1 case as an open question. The commit adds the independent M6 discriminator in both endpoint orders, encodes the apex-at-2.1 case as nil, adds the exact-isometry controls for the rational chord path, and records the final-tree gates. No production source changed in this commit. `RoomClearanceClosureLimits.swift` and `RoomClearanceCrosscut.swift` are byte-identical to `9b56cc9` (SHA-256 `4fa313bf1932874cc2f0bb4c1f133b682f8d09bff357cf56180035bf89096165` and `b9865a8689716d4a982a00089c06fba4a4258a9e81abf9d541797add8a79f0e7`). Those hashes were checked before the targeted mutation harness, after it, and at the full-suite run.
+
+Test changes (`RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceClosedLegMembershipTests.swift`, 36 tests, up from 32):
+
+- `testApproachStationBeyondTheFarEndByAToleranceStepIsRejectedInBothOrders` (new). Direct `approachLeg` on leg `(0,0)->(1,0)`, triangle `[(1,0),(1.3,-0.4),(0.5,0)]`, block `[(0.9,0.5),(0.9,0.8),(0.5,0.8),(0.5,0.5)]`, candidate `(1,0)->(0.9,0.5)` in both orders. Expects nil. The projected overlap is `[0.9,1]`, and every valid approach crosses beyond the far end.
+- `testZeroSignApexExactlyAtTheFarEndHasNoPositiveOverlapAndIsRejected` (new). The apex exactly at 2.1 has no positive projected overlap, so it expects nil in both orders.
+- `testZeroSignApexJustBeyondTheFarEndIsRejected` (new). The apex at `2.1.nextUp` expects nil in both orders.
+- `testExactIsometriesKeepRationalChordMembership` (new). Identity, quarter and half turns, and two reflections with exact stored coordinates, each with the leg in both orientations, both endpoint orders, and non-unit or negative denominators (`1`, `-3`, `0.5`). Every expectation is unchanged.
+- Reversed endpoint-order variants added to the existing zero-sign origin, far-end, and representable-step tests. The near-corner test now covers shortfalls `1e-11` and `2e-11`, in both orders, and checks that no closure candidate joins the apex to the block corner.
+- `membershipCases` moved to a property shared by the existing scaled-denominator test and the new isometry test. Its cases are unchanged.
+
+Independent oracle for the M6 discriminator. `oracle/m6_discriminator.py` (readiness directory, outside the repository) computes the chord from the triangle-edge witness at offset `s = 1666667/938666920000000` and the block-edge witness at offset `e = 1e-7`, with 80-digit `Decimal` arithmetic over the stored doubles. The crossing station is `1.00000000078125...`, which is `7.8125e-10` beyond the far end, strictly beyond `1` and inside the `1e-9` length tolerance. The script asserts both bounds and passes.
+
+Final-tree gates, run after the last test edit:
+
+- `swift test --filter RoomClearanceClosedLegMembershipTests`: 36 executed, 0 failures, exit 0 (`final/focused-m6-added.log`).
+- `swift test` (full RoomScanCore): 1107 executed, 0 failures, exit 0, 1080.1 s (`final/full-gate-swift.log`). The partial commit reported 1103 executed. The difference is the 4 new cases.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed` (`final/scaffold.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK (`final/python.log`).
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 9 tracked guides, 0 findings (`final/guides.log`).
+- `git diff --check`: run before the commit of this entry.
+
+Targeted mutation controls on the final tree. Harness `mutate.py` in the readiness directory. Each mutation rewrote one rule in place, ran the filtered `swift test`, parsed the last `Executed N tests` line, and restored the source from a byte backup. The restore was checked with SHA-256 and `cmp`. Results are in `final/mutate-targeted-run.txt` and `mutation-results-final.json`.
+
+| Control | Rule restored | Executed | Failures | Killed by | Restored byte-identically |
+| --- | --- | --- | --- | --- | --- |
+| baseline | none | 121 | 0 | | n/a |
+| M6 | approach chord may cross within the length tolerance outside the closed leg (rounded station test restored in `crossesLeg`) | 121 | 2 | `testApproachStationBeyondTheFarEndByAToleranceStepIsRejectedInBothOrders` (both orders) | yes |
+| M10 | nearby station aims halve 24 times instead of 28 | 121 | 24 | `testZeroSignApexRepresentableStepsInsideTheFarEndAreAdmitted` (12 steps, both orders) | yes |
+
+Every mutated run executed the same count as the baseline, so none is a filter or compile failure.
+
+Nine-mutation harness. M1 through M5 and M7 through M9 were not rerun on the final tree, as the feature contract permits. Their recorded results are from the earlier 24-step tree, in the entry above. Production code is unchanged since that run except the step count, which the targeted M10 control covers.
+
+Provenance of `cc37b28`. The prior prefix `f5c61d7e` does not reproduce. `git rev-parse --verify f5c61d7e` fails, so no object has that prefix. Measured in this repository:
+
+- Full hash: `cc37b2871a97a6f7e621cd1986d9573d61460c8a`.
+- `git show --format= cc37b28 -- RoomScanCore/Sources | shasum -a 256` = `6a2aaf953f6f8454324190db08d3b07234f4799acc7f8b9529cb4e51eabce32b`. This equals `git diff 4fc488d cc37b28 -- RoomScanCore/Sources | shasum -a 256`.
+- `git show --format= cc37b28 | shasum -a 256` (12 files, 1379 insertions, 199 deletions) = `660dd08ce45312bdd2413530fb519d8b9e3a3062ec6d81a9b92afac98ed07093`.
+- `git diff e3c4158 cc37b28 -- RoomScanCore/Sources | shasum -a 256` = `e52d19aa3cb749384f378bcabc76383235b3a131175112bf2678c879b9a01249`.
+- `git diff cc37b28 -- RoomScanCore/Sources | shasum -a 256` (the production change in `9b56cc9`, which this commit does not alter) = `864b7055a4b8d9d8c5404c9c26924ebea456c54aa204b81f987cd89f18f35c32`.
+
+The historical outcomes above are unchanged. The prior `f5c61d7e` statements are not rewritten; they are superseded by these measurements.
+
+Limits.
+
+1. The vertical integrated controls at `d=5e-10` and `d=9e-10` are killed by ordinary terminal tolerance restoration (M5 in the earlier nine-mutation run: 38 failure lines, 32 of them in the three vertical tests `testVerticalSceneAtFiveTenthsReturnsExactInfimumsInEveryBand`, `testVerticalSceneAtNinthTenthsReturnsExactInfimumsInEveryBand`, and `testVerticalSceneReversedReturnsTheLegOriginInfimum`). In that earlier run, restoring mixed-sign fraction admission (M1) failed no vertical test. Tolerance membership (M6) failed no vertical test in the final targeted run, where its two failures are the new M6 discriminator. In these scenes the false apex chord crosses at the terminal origin, so the terminal rule decides it, not the mixed-sign rule or the approach tolerance. The feature wording "including both integrated public vertical controls" is met for the terminal rule only.
+2. The M6 discriminator shows that the witness chord crosses beyond the far end, and that production returns nil. The claim that every valid approach crosses beyond the far end rests on the prior probes and on the exact production enumeration. No independent complete enumeration of approaches was built for this scene.
+3. The full suite took 1080.1 s with 1107 tests. The partial commit took 1065.9 s with 1103 tests. Earlier runs of the 1071-test tree took 939.2 s and 943.5 s (`run10`, `run9`). No isolated timing run was made, and the feature contract sets no runtime cap.
+4. The production-source hash check passed at three points: before the targeted harness, after it, and at the full-suite notice. A file-watch notice reported a modification to `RoomClearanceClosureLimits.swift` during the full run. Its timestamp matches the harness's byte restore, which finished before the suite started. The content and hash match `9b56cc9`.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, global `lineHits`, flat-family, certificate, or crossedLeg code changed.
