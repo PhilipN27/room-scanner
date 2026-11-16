@@ -80,7 +80,8 @@ public enum RoomClearanceValidator {
         if let crosscut = RoomClearanceCrosscut.minimum(
             legs: routeLegs,
             shapes: obstacles.shapes,
-            isInRoom: obstacles.isInRoom
+            isInRoom: obstacles.isInRoom,
+            thresholds: publicRouteThresholds
         ) {
             // A certified enclosure that contains a band threshold decides no band. Fail closed rather than
             // guess on which side of the threshold the exact width lies.

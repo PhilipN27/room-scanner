@@ -56,6 +56,18 @@ enum RoomClearanceExactPredicates {
         return Exact.sign(Exact.difference(Exact.sum(Exact.product(dx, dx), Exact.product(dz, dz)), radiusSquared))
     }
 
+    /// The exact sign of `|first - second|² - threshold²`, the squared length of a stored chord against a threshold. It is
+    /// positive when the chord is strictly longer than the threshold, zero when equal, and negative when shorter. No
+    /// rounded length or `hypot` decides it, so a chord whose rounded length equals the threshold is still classified by
+    /// its exact squared length.
+    static func squaredLengthSign(
+        _ first: RoomArchitecturalPlanPoint,
+        _ second: RoomArchitecturalPlanPoint,
+        threshold: Double
+    ) -> Int {
+        squaredDistanceSign(first, center: second, radius: threshold)
+    }
+
     /// The exact sign of `(a1 - a0) . (b1 - b0)`.
     static func dotSign(_ a0: Point, _ a1: Point, _ b0: Point, _ b1: Point) -> Int {
         let ax = Exact.difference(a1.x, a0.x)

@@ -69,11 +69,15 @@ enum RoomClearanceClosureLimits {
     /// free. A leg is skipped when the connector's two stored endpoints are strictly on one side of its line, decided
     /// by exact sign. Such a connector has no zero-offset crossing, so no sequence of valid crosscuts approaches it,
     /// and a fixed-offset witness must not establish a limit. Endpoints on the line, or strictly on opposite sides,
-    /// go on to the approach test. That test uses the endpoints as given, so an endpoint within the tolerance band of
-    /// the leg's line still qualifies when the approach is real.
+    /// go on to the approach test. For a strictly opposite connector, the station is admitted only by exact closed-leg
+    /// membership, as described at `connectorStation`. A stored endpoint's rounding never admits a crossing outside the
+    /// leg, however close its chord passes to a leg end.
+    ///
+    /// `anchor` is a point that the connector's exact chord passes through, or nil. See `RoomClearanceCrosscut.Connector`.
     static func approachLeg(
         _ first: Point,
         _ second: Point,
+        anchor: Point? = nil,
         legs: [RoomClearanceCrosscut.Leg],
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
@@ -89,12 +93,35 @@ enum RoomClearanceClosureLimits {
                 leg: leg,
                 shapes: shapes,
                 isInRoom: isInRoom,
-                isConnector: true
+                isConnector: true,
+                anchor: anchor
             ) {
                 return index
             }
         }
         return nil
+    }
+
+    /// True when the stored chord of a strictly opposite connector crosses the leg inside its closed extent, decided
+    /// exactly. The stored endpoints must lie strictly on opposite sides of the leg's line. The chord's crossing with the
+    /// line then lies in the closed leg exactly when the leg's stored origin and end are not strictly on one side of the
+    /// chord's line. Each side is an exact orientation, so an end exactly on the chord is accepted, and a crossing beyond
+    /// either end is rejected however close the chord passes to that end. A perpendicular miss never decides it.
+    static func crossesClosedLeg(_ first: Point, _ second: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
+        guard exactSign(RoomClearanceExactPoint(first), leg: leg) * exactSign(RoomClearanceExactPoint(second), leg: leg) < 0 else {
+            return false
+        }
+        let origin = RoomClearanceExactPredicates.orientation(
+            RoomClearanceExactPoint(first),
+            RoomClearanceExactPoint(second),
+            RoomClearanceExactPoint(leg.origin)
+        )
+        let end = RoomClearanceExactPredicates.orientation(
+            RoomClearanceExactPoint(first),
+            RoomClearanceExactPoint(second),
+            RoomClearanceExactPoint(leg.end)
+        )
+        return origin * end <= 0
     }
 
     private struct Hit {
@@ -245,7 +272,8 @@ enum RoomClearanceClosureLimits {
         leg: RoomClearanceCrosscut.Leg,
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool,
-        isConnector: Bool
+        isConnector: Bool,
+        anchor: Point? = nil
     ) -> Bool {
         let low = max(min(alongFirst, alongSecond), 0)
         let high = min(max(alongFirst, alongSecond), leg.length)
@@ -260,9 +288,9 @@ enum RoomClearanceClosureLimits {
         let sideSecond = exactSide(RoomClearanceExactPoint(second), leg: leg)
         if isConnector, signFirst * signSecond < 0 {
             // Strictly opposite connector endpoints cross the line at one station, and the approach aims at that station.
-            // The station is never clamped into the leg. See `connectorStation`.
+            // Membership is decided exactly before the station is rounded. See `connectorStation`.
             let crossing = alongFirst + sideFirst / (sideFirst - sideSecond) * (alongSecond - alongFirst)
-            guard let station = connectorStation(first, second, crossing: crossing, leg: leg) else {
+            guard let station = connectorStation(first, second, anchor: anchor, crossing: crossing, leg: leg) else {
                 return false
             }
             return hasCrossingApproach(
@@ -350,25 +378,48 @@ enum RoomClearanceClosureLimits {
         return false
     }
 
-    /// The station at which a strictly opposite connector is approached, or nil. The connector's own crossing is used when
-    /// it lies in the leg. A crossing outside the leg is rejected and never clamped, except when the connector passes
-    /// through the leg end that it misses, within `rootUncertainty`. A stored endpoint can sit a rounding away from its
-    /// exact chord, and along a nearly parallel chord that moves the crossing well past the rounding. The approach then
-    /// aims at that leg end, which the chord passes through within rounding.
+    /// The station at which a strictly opposite connector is approached, or nil when it does not cross the leg.
+    ///
+    /// An anchored connector whose anchor lies on the leg's exact line crosses that line at the anchor. Its exact chord
+    /// passes through the anchor by construction, while its stored endpoints can sit a few ulps off the chord. The anchor
+    /// then decides membership, and it must lie in the closed leg. Any other connector is decided by `crossesClosedLeg`
+    /// from its stored endpoints. Only an admitted crossing is rounded to a station, and that rounding moves it by at most
+    /// rounding into the leg. A perpendicular miss of a leg end is never a station proof, so nothing is clamped.
     private static func connectorStation(
         _ first: Point,
         _ second: Point,
+        anchor: Point?,
         crossing: Double,
         leg: RoomClearanceCrosscut.Leg
     ) -> Double? {
-        if crossing >= 0, crossing <= leg.length {
-            return crossing
+        if let anchor, isOnExactLine(anchor, leg: leg) {
+            guard isOnClosedLeg(anchor, leg: leg) else {
+                return nil
+            }
+            return min(max(station(of: anchor, leg: leg), 0), leg.length)
         }
-        let end = crossing < 0 ? 0 : leg.length
-        let chord = Geometry.subtract(second, first)
-        let legEnd = Geometry.add(leg.origin, Geometry.scale(leg.direction, end))
-        let miss = abs(Geometry.cross(chord, Geometry.subtract(legEnd, first))) / Geometry.length(chord)
-        return miss <= RoomClearanceCrosscut.rootUncertainty ? end : nil
+        guard crossesClosedLeg(first, second, leg: leg) else {
+            return nil
+        }
+        return min(max(crossing, 0), leg.length)
+    }
+
+    /// True when `point` lies exactly on the line through the leg's stored origin and end.
+    private static func isOnExactLine(_ point: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
+        RoomClearanceExactPredicates.orientation(
+            RoomClearanceExactPoint(leg.origin),
+            RoomClearanceExactPoint(leg.end),
+            RoomClearanceExactPoint(point)
+        ) == 0
+    }
+
+    /// True when `point` lies exactly on the closed leg from its stored origin to its stored end.
+    private static func isOnClosedLeg(_ point: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
+        RoomClearanceExactPredicates.isOnClosedSegment(
+            RoomClearanceExactPoint(point),
+            RoomClearanceExactPoint(leg.origin),
+            RoomClearanceExactPoint(leg.end)
+        )
     }
 
     /// The offsets at which the chord crosses the leg's line at fraction `target` of its length, with one offset set to

@@ -22,8 +22,8 @@ import XCTest
 ///
 /// The d = 5e-10 centered and rotated matrices are asserted here as well. Their public result comes from the connector
 /// path, and `RoomClearanceConnectorIsolationTests` proves that path in isolation. The short route at d = 5e-10 has a
-/// closed-form infimum only 5e-14 m above each threshold, inside the 1e-12 rounding bound of its tilted chord, so it is
-/// asserted as a fail-closed `uncertainWidth` result with its independently computed value.
+/// closed-form infimum only 5e-14 m above each threshold. Its anchored connector's exact endpoint distance clears that
+/// threshold, so the public route evaluates at the closed-form value instead of failing closed.
 ///
 /// The opposite-side connector at d = 5e-9 is asserted for all three thresholds. At 36 and 42 inches its crossing lies
 /// inside the leg, so its length is hypot(W, 2d). At 48 inches its crossing lies past the leg end, so it is not a
@@ -158,38 +158,38 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
         }
     }
 
-    /// The short route at d = 5e-10 has a closed-form infimum only 5e-14 m above each threshold, within the 1e-12 rounding
-    /// bound of its tilted chord. The engine cannot prove which side it lies on, so it returns `uncertainWidth` and
-    /// certifies no band. The test asserts the measured infimum against independent literals, computed in exact decimal
-    /// arithmetic from the same closed form, and asserts that its enclosure contains the threshold.
-    func testShortRouteFiveNanometerInfimumIsItsClosedFormValueAndFailsClosed() throws {
-        let literals: [(inches: Double, expected: Double)] = [
-            (36, 0.9144000000000547),
-            (42, 1.0668000000000468),
-            (48, 1.219200000000041),
+    /// The short route at d = 5e-10 has a closed-form infimum 5e-14 m above each threshold. Its infimum is the stored
+    /// connector through the leg start, and that connector's exact endpoint distance clears the threshold, so the public
+    /// route evaluates at the closed-form width in the band above it. No `uncertainWidth` result is accepted for these
+    /// provably above-threshold geometries. The literals are the closed-form values, which the test also recomputes.
+    func testShortRouteFiveNanometerInfimumIsEvaluatedAtItsClosedFormValue() throws {
+        let literals: [(inches: Double, expected: Double, band: (color: RoomClearanceColor, label: RoomClearanceLabel))] = [
+            (36, 0.9144000000000547, (.amber, .minimumCompliant)),
+            (42, 1.0668000000000468, (.amber, .warning)),
+            (48, 1.219200000000041, (.green, .optimal)),
         ]
-        for (inches, expected) in literals {
-            let message = "short route, \(inches) inches, d=5e-10"
-            let scene = try scene(inches: inches, apexOffset: 5e-10, cornerOffset: 5e-10)
-            let obstacles = RoomClearanceObstacles(scene: scene)
-            let leg = RoomClearanceCrosscut.Leg(from: p(short.start, routeLine), to: p(short.end, routeLine))
-            let minimum = try XCTUnwrap(
-                RoomClearanceCrosscut.minimum(legs: [leg], shapes: obstacles.shapes, isInRoom: obstacles.isInRoom),
-                message
-            )
-            XCTAssertEqual(minimum.lengthMeters, expected, accuracy: 1e-12, message)
+        for literal in literals {
+            let message = "short route, \(literal.inches) inches, d=5e-10"
+            let scene = try scene(inches: literal.inches, apexOffset: 5e-10, cornerOffset: 5e-10)
             XCTAssertEqual(
-                try closedForm(inches: inches, start: short.start, height: 5e-10),
-                expected,
+                try closedForm(inches: literal.inches, start: short.start, height: 5e-10),
+                literal.expected,
                 accuracy: 1e-12,
                 message
             )
-            let threshold = try RoomArchitecturalUnits.meters(fromInches: inches)
-            XCTAssertLessThanOrEqual(minimum.lowerBoundMeters, threshold, message)
-            XCTAssertGreaterThanOrEqual(minimum.upperBoundMeters, threshold, message)
-            let result = try RouteSceneSupport.evaluate(scene, route(short))
-            XCTAssertNil(result.measurement, message)
-            XCTAssertEqual(result.diagnostics.first?.reason, .uncertainWidth, message)
+            // Each band is recorded on its own, so one run reports every band that falls back to uncertainWidth.
+            do {
+                try assertMeasurement(
+                    scene,
+                    route: route(short),
+                    expected: literal.expected,
+                    band: literal.band,
+                    accuracy: 1e-12,
+                    message
+                )
+            } catch {
+                XCTFail("\(message) did not evaluate: \(error)")
+            }
         }
     }
 

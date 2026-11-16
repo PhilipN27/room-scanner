@@ -6492,3 +6492,113 @@ Limits.
    dated reconciliation. The earlier section is not rewritten.
 4. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change
    adds no dependency and touches no HostedService or professional-boundary code.
+
+## 2026-11-15 — ArchViz Milestone 1 short-route exactness fix (`m1-route-short-route-station-exactness-fix`)
+
+Scope. This closes Limit 1 of the connector topology entry above for the d = 5e-10 short route. It also replaces the
+perpendicular-miss exception in `connectorStation` with exact closed-leg membership. The 40 inch residual is unchanged. It
+belongs to `m1-route-exact-equal-global-lower-bound-fix`. The round-four `+5e-9` case stays `uncertainWidth`, with its
+tilted-witness regression, as the orchestrator disposition in `library/round-four-exact-station.md` requires.
+
+Causes.
+
+- Rounding margin on a provably above-threshold chord. The d = 5e-10 short-route infimum is a stored connector whose
+  exact length exceeds 0.9144, 1.0668, and 1.2192 m by about 5e-14 m. Every candidate carried a 1e-12 m rounding bound,
+  so each band returned `uncertainWidth`.
+- Perpendicular miss used as a station proof. `connectorStation` admitted a strictly opposite connector whose crossing
+  lay outside the leg when its chord passed within `rootUncertainty` of a leg end. For the representable leg
+  `[(0,0),(1,0)]` and `P = (0.5, 5e-13)`, `Q = (2, -5e-13)`, the crossing is at 1.25 and the leg-end miss is about
+  1.67e-13 m, so `approachLeg` returned a station at the leg end.
+
+Change.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceExactPredicates.swift`.
+  - `squaredLengthSign(_:_:threshold:)` returns the exact sign of `|a - b|² - t²` through `squaredDistanceSign`. It uses
+    no rounded length and no `hypot`.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`.
+  - `Leg` stores its exact `end`. `Connector` carries an optional `anchor`, which `connector(through:)` sets when exact dot
+    signs show the anchor strictly inside the stored chord. Anchored connectors and the candidate list use the stored end.
+  - `minimum(...thresholds:)` applies `certifiedEnclosure` to every admitted candidate that is not exact and has no
+    conflicting circle. `certifiedLowerBound` returns `t.nextUp` for the largest threshold `t` whose
+    `squaredLengthSign` is positive at `t + margin`, using `nextUp` on that sum. Global selection is unchanged. The
+    minimum is still taken over all admitted candidates, so an uncertified shorter candidate keeps its enclosure.
+  - Margin. An anchored exact hit (anchor set and `uncertainty == 0`) uses margin 0. Every other candidate uses
+    `uncertainty(of:)`, which is 1e-12 when not exact. Anchored margin 0 is a residual assumption; see Limit 1.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`.
+  - `approachLeg(_:_:anchor:...)` passes the anchor to `isApproachable`.
+  - `crossesClosedLeg` requires strictly opposite stored endpoints, then requires each leg end to be non-strictly on the
+    opposite side of the chord's line (orientation product ≤ 0). An exact endpoint is accepted, and any crossing beyond
+    either end is rejected however close the chord passes.
+  - `connectorStation`. If the anchor lies exactly on the leg's line, the anchor must lie in the closed leg, and the
+    station is the anchor's station. Otherwise `crossesClosedLeg` must hold, and the station is the crossing. Only an
+    admitted station is rounded into `[0, length]`. The leg-end miss exception is removed.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceValidator.swift`.
+  - `evaluatePublicRoute` passes `publicRouteThresholds` into `minimum`, so the certificate sees the band thresholds.
+
+Tests.
+
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSupportingLineSubtoleranceTests.swift` (modified).
+  - `testShortRouteFiveNanometerInfimumIsEvaluatedAtItsClosedFormValue` replaces the uncertainWidth test. At 36, 42, and 48
+    inches, d = 5e-10, it expects 0.9144000000000547 (amber, minimumCompliant), 1.0668000000000468 (amber, warning), and
+    1.219200000000041 (green, optimal). Each literal is checked against the independent closed form at accuracy 1e-12. Each
+    band is recorded separately, so one run reports every band that falls back.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSquaredLengthCertificateTests.swift` (new, 9 cases).
+  - Positive, zero, and negative squared-length signs; the rounded-boundary chord, whose rounded length equals 0.9144
+    but whose exact sign is negative; certified bound equal to `t.nextUp`; nil for an equal or shorter chord; nil for the
+    rounded-boundary chord; the rounding-margin control in both directions.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceConnectorMembershipTests.swift` (new, 8 cases).
+  - The out-of-leg chord beyond the far end is rejected in both orders. Interior and exact-endpoint crossings are accepted.
+    Representable just-inside and just-outside controls at `1 ∓ 2^-52`. The short-leg chord that rounds past its start is
+    rejected. The boundary-witness regression: `approachLeg` returns nil in both orders with witnesses at both endpoints.
+
+The full suite count reconciles with 990 at a1a3d1e: 17 new cases (9 + 8). The short-route test is renamed and rewritten,
+not added.
+
+Mutation controls (final tree, `swift test --filter` over the three classes above, 23 executed unmutated, 0 failures).
+Each mutation was applied by an exact-one-match replacement, run, and restored. The restored file matched its checksum
+before the next mutation. The runner rejected any run with fewer executed tests than the unmutated baseline.
+
+| Mutation | Executed | Failures | Killed by |
+| --- | --- | --- | --- |
+| baseline (final tree) | 23 | 0 | none |
+| `cert_off`: exact threshold certificate disabled, nothing else | 23 | 6 | short-route test; 36, 42, and 48 inches each fail (nil measurement, uncertainWidth) |
+| `always_positive`: squared-length sign always +1 | 23 | 7 | six squared-length tests, including rounded-boundary, shorter-chord, equal-chord, and margin controls |
+| `rounded_hypot`: sign from the rounded `hypot` | 23 | 1 | rounded-boundary control |
+| `connector_clamp`: crossing clamped into the leg with no membership test | 23 | 5 | boundary-witness regression (2); opposite-side above-tolerance test (3) |
+| `root_miss_exception`: restored `rootUncertainty` leg-end miss | 23 | 2 | boundary-witness regression |
+| `margin_everywhere`: 1e-12 margin on anchored exact hits | 23 | 6 | short-route test; 36, 42, and 48 inches each fail |
+
+An earlier variant, which applied the certificate with no margin to every candidate, failed 63 tests across four
+classes. It evaluated round-four `+5e-9` green at 1.2192 instead of `uncertainWidth`, and it evaluated the non-anchored
+tilted-root and inch-grid chords where the tests require uncertainty. The margin split above fixes those classes. The
+short-route test is the only one that needs the anchored margin of 0.
+
+Final-tree gates.
+
+- `swift test --filter 'RoomClearanceSquaredLengthCertificateTests|RoomClearanceConnectorMembershipTests|RoomClearanceSupportingLineSubtoleranceTests'`,
+  unmutated: 23 executed, 0 failures, exit 0.
+- `swift test` (full RoomScanCore), final state: 1007 executed, 0 failures, exit 0, 333.8 s. This includes round-four
+  `+5e-9` (`RoomClearanceRadialCircleConflictTests`) staying `uncertainWidth`, and the centered and rotated d = 5e-10
+  matrices passing.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 9 tracked guides, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK.
+- `git diff --check`: exit 0 on the working tree. It is repeated on the staged change before the commit.
+
+Environment. macOS (Darwin 25.3.0), SwiftPM `swift test`, RoomScanCore only. Logs for these runs are kept outside the
+repository and are not committed.
+
+Limits.
+
+1. Anchored exact hits certify on their stored endpoints with no margin. That assumes the anchored family's hit
+   coordinates are accurate far below the certificate's excess, which is about 5e-14 m at 36 inches. It is a residual
+   assumption, not a proof for every anchored family. Non-anchored and root-based candidates keep the 1e-12 m rounding
+   margin, so near-threshold chords stay uncertain.
+2. The admitted station is rounded into the leg only after exact admission. That is rounding, not a membership decision.
+3. No red run on the HEAD tree was captured for this round. The red evidence is the mutation rows above, run on the final
+   tree, plus the earlier margin-free failure count.
+4. Residual 3 (40 inch exact-equal global lower bound) is unchanged. It remains owned by
+   `m1-route-exact-equal-global-lower-bound-fix`. This entry is a dated reconciliation. The earlier entries are not
+   rewritten, and Limit 1 of the connector topology entry is superseded here for the d = 5e-10 short route.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change
+   adds no dependency and touches no HostedService, production big-number, or professional-boundary code.

@@ -35,6 +35,8 @@ enum RoomClearanceCrosscut {
         let origin: Point
         let direction: Point
         let length: Double
+        /// The exact stored far endpoint. `origin + length * direction` only approximates it, so membership uses this.
+        let end: Point
 
         init(from start: Point, to end: Point) {
             let span = Geometry.subtract(end, start)
@@ -42,6 +44,7 @@ enum RoomClearanceCrosscut {
             origin = start
             direction = Geometry.scale(span, 1 / spanLength)
             length = spanLength
+            self.end = end
         }
     }
 
@@ -62,15 +65,21 @@ enum RoomClearanceCrosscut {
     }
 
     /// A candidate segment and a bound, in meters, on how far its computed length can differ from the exact length.
+    ///
+    /// `anchor` is a leg endpoint that the chord passes through by construction, or nil. The exact chord crosses that
+    /// leg's line at the anchor, even when its stored endpoints round it a few ulps away. Membership then uses the anchor,
+    /// and its stored endpoints are never a station proof. See `RoomClearanceClosureLimits.approachLeg`.
     struct Connector: Equatable {
         let first: Point
         let second: Point
         let uncertainty: Double
+        let anchor: Point?
 
-        init(first: Point, second: Point, uncertainty: Double = 0) {
+        init(first: Point, second: Point, uncertainty: Double = 0, anchor: Point? = nil) {
             self.first = first
             self.second = second
             self.uncertainty = uncertainty
+            self.anchor = anchor
         }
     }
 
@@ -140,6 +149,61 @@ enum RoomClearanceCrosscut {
             lower = max(lower, separation(first, second))
         }
         return (min(lower, length + bound), length + bound)
+    }
+
+    /// The enclosure of a candidate after the exact threshold certificate. A candidate whose exact length is certifiably
+    /// above a threshold has its lower bound raised to that threshold's next double, so the threshold stays outside the
+    /// enclosure. The certificate uses the candidate's own stored endpoints, so a conflicting circle keeps its enclosure.
+    /// An exact candidate already has a point enclosure, which the certificate never changes.
+    private static func certifiedEnclosure(
+        of connector: Connector,
+        resolution: AxisResolution,
+        length: Double,
+        shapes: [RoomClearanceShape],
+        thresholds: [Double]
+    ) -> (lower: Double, upper: Double) {
+        var bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
+        guard !resolution.isExact, !resolution.hasConflictingCircle,
+              let certified = certifiedLowerBound(
+                  resolution.first,
+                  resolution.second,
+                  thresholds: thresholds,
+                  margin: certificateMargin(of: connector, resolution: resolution)
+              )
+        else {
+            return bounds
+        }
+        bounds.lower = min(max(bounds.lower, certified), bounds.upper)
+        return bounds
+    }
+
+    /// The margin that a candidate's exact length must clear before the threshold certificate applies.
+    ///
+    /// An exact anchored hit is a chord through a leg endpoint that its anchored family declares with no rounding bound
+    /// (`uncertainty == 0`). The certificate reads its stored chord directly and adds no margin. This assumes the family's
+    /// hit coordinates are accurate far below the excess that the certificate needs, which is a residual assumption and
+    /// not a proof for every family. Every other candidate keeps its enclosure bound. A root-based chord, including one
+    /// that is not anchored, is not trusted to within its own rounding, so a width within rounding of a threshold stays
+    /// uncertain.
+    private static func certificateMargin(of connector: Connector, resolution: AxisResolution) -> Double {
+        connector.anchor != nil && connector.uncertainty == 0 ? 0 : uncertainty(of: connector, resolution: resolution)
+    }
+
+    /// The one-sided lower bound that the exact squared length certifies for a stored chord, or nil.
+    ///
+    /// A candidate's exact length lies within `margin` of its stored chord, so the exact length exceeds a threshold `t`
+    /// when the stored chord's exact squared length exceeds `(t + margin)²`. The check uses the next double above
+    /// `t + margin`, so rounding the sum cannot understate it. The largest certified threshold gives the bound `t.nextUp`,
+    /// which keeps every certified threshold outside the enclosure. A chord within the margin of a threshold certifies
+    /// nothing, because its exact length can fall on either side. With no margin, a chord longer than `t` certifies `t`.
+    static func certifiedLowerBound(_ first: Point, _ second: Point, thresholds: [Double], margin: Double = 0) -> Double? {
+        thresholds
+            .filter { threshold in
+                let limit = margin > 0 ? (threshold + margin).nextUp : threshold
+                return RoomClearanceExactPredicates.squaredLengthSign(first, second, threshold: limit) > 0
+            }
+            .max()?
+            .nextUp
     }
 
     /// A closed interval that contains an endpoint's exact coordinate along `axis`, or nil when none is known. The
@@ -416,7 +480,15 @@ enum RoomClearanceCrosscut {
     /// Valid candidates are scanned in order of length. The scan stops once a candidate's length, less its
     /// root bound, exceeds the smallest upper bound found so far, because no later candidate can lower the
     /// lower bound. The result carries the enclosure of the exact minimum, from the lower and upper bounds.
-    static func minimum(legs: [Leg], shapes: [RoomClearanceShape], isInRoom: (Point) -> Bool) -> Result? {
+    ///
+    /// `thresholds` are the band thresholds that the caller must not see inside the enclosure. A candidate whose stored
+    /// chord the exact squared length proves longer than one of them keeps the enclosure above it. See `certifiedLowerBound`.
+    static func minimum(
+        legs: [Leg],
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool,
+        thresholds: [Double] = []
+    ) -> Result? {
         var candidates: [Candidate] = []
         for connector in connectors(shapes, legs: legs) {
             let resolution = resolvedAxisChord(connector, shapes: shapes)
@@ -425,7 +497,13 @@ enum RoomClearanceCrosscut {
                 continue
             }
             if let leg = crossedLeg(resolution.first, resolution.second, legs: legs) {
-                let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
+                let bounds = certifiedEnclosure(
+                    of: connector,
+                    resolution: resolution,
+                    length: length,
+                    shapes: shapes,
+                    thresholds: thresholds
+                )
                 candidates.append(Candidate(
                     first: resolution.first,
                     second: resolution.second,
@@ -444,6 +522,7 @@ enum RoomClearanceCrosscut {
                   let limitLeg = RoomClearanceClosureLimits.approachLeg(
                       resolution.first,
                       resolution.second,
+                      anchor: connector.anchor,
                       legs: legs,
                       shapes: shapes,
                       isInRoom: isInRoom
@@ -451,7 +530,13 @@ enum RoomClearanceCrosscut {
             else {
                 continue
             }
-            let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
+            let bounds = certifiedEnclosure(
+                of: connector,
+                resolution: resolution,
+                length: length,
+                shapes: shapes,
+                thresholds: thresholds
+            )
             candidates.append(Candidate(
                 first: resolution.first,
                 second: resolution.second,
@@ -471,7 +556,13 @@ enum RoomClearanceCrosscut {
             guard length > tolerance else {
                 continue
             }
-            let bounds = enclosure(of: connector, resolution: resolution, length: length, shapes: shapes)
+            let bounds = certifiedEnclosure(
+                of: connector,
+                resolution: resolution,
+                length: length,
+                shapes: shapes,
+                thresholds: thresholds
+            )
             candidates.append(Candidate(
                 first: resolution.first,
                 second: resolution.second,
@@ -869,8 +960,7 @@ enum RoomClearanceCrosscut {
         }
         var result = pairs.map { Connector(first: $0.0, second: $0.1) }
         for leg in legs {
-            let end = Geometry.add(leg.origin, Geometry.scale(leg.direction, leg.length))
-            for anchor in [leg.origin, end] {
+            for anchor in [leg.origin, leg.end] {
                 result += anchoredConnectors(
                     anchor: anchor,
                     leg: leg,
@@ -923,20 +1013,42 @@ enum RoomClearanceCrosscut {
         // Every crosscut through the anchor between a circle and an edge, and between two circles. Each family
         // is complete over its stationary points and breakpoints, and its roots are isolated in double-double
         // arithmetic, so its candidates carry the root rounding bound.
-        var result = pairs.map { Connector(first: $0.0, second: $0.1) }
+        var result = pairs.map { connector(through: anchor, $0.0, $0.1) }
         for circle in circles {
             for edge in edges {
                 result += RoomClearanceCircleAnchor.edgeCandidates(anchor: anchor, circle: circle, edge: edge)
-                    .map { Connector(first: $0.0, second: $0.1, uncertainty: rootUncertainty) }
+                    .map { connector(through: anchor, $0.0, $0.1, uncertainty: rootUncertainty) }
             }
         }
         for (index, first) in circles.enumerated() {
             for second in circles[(index + 1)...] {
                 result += RoomClearanceCircleAnchor.circleCandidates(anchor: anchor, first: first, second: second)
-                    .map { Connector(first: $0.0, second: $0.1, uncertainty: rootUncertainty) }
+                    .map { connector(through: anchor, $0.0, $0.1, uncertainty: rootUncertainty) }
             }
         }
         return result
+    }
+
+    /// A connector from `first` to `second` that carries `anchor` when the chord reaches the anchor. The anchor must project
+    /// strictly inside the stored chord, which exact dot signs decide. A candidate that stops short of the anchor, or
+    /// that has the anchor as an endpoint, is not tagged, so its membership is decided from its stored endpoints.
+    private static func connector(
+        through anchor: Point,
+        _ first: Point,
+        _ second: Point,
+        uncertainty: Double = 0
+    ) -> Connector {
+        let exactAnchor = RoomClearanceExactPoint(anchor)
+        let exactFirst = RoomClearanceExactPoint(first)
+        let exactSecond = RoomClearanceExactPoint(second)
+        let projectsInside = RoomClearanceExactPredicates.dotSign(exactFirst, exactAnchor, exactFirst, exactSecond) > 0
+            && RoomClearanceExactPredicates.dotSign(exactSecond, exactAnchor, exactSecond, exactFirst) > 0
+        return Connector(
+            first: first,
+            second: second,
+            uncertainty: uncertainty,
+            anchor: projectsInside ? anchor : nil
+        )
     }
 
     /// Every boundary hit of the line `origin + t * direction` with a polygon edge or circle, sorted by `t`.
