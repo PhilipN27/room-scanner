@@ -121,6 +121,50 @@ struct RoomClearanceRationalPoint: Equatable {
         return Exact.difference(Exact.product(direction.x, offsetZ), Exact.product(direction.z, offsetX))
     }
 
+    /// The exact `D x (self - origin)` scaled by the denominator `d`, so it is an expansion over one common denominator.
+    /// Its sign is `sideSign` once the sign of `d` is applied. For a stored point `d` is one, and this is `side(of:)`.
+    func scaledSide(origin: Point, direction: (x: Expansion, z: Expansion)) -> Expansion {
+        let offsetX = Exact.difference(x, Exact.product(Exact.expansion(origin.x), d))
+        let offsetZ = Exact.difference(z, Exact.product(Exact.expansion(origin.z), d))
+        return Exact.difference(Exact.product(direction.x, offsetZ), Exact.product(direction.z, offsetX))
+    }
+
+    /// The exact side of this point from the directed line through `origin` with exact direction `direction`: -1, 0, or
+    /// 1. It is positive when the point lies left of the line. The sign is exact for a crossing as well as a stored point.
+    func sideSign(origin: Point, direction: (x: Expansion, z: Expansion)) -> Int {
+        Exact.sign(scaledSide(origin: origin, direction: direction)) * Exact.sign(d)
+    }
+
+    /// The exact side of this point as a rounded double, with the sign of `sideSign`. It places a crossing estimate and is
+    /// never a sign decision.
+    func sideValue(origin: Point, direction: (x: Expansion, z: Expansion)) -> Double {
+        Self.roundedQuotient(scaledSide(origin: origin, direction: direction), d)
+    }
+
+    /// The exact sign of `(b - a) x (c - a)` over three rational points. For stored points it is the orientation of
+    /// `RoomClearanceExactPredicates.orientation`. Each point is the row `(x, z, d)` of a homogeneous matrix, and scaling each
+    /// row by its nonzero denominator multiplies the determinant by `d_a d_b d_c`, so the sign is the determinant sign times
+    /// the signs of the three denominators.
+    static func orientation(_ a: RoomClearanceRationalPoint, _ b: RoomClearanceRationalPoint, _ c: RoomClearanceRationalPoint) -> Int {
+        // Three stored vertices have denominator one, so the stored-double predicate with its floating-point filter decides.
+        let one = Exact.expansion(1)
+        if a.d == one, b.d == one, c.d == one {
+            return RoomClearanceExactPredicates.orientation(
+                RoomClearanceExactPoint(x: a.x, z: a.z),
+                RoomClearanceExactPoint(x: b.x, z: b.z),
+                RoomClearanceExactPoint(x: c.x, z: c.z)
+            )
+        }
+        let determinant = Exact.sum(
+            Exact.difference(
+                Exact.product(a.x, Exact.difference(Exact.product(b.z, c.d), Exact.product(b.d, c.z))),
+                Exact.product(a.z, Exact.difference(Exact.product(b.x, c.d), Exact.product(b.d, c.x)))
+            ),
+            Exact.product(a.d, Exact.difference(Exact.product(b.x, c.z), Exact.product(b.z, c.x)))
+        )
+        return Exact.sign(determinant) * Exact.sign(a.d) * Exact.sign(b.d) * Exact.sign(c.d)
+    }
+
     /// The reported plan point: each numerator divided by the denominator, corrected once by the exact residual. It is
     /// within a rounding step of the exact point, and it is used only for reporting and topology. When the exact point is
     /// a double, the correction returns that double, so `reports(_:)` holds for it.
@@ -132,6 +176,14 @@ struct RoomClearanceRationalPoint: Equatable {
     func reports(_ point: Point) -> Bool {
         Exact.sign(Exact.difference(x, Exact.product(Exact.expansion(point.x), d))) == 0
             && Exact.sign(Exact.difference(z, Exact.product(Exact.expansion(point.z), d))) == 0
+    }
+
+    /// The rounded coordinate along `axis`, when the exact coordinate is exactly that double, and nil otherwise. A crossing
+    /// of an axis-aligned edge or line has such a coordinate on the constant axis.
+    func exactCoordinate(along axis: PlanAxis) -> Double? {
+        let numerator = axis == .x ? x : z
+        let value = axis == .x ? rounded.x : rounded.z
+        return Exact.sign(Exact.difference(numerator, Exact.product(Exact.expansion(value), d))) == 0 ? value : nil
     }
 
     /// `numerator / denominator` rounded to a double, with one correction by the exact residual `numerator - q denominator`.
@@ -164,6 +216,16 @@ struct RoomClearanceRationalPoint: Equatable {
             .filter { squaredLengthSign(p, q, threshold: $0) > 0 }
             .max()?
             .nextUp
+    }
+
+    /// The one-sided upper bound certified by the exact chord from `p` to `q`, or nil. The smallest threshold that the
+    /// exact length strictly undercuts gives `threshold.nextDown`, so that threshold stays outside the enclosure. Equality
+    /// certifies nothing. The caller applies the same reported-length guard as for the lower bound.
+    static func certifiedUpperBound(_ p: RoomClearanceRationalPoint, _ q: RoomClearanceRationalPoint, thresholds: [Double]) -> Double? {
+        thresholds
+            .filter { squaredLengthSign(p, q, threshold: $0) < 0 }
+            .min()?
+            .nextDown
     }
 }
 
@@ -219,5 +281,15 @@ struct RoomClearanceEndpoint: Equatable {
     /// A rounded computation whose exact coordinates are not known.
     static func computed(_ point: RoomArchitecturalPlanPoint) -> RoomClearanceEndpoint {
         RoomClearanceEndpoint(point: point, provenance: .computed)
+    }
+
+    /// The exact point that this endpoint's chord uses. An exact rational crossing is its own exact point, and it is not its
+    /// rounded `point`. Every other endpoint is its stored double, which the chord uses exactly. Side and orientation
+    /// decisions for a chord read this point, so a crossing's exact side is never taken from its rounded double.
+    var exactPoint: RoomClearanceRationalPoint {
+        if case let .exact(rational) = provenance {
+            return rational
+        }
+        return .stored(point)
     }
 }

@@ -91,9 +91,29 @@ enum RoomClearanceClosureLimits {
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
     ) -> Int? {
+        approachLeg(
+            RoomClearanceEndpoint.computed(first),
+            RoomClearanceEndpoint.computed(second),
+            anchor: anchor,
+            legs: legs,
+            shapes: shapes,
+            isInRoom: isInRoom
+        )
+    }
+
+    /// `approachLeg` for connector endpoints that carry their provenance. An exact rational crossing keeps its exact side, so
+    /// its sign never comes from its rounded double. Stored and computed endpoints use their stored doubles, as before.
+    static func approachLeg(
+        _ first: RoomClearanceEndpoint,
+        _ second: RoomClearanceEndpoint,
+        anchor: Point? = nil,
+        legs: [RoomClearanceCrosscut.Leg],
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Int? {
         for (index, leg) in legs.enumerated() where !isStrictlySameSide(first, second, leg: leg) {
-            let alongFirst = Geometry.dot(Geometry.subtract(first, leg.origin), leg.direction)
-            let alongSecond = Geometry.dot(Geometry.subtract(second, leg.origin), leg.direction)
+            let alongFirst = Geometry.dot(Geometry.subtract(first.point, leg.origin), leg.direction)
+            let alongSecond = Geometry.dot(Geometry.subtract(second.point, leg.origin), leg.direction)
             if isApproachable(
                 first,
                 second,
@@ -117,19 +137,20 @@ enum RoomClearanceClosureLimits {
     /// chord's line. Each side is an exact orientation, so an end exactly on the chord is accepted, and a crossing beyond
     /// either end is rejected however close the chord passes to that end. A perpendicular miss never decides it.
     static func crossesClosedLeg(_ first: Point, _ second: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
-        guard exactSign(RoomClearanceExactPoint(first), leg: leg) * exactSign(RoomClearanceExactPoint(second), leg: leg) < 0 else {
+        crossesClosedLeg(RoomClearanceRationalPoint.stored(first), RoomClearanceRationalPoint.stored(second), leg: leg)
+    }
+
+    /// `crossesClosedLeg` for exact chord points, so a rational crossing is classified by its exact coordinates.
+    static func crossesClosedLeg(
+        _ first: RoomClearanceRationalPoint,
+        _ second: RoomClearanceRationalPoint,
+        leg: RoomClearanceCrosscut.Leg
+    ) -> Bool {
+        guard legSideSign(first, leg: leg) * legSideSign(second, leg: leg) < 0 else {
             return false
         }
-        let origin = RoomClearanceExactPredicates.orientation(
-            RoomClearanceExactPoint(first),
-            RoomClearanceExactPoint(second),
-            RoomClearanceExactPoint(leg.origin)
-        )
-        let end = RoomClearanceExactPredicates.orientation(
-            RoomClearanceExactPoint(first),
-            RoomClearanceExactPoint(second),
-            RoomClearanceExactPoint(leg.end)
-        )
+        let origin = RoomClearanceRationalPoint.orientation(first, second, .stored(leg.origin))
+        let end = RoomClearanceRationalPoint.orientation(first, second, .stored(leg.end))
         return origin * end <= 0
     }
 
@@ -142,7 +163,7 @@ enum RoomClearanceClosureLimits {
 
     /// The boundary points on the leg's supporting line, sorted by station with duplicates removed. Each circle's roots
     /// keep that circle as their provenance. Polygon edges contribute through `edgeSupportingPoints`, which decides by
-    /// exact sign, with endpoints within rounding of the line counted as on it.
+    /// the exact sign of each stored endpoint.
     private static func supportingHits(of leg: RoomClearanceCrosscut.Leg, shapes: [RoomClearanceShape]) -> [Hit] {
         var points: [(point: Point, provenance: RoomClearanceEndpointProvenance)] = []
         for shape in shapes {
@@ -175,46 +196,22 @@ enum RoomClearanceClosureLimits {
         return unique
     }
 
-    /// The side of `point` from the leg's line for edge classification. A point within rounding of the line counts as on
-    /// it, and any other point takes its exact sign. The rounding band is far below the topology tolerance, so a shallow
-    /// offset edge is never treated as collinear.
-    private static func supportingSide(_ point: Point, leg: RoomClearanceCrosscut.Leg) -> Int {
-        RoomClearanceCrosscut.exactLineSide(of: point, origin: leg.origin, direction: leg.direction)
-    }
-
-    /// The supporting-line points of one polygon edge. An endpoint on the line contributes its stored coordinates, never
-    /// a computed intersection that may differ by a rounding. An edge strictly on one side of the line contributes
-    /// nothing, however close it passes within tolerance. Only an edge with strictly opposite endpoints contributes its
-    /// computed crossing. An edge whose two endpoints both lie within rounding of the line is collinear with it and
-    /// contributes both stored endpoints.
+    /// The supporting-line points of one polygon edge, from the shared exact line hits. An edge strictly on one side of
+    /// the line contributes nothing, however close it passes. An endpoint on the line contributes its stored coordinates
+    /// with `.storedVertex`. An edge with strictly opposite endpoints contributes its exact rational crossing with
+    /// `.exact` provenance, and a computed crossing only when that exact crossing cannot be built.
     private static func edgeSupportingPoints(
         _ start: Point,
         _ end: Point,
         leg: RoomClearanceCrosscut.Leg
     ) -> [(point: Point, provenance: RoomClearanceEndpointProvenance)] {
-        let startSign = supportingSide(start, leg: leg)
-        let endSign = supportingSide(end, leg: leg)
-        switch (startSign, endSign) {
-        case _ where startSign * endSign > 0:
-            return []
-        case (0, 0):
-            return [(start, .storedVertex), (end, .storedVertex)]
-        case (0, _):
-            return [(start, .storedVertex)]
-        case (_, 0):
-            return [(end, .storedVertex)]
-        default:
-            guard let hit = RoomClearanceCrosscut.intersection(
-                origin: leg.origin,
-                direction: leg.direction,
-                start: start,
-                end: end
-            ) else {
-                return []
-            }
-            let point = Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), hit.fraction))
-            return [(point, RoomClearanceCrosscut.edgeProvenance(of: point, edge: (start, end)))]
-        }
+        RoomClearanceExactLineHits.edgeEndpoints(
+            start: start,
+            end: end,
+            origin: leg.origin,
+            direction: leg.direction,
+            exactDirection: RoomClearanceExactLineHits.exactDirection(of: leg.direction)
+        ).map { (point: $0.point, provenance: $0.provenance) }
     }
 
     private static func isLimit(
@@ -224,16 +221,18 @@ enum RoomClearanceClosureLimits {
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
     ) -> Bool {
+        let firstEndpoint = RoomClearanceEndpoint(point: first.point, provenance: first.provenance)
+        let secondEndpoint = RoomClearanceEndpoint(point: second.point, provenance: second.provenance)
         guard second.along - first.along > tolerance,
               second.along >= -tolerance,
               first.along <= leg.length + tolerance,
-              RoomClearanceCrosscut.isFreeCrosscut(first.point, second.point, shapes: shapes, isInRoom: isInRoom)
+              RoomClearanceCrosscut.isFreeCrosscut(firstEndpoint, secondEndpoint, shapes: shapes, isInRoom: isInRoom)
         else {
             return false
         }
         return isApproachable(
-            first.point,
-            second.point,
+            firstEndpoint,
+            secondEndpoint,
             alongFirst: first.along,
             alongSecond: second.along,
             leg: leg,
@@ -283,8 +282,8 @@ enum RoomClearanceClosureLimits {
     /// sides is approached through the crossing it already has, as long as the solved chord stays within that
     /// neighborhood.
     private static func isApproachable(
-        _ first: Point,
-        _ second: Point,
+        _ first: RoomClearanceEndpoint,
+        _ second: RoomClearanceEndpoint,
         alongFirst: Double,
         alongSecond: Double,
         leg: RoomClearanceCrosscut.Leg,
@@ -298,17 +297,20 @@ enum RoomClearanceClosureLimits {
         guard high - low > tolerance, alongFirst != alongSecond else {
             return false
         }
-        let firstWitnesses = witnesses(at: first, leg: leg, shapes: shapes)
-        let secondWitnesses = witnesses(at: second, leg: leg, shapes: shapes)
-        let signFirst = exactSign(RoomClearanceExactPoint(first), leg: leg)
-        let signSecond = exactSign(RoomClearanceExactPoint(second), leg: leg)
-        let sideFirst = exactSide(RoomClearanceExactPoint(first), leg: leg)
-        let sideSecond = exactSide(RoomClearanceExactPoint(second), leg: leg)
+        let firstWitnesses = witnesses(at: first.point, leg: leg, shapes: shapes)
+        let secondWitnesses = witnesses(at: second.point, leg: leg, shapes: shapes)
+        // The chord's exact points decide every side. A rational crossing is never classified by its rounded double.
+        let firstChord = first.exactPoint
+        let secondChord = second.exactPoint
+        let signFirst = legSideSign(firstChord, leg: leg)
+        let signSecond = legSideSign(secondChord, leg: leg)
+        let sideFirst = legSideValue(firstChord, leg: leg)
+        let sideSecond = legSideValue(secondChord, leg: leg)
         if isConnector, signFirst * signSecond < 0 {
             // Strictly opposite connector endpoints cross the line at one station, and the approach aims at that station.
             // Membership is decided exactly before the station is rounded. See `connectorStation`.
             let crossing = alongFirst + sideFirst / (sideFirst - sideSecond) * (alongSecond - alongFirst)
-            guard let station = connectorStation(first, second, anchor: anchor, crossing: crossing, leg: leg) else {
+            guard let station = connectorStation(firstChord, secondChord, anchor: anchor, crossing: crossing, leg: leg) else {
                 return false
             }
             return hasCrossingApproach(
@@ -404,8 +406,8 @@ enum RoomClearanceClosureLimits {
     /// from its stored endpoints. Only an admitted crossing is rounded to a station, and that rounding moves it by at most
     /// rounding into the leg. A perpendicular miss of a leg end is never a station proof, so nothing is clamped.
     private static func connectorStation(
-        _ first: Point,
-        _ second: Point,
+        _ first: RoomClearanceRationalPoint,
+        _ second: RoomClearanceRationalPoint,
         anchor: Point?,
         crossing: Double,
         leg: RoomClearanceCrosscut.Leg
@@ -521,18 +523,25 @@ enum RoomClearanceClosureLimits {
         )
     }
 
-    /// The exact sign of the side of `point` from the leg's line, from the same predicate that orients every witness:
-    /// -1, 0, or 1. No tolerance is applied.
-    private static func exactSign(_ point: RoomClearanceExactPoint, leg: RoomClearanceCrosscut.Leg) -> Int {
-        RoomClearanceExactArithmetic.sign(
-            RoomClearanceExactPredicates.lineSideExpansion(origin: leg.origin, direction: leg.direction, point: point)
-        )
+    /// The exact sign of the side of a chord point from the leg's line: -1, 0, or 1. No tolerance is applied. The sign of a
+    /// stored point is the sign of `lineSideExpansion`, and an exact rational crossing has its own exact sign.
+    private static func legSideSign(_ point: RoomClearanceRationalPoint, leg: RoomClearanceCrosscut.Leg) -> Int {
+        point.sideSign(origin: leg.origin, direction: RoomClearanceExactLineHits.exactDirection(of: leg.direction))
     }
 
-    /// True when both stored endpoints of a connector are strictly on one side of the leg's line. The product of their
-    /// exact signs is then positive. A zero sign, meaning on the line, never counts as a side.
-    private static func isStrictlySameSide(_ first: Point, _ second: Point, leg: RoomClearanceCrosscut.Leg) -> Bool {
-        exactSign(RoomClearanceExactPoint(first), leg: leg) * exactSign(RoomClearanceExactPoint(second), leg: leg) > 0
+    /// The rounded exact side of a chord point from the leg's line. It places a crossing estimate, never a sign decision.
+    private static func legSideValue(_ point: RoomClearanceRationalPoint, leg: RoomClearanceCrosscut.Leg) -> Double {
+        point.sideValue(origin: leg.origin, direction: RoomClearanceExactLineHits.exactDirection(of: leg.direction))
+    }
+
+    /// True when both chord endpoints are strictly on one side of the leg's line. The product of their exact signs is then
+    /// positive. A zero sign, meaning on the line, never counts as a side.
+    private static func isStrictlySameSide(
+        _ first: RoomClearanceEndpoint,
+        _ second: RoomClearanceEndpoint,
+        leg: RoomClearanceCrosscut.Leg
+    ) -> Bool {
+        legSideSign(first.exactPoint, leg: leg) * legSideSign(second.exactPoint, leg: leg) > 0
     }
 
     private static func station(of point: Point, leg: RoomClearanceCrosscut.Leg) -> Double {

@@ -91,4 +91,141 @@ final class RoomClearanceSquaredLengthCertificateTests: XCTestCase {
             threshold.nextUp
         )
     }
+
+    // MARK: Certified upper bound
+
+    /// The exact length 5 undercuts the thresholds 5.5 and 6. The smallest undercut threshold gives its next-down double.
+    func testCertifiedUpperBoundIsTheSmallestThresholdTheChordUndercuts() {
+        let second = Point(x: 3, z: 4)
+        XCTAssertEqual(
+            RoomClearanceRationalPoint.certifiedUpperBound(
+                RoomClearanceRationalPoint(origin),
+                RoomClearanceRationalPoint(second),
+                thresholds: [4, 6, 5.5]
+            ),
+            Double(5.5).nextDown,
+            "the exact length 5 is below 5.5 and 6, so the smallest undercut threshold gives its next-down double"
+        )
+    }
+
+    /// Equality certifies no upper bound, and a threshold the chord already exceeds is not undercut.
+    func testCertifiedUpperBoundIsNilWhenTheChordIsNotShorter() {
+        let second = RoomClearanceRationalPoint(Point(x: 3, z: 4))
+        let first = RoomClearanceRationalPoint(origin)
+        XCTAssertNil(RoomClearanceRationalPoint.certifiedUpperBound(first, second, thresholds: [5]), "equal is not certified")
+        XCTAssertNil(RoomClearanceRationalPoint.certifiedUpperBound(first, second, thresholds: [4]), "a shorter threshold is exceeded")
+        XCTAssertNil(RoomClearanceRationalPoint.certifiedUpperBound(first, second, thresholds: []))
+    }
+
+    /// The rounded length of this chord is exactly 0.9144, but its exact squared length is below 0.9144 squared. The
+    /// exact certificate is therefore 0.9144.nextDown. The caller's reported-length guard decides whether it applies.
+    func testCertifiedUpperBoundSeesTheRoundedBoundaryChordAsShorterExactly() {
+        let second = RoomClearanceRationalPoint(Point(x: 0.9143999999999999, z: 1.3367754987757223e-08))
+        XCTAssertEqual(
+            RoomClearanceRationalPoint.certifiedUpperBound(RoomClearanceRationalPoint(origin), second, thresholds: [0.9144]),
+            0.9144.nextDown
+        )
+    }
+
+    // MARK: Certified enclosure of a candidate
+
+    /// The enclosure that `RoomClearanceCrosscut.certifiedEnclosure` gives a chord whose resolution is not proven exact.
+    /// Each endpoint carries the provenance the caller supplies, so the caller selects the margin rule under test.
+    private func enclosure(
+        from first: Point,
+        firstProvenance: RoomClearanceEndpointProvenance,
+        to second: Point,
+        secondProvenance: RoomClearanceEndpointProvenance,
+        thresholds: [Double]
+    ) -> (lower: Double, upper: Double) {
+        let resolution = RoomClearanceCrosscut.AxisResolution(
+            first: first,
+            second: second,
+            isAxis: false,
+            hasExactProvenance: false,
+            isExact: false,
+            hasConflictingCircle: false
+        )
+        let connector = RoomClearanceCrosscut.Connector(
+            first: first,
+            second: second,
+            firstProvenance: firstProvenance,
+            secondProvenance: secondProvenance
+        )
+        return RoomClearanceCrosscut.certifiedEnclosure(
+            of: connector,
+            resolution: resolution,
+            length: RoomClearanceGeometry.distance(first, second),
+            shapes: [],
+            thresholds: thresholds
+        )
+    }
+
+    /// The rounded length of this chord is 0.9144, but its exact length is below 0.9144. The exact certificate would give
+    /// 0.9144.nextDown, which is below the reported length. The reported-length guard therefore keeps the rounding bound,
+    /// and the enclosure still contains the reported length. Without the guard, its upper bound would exclude it.
+    func testRoundedBoundaryChordKeepsItsReportedLengthInsideTheEnclosure() {
+        let second = Point(x: 0.9143999999999999, z: 1.3367754987757223e-08)
+        let length = RoomClearanceGeometry.distance(origin, second)
+        XCTAssertGreaterThanOrEqual(length, 0.9144, "the reported length does not undercut the threshold")
+        let bounds = enclosure(
+            from: origin,
+            firstProvenance: .exact(RoomClearanceRationalPoint.stored(origin)),
+            to: second,
+            secondProvenance: .exact(RoomClearanceRationalPoint.stored(second)),
+            thresholds: [0.9144]
+        )
+        XCTAssertLessThanOrEqual(bounds.lower, length)
+        XCTAssertGreaterThanOrEqual(
+            bounds.upper,
+            length,
+            "0.9144.nextDown is below the reported length, so the exact upper certificate must not apply"
+        )
+    }
+
+    /// The control for the guard. Here the reported length is exactly 0.9144.nextDown, which equals the certified bound, so
+    /// the guard passes and the exact upper certificate applies.
+    func testCertifiedUpperBoundAppliesWhenTheReportedLengthAgrees() {
+        let threshold = 0.9144
+        let second = Point(x: threshold.nextDown, z: 0)
+        XCTAssertEqual(RoomClearanceGeometry.distance(origin, second), threshold.nextDown)
+        let bounds = enclosure(
+            from: origin,
+            firstProvenance: .exact(RoomClearanceRationalPoint.stored(origin)),
+            to: second,
+            secondProvenance: .exact(RoomClearanceRationalPoint.stored(second)),
+            thresholds: [threshold]
+        )
+        XCTAssertEqual(bounds.upper, threshold.nextDown, "the exact length undercuts 0.9144, so the certified bound applies")
+    }
+
+    /// Two exact rational endpoints with no anchor give zero margin. The exact length is 0.9144 + 5e-13, which lies inside
+    /// the 1e-12 rounding band of 0.9144, so only the zero margin lets the certificate raise the lower bound to 0.9144.nextUp.
+    func testTwoExactEndpointsCertifyTheLowerBoundWithoutAnAnchor() {
+        let threshold = 0.9144
+        let second = Point(x: threshold + 5e-13, z: 0)
+        let bounds = enclosure(
+            from: origin,
+            firstProvenance: .exact(RoomClearanceRationalPoint.stored(origin)),
+            to: second,
+            secondProvenance: .exact(RoomClearanceRationalPoint.stored(second)),
+            thresholds: [threshold]
+        )
+        XCTAssertEqual(bounds.lower, threshold.nextUp, "two exact endpoints certify the lower bound over their rational length")
+    }
+
+    /// The same chord with one computed endpoint keeps the rounding band. Its exact length is inside that band, so the
+    /// certificate does not apply and the lower bound stays below 0.9144.
+    func testOneComputedEndpointKeepsTheRoundingBandAroundTheSameChord() {
+        let threshold = 0.9144
+        let second = Point(x: threshold + 5e-13, z: 0)
+        let bounds = enclosure(
+            from: origin,
+            firstProvenance: .exact(RoomClearanceRationalPoint.stored(origin)),
+            to: second,
+            secondProvenance: .computed,
+            thresholds: [threshold]
+        )
+        XCTAssertLessThan(bounds.lower, threshold, "a computed endpoint keeps the rounding band, so nothing is certified")
+    }
 }

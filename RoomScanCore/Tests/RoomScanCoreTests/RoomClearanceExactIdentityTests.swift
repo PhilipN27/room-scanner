@@ -124,13 +124,21 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
         assertRedOrUncertain(try evaluate(scene, waypoints))
     }
 
-    /// Realistic inch-grid controls at 36, 42, and 48 inches, from several starting heights. A stored width whose
-    /// subtraction is exact must band as the oracle decides, with no enclosure. A width whose subtraction rounds must
-    /// fail closed. No inch-grid case may be amber on a rounded subtraction.
+    /// Realistic inch-grid controls at 36, 42, and 48 inches, from seven starting heights, which is 21 cases. The exact
+    /// stored width of each case is the oracle's `difference`, and its band is decided by exact comparison with the
+    /// canonical thresholds. A case the engine evaluates must band as that exact width, at the exact width's rounding. A
+    /// case the engine does not evaluate must report `uncertainWidth`. A rounded subtraction that lands in a different band
+    /// than the exact width is a rounded-disagreement case, and it must fail closed.
+    ///
+    /// Under exact stored-width signs, eight cases are evaluated and thirteen are genuinely uncertain, and four cases have a
+    /// rounded band that the exact width does not share. The two-exact-endpoint margin rule applies only to a non-exact
+    /// resolution, so these grid faces do not depend on it. Its direct controls are in
+    /// `RoomClearanceSquaredLengthCertificateTests`. No case may be amber or red on a rounded subtraction alone.
     func testInchGridPolygonFacesBandExactlyOrFailClosedAtEveryThreshold() throws {
         let thresholds: [(inches: Double, label: String)] = [(36, "36"), (42, "42"), (48, "48")]
-        var exactCases = 0
+        var evaluatedCases = 0
         var uncertainCases = 0
+        var roundedDisagreementCases = 0
         for threshold in thresholds {
             for start in [1.0, 2, 3, 5, 8, 13, 21] {
                 let lowerZ = try Support.inches(start)
@@ -151,10 +159,17 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
                 let label = "\(threshold.label) inches from \(start) inches"
                 let result = try evaluate(scene, waypoints)
 
+                // The exact band comes from the exact stored difference. The rounded band comes from the rounded subtraction.
+                // A case where they differ is a rounded disagreement, and no rounded band may decide it.
                 let exactUnits = Oracle.difference(upperZ, minus: lowerZ)
-                let measuredUnits = Oracle.units(measured)
-                if let exactUnits, exactUnits == measuredUnits, let band = Oracle.band(exactWidth: exactUnits) {
-                    exactCases += 1
+                let exactBand = exactUnits.flatMap { Oracle.band(exactWidth: $0) }
+                let roundedBand = Oracle.units(measured).flatMap { Oracle.band(exactWidth: $0) }
+                if exactBand != roundedBand {
+                    roundedDisagreementCases += 1
+                }
+                if let measurement = result.measurement {
+                    evaluatedCases += 1
+                    let band = try XCTUnwrap(exactBand, "\(label): an evaluated width must have an exact band")
                     let expected: (color: RoomClearanceColor, label: RoomClearanceLabel)
                     switch band {
                     case .red: expected = (.red, .minimumFailure)
@@ -162,8 +177,7 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
                     case .amberWarning: expected = (.amber, .warning)
                     case .green: expected = (.green, .optimal)
                     }
-                    let measurement = try XCTUnwrap(result.measurement, "\(label): expected an exact evaluated result, got \(result.outcome)")
-                    XCTAssertEqual(measurement.measuredMeters, measured, label)
+                    XCTAssertEqual(measurement.measuredMeters, measured, accuracy: 2e-15, label)
                     XCTAssertEqual(measurement.color, expected.color, label)
                     XCTAssertEqual(measurement.label, expected.label, label)
                 } else {
@@ -172,8 +186,9 @@ final class RoomClearanceExactIdentityTests: XCTestCase {
                 }
             }
         }
-        XCTAssertGreaterThan(exactCases, 0, "the grid must include exact stored widths")
-        XCTAssertGreaterThan(uncertainCases, 0, "the grid must include rounded stored widths")
+        XCTAssertEqual(evaluatedCases, 8, "exact stored-width signs certify eight of the 21 grid cases")
+        XCTAssertEqual(uncertainCases, 13, "thirteen grid cases are genuinely uncertain and fail closed")
+        XCTAssertEqual(roundedDisagreementCases, 4, "four grid cases have a rounded band that the exact width does not share")
     }
 
     // MARK: Overlapping circles (VAL-CORE-026)

@@ -1,12 +1,13 @@
 import Foundation
 
-/// Free-space topology for constructive closure-limit witness chords, decided on exact points.
+/// Free-space topology for constructive chords, decided on exact rational points.
 ///
 /// A chord is free when its open interior meets no obstruction boundary, enters no obstruction, and stays in the room.
-/// Polygon edges are decided by certified orientation signs, so a witness that sits exactly on its edge keeps its true
-/// side however shallow the edge is. An endpoint on a polygon edge or vertex is allowed only when the chord departs
-/// outward there. Inward departure, interior entry or tangency, contact at a non-endpoint, positive-length collinear
-/// overlap, and crossings elsewhere are all rejected.
+/// Each endpoint is an exact rational point, so a stored vertex is the point over denominator one and an exact crossing
+/// keeps its own numerators. Polygon edges are decided by certified orientation signs, so a witness that sits exactly on
+/// its edge keeps its true side however shallow the edge is. An endpoint on a polygon edge or vertex is allowed only when
+/// the chord departs outward there. Inward departure, interior entry or tangency, contact at a non-endpoint, positive-length
+/// collinear overlap, and crossings elsewhere are all rejected.
 ///
 /// Circles use the exact quadratic for the squared distance along the chord. An endpoint within the length tolerance
 /// of a circle counts as on it, and must then depart outward. Interior tangency and entry are exact sign tests.
@@ -14,13 +15,29 @@ import Foundation
 /// Nothing here moves a coordinate. Rounded reported points are never ulp-nudged to obtain an answer.
 enum RoomClearanceConstructiveTopology {
     typealias Point = RoomArchitecturalPlanPoint
-    typealias Exact = RoomClearanceExactPoint
-    typealias Predicates = RoomClearanceExactPredicates
+    typealias Exact = RoomClearanceRationalPoint
+    typealias Predicates = RoomClearanceRationalPoint
     typealias Arithmetic = RoomClearanceExactArithmetic
     typealias Expansion = RoomClearanceExactArithmetic.Expansion
     typealias Geometry = RoomClearanceGeometry
 
     private static let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
+
+    /// True when the exact chord between two exact-coordinate points is a free crosscut of the room. The points are the
+    /// stored doubles over denominator one, so no rounding enters the exact chord.
+    static func isFreeChord(
+        _ first: RoomClearanceExactPoint,
+        _ second: RoomClearanceExactPoint,
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Bool {
+        isFreeChord(
+            Exact(x: first.x, z: first.z, d: Arithmetic.expansion(1)),
+            Exact(x: second.x, z: second.z, d: Arithmetic.expansion(1)),
+            shapes: shapes,
+            isInRoom: isInRoom
+        )
+    }
 
     /// True when the exact chord `first`-`second` is a free crosscut of the room. Each endpoint may lie on a boundary,
     /// and then it must depart outward. `isInRoom` tests the rounded midpoint, as the room boundary has no exact form.
@@ -185,8 +202,8 @@ enum RoomClearanceConstructiveTopology {
         }
         var inside = false
         for (start, end) in edges {
-            let startAbove = Arithmetic.sign(Arithmetic.difference(start.z, point.z)) > 0
-            let endAbove = Arithmetic.sign(Arithmetic.difference(end.z, point.z)) > 0
+            let startAbove = Predicates.zDifferenceSign(start, point) > 0
+            let endAbove = Predicates.zDifferenceSign(end, point) > 0
             guard startAbove != endAbove else {
                 continue
             }
@@ -230,6 +247,11 @@ enum RoomClearanceConstructiveTopology {
     /// tolerance is rejected. Otherwise the open chord meets the open disk exactly when the minimum of `f` on `(0, 1)` is
     /// not positive. The minimum sits at `t = -b / a`, which lies in `(0, 1)` when `-a < b < 0`, and its value has the sign
     /// of `a c - b^2`.
+    ///
+    /// With rational endpoints the same quantities are taken over common positive denominators. Let `P` and `Q` be the
+    /// endpoints with denominators `p` and `q`, both positive after normalization. Then `P - C = U / p` with
+    /// `U = P_num - C p`, and `Q - P = V / (p q)` with `V = Q_num p - P_num q`. The quantities `a`, `b`, and `a c - b²`
+    /// have the signs of `|V|² + q (U . V)`, `U . V`, and `|V|² (|U|² - r² p²) - (U . V)²`, which are all expansions.
     private static func circleAllowsChord(_ first: Exact, _ second: Exact, center: Point, radius: Double) -> Bool {
         let c = Exact(center)
         for (endpoint, other) in [(first, second), (second, first)] {
@@ -241,21 +263,30 @@ enum RoomClearanceConstructiveTopology {
                 return false
             }
         }
-        let fromCenter = vector(from: c, to: first)
-        let chord = vector(from: first, to: second)
-        let a = dot(chord, chord)
-        let b = dot(fromCenter, chord)
+        let p = first.normalized
+        let q = second.normalized
+        let fromCenter = (
+            x: Arithmetic.difference(p.x, Arithmetic.product(Arithmetic.expansion(center.x), p.d)),
+            z: Arithmetic.difference(p.z, Arithmetic.product(Arithmetic.expansion(center.z), p.d))
+        )
+        let chord = (
+            x: Arithmetic.difference(Arithmetic.product(q.x, p.d), Arithmetic.product(p.x, q.d)),
+            z: Arithmetic.difference(Arithmetic.product(q.z, p.d), Arithmetic.product(p.z, q.d))
+        )
+        let chordSquared = dot(chord, chord)
+        let fromCenterChord = dot(fromCenter, chord)
         let firstOnCircle = abs(Geometry.distance(first.rounded, center) - radius) <= tolerance
-        let radiusSquared = Arithmetic.product(Arithmetic.expansion(radius), Arithmetic.expansion(radius))
+        let radiusSquared = Arithmetic.product(
+            Arithmetic.product(Arithmetic.expansion(radius), Arithmetic.expansion(radius)),
+            Arithmetic.product(p.d, p.d)
+        )
         let constant = firstOnCircle ? [] : Arithmetic.difference(dot(fromCenter, fromCenter), radiusSquared)
-        let minimumInside = Arithmetic.sign(b) < 0
-            && Arithmetic.sign(Arithmetic.sum(b, a)) > 0
-            && Arithmetic.sign(Arithmetic.difference(Arithmetic.product(a, constant), Arithmetic.product(b, b))) <= 0
+        let minimumInside = Arithmetic.sign(fromCenterChord) < 0
+            && Arithmetic.sign(Arithmetic.sum(chordSquared, Arithmetic.product(q.d, fromCenterChord))) > 0
+            && Arithmetic.sign(
+                Arithmetic.difference(Arithmetic.product(chordSquared, constant), Arithmetic.product(fromCenterChord, fromCenterChord))
+            ) <= 0
         return !minimumInside
-    }
-
-    private static func vector(from start: Exact, to end: Exact) -> (x: Expansion, z: Expansion) {
-        (Arithmetic.difference(end.x, start.x), Arithmetic.difference(end.z, start.z))
     }
 
     private static func dot(_ u: (x: Expansion, z: Expansion), _ v: (x: Expansion, z: Expansion)) -> Expansion {

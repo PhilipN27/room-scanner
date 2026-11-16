@@ -23,8 +23,12 @@ enum RoomClearanceFlatFamilies {
     private static let parallelTolerance = 1e-9
 
     /// Chord witnesses for every flat family of the shapes along every route leg. Each pair is
-    /// (point on one boundary, point on another), and the caller validates every pair in the original geometry.
-    static func connectors(_ shapes: [RoomClearanceShape], legs: [RoomClearanceCrosscut.Leg]) -> [(Point, Point)] {
+    /// (endpoint on one boundary, endpoint on another) with its provenance, and the caller validates every pair in the
+    /// original geometry.
+    static func connectors(
+        _ shapes: [RoomClearanceShape],
+        legs: [RoomClearanceCrosscut.Leg]
+    ) -> [(RoomClearanceEndpoint, RoomClearanceEndpoint)] {
         var vertices: [Point] = []
         var edges: [(Point, Point)] = []
         var circles: [(center: Point, radius: Double)] = []
@@ -38,7 +42,7 @@ enum RoomClearanceFlatFamilies {
             }
         }
 
-        var pairs: [(Point, Point)] = []
+        var pairs: [(RoomClearanceEndpoint, RoomClearanceEndpoint)] = []
         for normal in familyNormals(edges) {
             for leg in legs {
                 pairs += legWitnesses(
@@ -91,7 +95,7 @@ enum RoomClearanceFlatFamilies {
         shapes: [RoomClearanceShape],
         vertices: [Point],
         circles: [(center: Point, radius: Double)]
-    ) -> [(Point, Point)] {
+    ) -> [(RoomClearanceEndpoint, RoomClearanceEndpoint)] {
         // The leg point at station s is origin + s * direction. A leg parallel to the chord direction has no
         // chord that crosses it, so it contributes nothing.
         let slope = Geometry.cross(leg.direction, normal)
@@ -117,19 +121,48 @@ enum RoomClearanceFlatFamilies {
             witnessStations.append((low + high) / 2)
         }
 
-        var pairs: [(Point, Point)] = []
+        let exactNormal = RoomClearanceExactLineHits.exactDirection(of: normal)
+        var pairs: [(RoomClearanceEndpoint, RoomClearanceEndpoint)] = []
         for station in witnessStations {
             let point = Geometry.add(origin, Geometry.scale(leg.direction, station))
-            let hits = RoomClearanceCrosscut.lineHits(origin: point, direction: normal, shapes: shapes)
+            let hits = lineHits(origin: point, normal: normal, exactNormal: exactNormal, shapes: shapes)
             // A hit on the leg point itself means the route touches an obstacle there, so no crosscut crosses it.
             guard hits.allSatisfy({ abs($0.parameter) > tolerance }) else {
                 continue
             }
             if let below = hits.last(where: { $0.parameter < 0 }), let above = hits.first(where: { $0.parameter > 0 }) {
-                pairs.append((below.point, above.point))
+                pairs.append((below.endpoint, above.endpoint))
             }
         }
         return pairs
+    }
+
+    /// The boundary hits of the line through `origin` in direction `normal`, sorted by parameter. Each polygon edge
+    /// contributes through the exact line hits, so its endpoints are stored or exact crossings. Each circle contributes its
+    /// roots as in `RoomClearanceCrosscut.lineHits`, with computed provenance.
+    private static func lineHits(
+        origin: Point,
+        normal: Point,
+        exactNormal: RoomClearanceExactLineHits.ExactDirection,
+        shapes: [RoomClearanceShape]
+    ) -> [RoomClearanceExactLineHits.Hit] {
+        var hits: [RoomClearanceExactLineHits.Hit] = []
+        for shape in shapes {
+            switch shape {
+            case let .polygon(corners, _, _):
+                hits += RoomClearanceExactLineHits.polygonHits(
+                    origin: origin,
+                    direction: normal,
+                    exactDirection: exactNormal,
+                    corners: corners
+                )
+            case .circle:
+                for root in RoomClearanceCrosscut.lineHits(origin: origin, direction: normal, shapes: [shape]) {
+                    hits.append(RoomClearanceExactLineHits.Hit(parameter: root.parameter, endpoint: .computed(root.point)))
+                }
+            }
+        }
+        return hits.sorted { $0.parameter < $1.parameter }
     }
 
     /// Sorted, deduplicated stations clipped to the leg. The leg endpoints are always present.

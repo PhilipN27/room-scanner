@@ -6789,3 +6789,67 @@ Limits.
 3. The round-four +5e-9 tilted witness is unchanged and remains uncertain. It passed in every run, including mutation a.
 4. The exact-equal proof is exact under its stated conditions only. It is not a general theorem for every tangent circle.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. Core tests are not referenced by the Xcode project, so no PBX change was needed. No dependency, HostedService, production big-number, or professional-boundary code changed.
+
+## 2026-11-16 — ArchViz Milestone 1 stored endpoint classification fix (`m1-route-stored-endpoint-classification-fix`)
+
+Scope. Round-5 scrutiny at `4fc488d` reproduced two defects in the constructive route width. M1R5-B2: a stored polygon endpoint within a rounding band of a supporting or anchored line was classified by that band, not by its exact sign. Supporting-line and anchored witnesses at sub-tolerance offsets therefore returned one band too low. M1R5-B4: the flat-family witnesses used the global tolerance-extended `lineHits`, which could propose a chord with endpoints in free space shorter than the real obstacle separation. This change classifies each stored polygon endpoint solely by the exact sign of its line-side expansion. It routes supporting-line, anchored, and flat-family polygon witnesses through one exact helper. Integrated public vertical selection and M1R5-B1/B3 are owned by `m1-route-exact-closed-leg-membership-fix`.
+
+Changes.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceExactLineHits.swift` (new). The shared exact polygon-hit helper: `exactDirection(of:)`, `edgeEndpoints`, and `polygonHits`. The edge truth table: same nonzero signs contribute no hit. Both exact zeros contribute both bit-identical stored endpoints with `.storedVertex` provenance. One exact zero contributes that stored endpoint. Strictly opposite signs contribute one exact rational crossing with `.exact` provenance. A fallback computed crossing keeps `.computed` provenance and its rounding bound. Classification and construction use the same `exactDirection`. The rounded direction only orders hits and reports parameters.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalPredicates.swift` (new). Certified predicates over rational points: `dotSign`, `coincides`, `zDifferenceSign`, `isStrictlyBetween`, `isOnClosedSegment`, exact `midpoint`, and `normalized`.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`. `exactLineSide` loses its `rootUncertainty` early return, so a nonzero exact sign always wins. `rootUncertainty` remains elsewhere. Supporting-line and anchored paths use the shared helper. `certifiedEnclosure` adds a certified upper bound, which requires an exact squared length strictly below the threshold and a rounded reported length also below it. Two exact rational endpoints also establish zero endpoint-accuracy margin without an anchor. `isFreeCrosscut` on endpoints with provenance decides a chord with an exact endpoint on exact points. `lineHits` and `crossedLeg` are unchanged.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalChord.swift`. Adds the rational orientation and squared-length sign, `certifiedLowerBound` and `certifiedUpperBound`, and `exactCoordinate(along:)` for exact crossings.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceFlatFamilies.swift`. Polygon flat-family witnesses come from `RoomClearanceExactLineHits.polygonHits`. Circle roots still come from `RoomClearanceCrosscut.lineHits`. The global `lineHits` is no longer used for flat families.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceConstructiveTopology.swift`. Adds exact `isFreeChord` overloads for rational endpoints. `circleAllowsChord` is a homogeneous rewrite on exact expansions.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`. Approach membership accepts endpoints that carry provenance. `crossesClosedLeg` classifies exact chord points by their exact side. For stored points this is identical to the previous behavior. `crossedLeg` terminal membership is unchanged.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceTangentBound.swift`. An exact crossing has an exact height when its coordinate along the axis is a double.
+
+Tests.
+
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceStoredEndpointClassificationTests.swift` (new, 15 cases). Covers the supporting-line matrix at offsets 1e-13 and 5e-13 with shortfalls 1e-14 through 2e-11, reversed and mirrored routes, and near-corner variants. Expected values are 0.9144000000004441, 1.0668000000003957, and 1.2192000000003633 for the 5e-13 offset. The anchored short-route apex at 1e-13 offset returns 0.9144000000000898 above and 0.9143999999997998 below the threshold. Flat-family candidates at 5e-10 and 9e-10 return the independently computed values. Each endpoint is checked as exact and on a closed stored edge. Classifier controls cover +5e-13, 0, and -5e-13 signs. Exact-zero bit identity and stored provenance are checked. A rotated vertex-ray control has rounded signs (+,+) and exact signs (-,+). The 0.83 shallow-wedge expectation stays red.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSquaredLengthCertificateTests.swift` (9 to 16 cases). Adds controls for the reported-length guard, the certified upper bound, the two-exact zero margin, and the one-computed-endpoint rounding band.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceExactIdentityTests.swift` (13 cases, content changed). The inch-grid test asserts eight evaluated cases, thirteen uncertain cases, and four rounded-disagreement cases. The comment is corrected: the two-exact margin applies only to non-exact resolutions, so grid faces do not depend on it.
+
+Red and green evidence.
+
+- Red, before the production edits (`red-classification.log`): `RoomClearanceStoredEndpointClassificationTests` ran 11 tests with 69 failures.
+- Intermediate, not green (`green-classification-1.log`, `focused-run4.log`): 11 tests with 20 failures, and 43 tests with 41 failures. Both were recorded before the final test additions and fixes, so they are not evidence for the final tree.
+- Final focused run on the unmutated tree (`run9/focused-unmutated-2.log`, filter `RoomClearanceSquaredLengthCertificate|RoomClearanceStoredEndpointClassification|RoomClearanceExactIdentity`): 45 tests with 0 failures, exit 0.
+
+Mutation controls. Harness: a scratch script that rewrote one rule in place, ran the filtered `swift test`, parsed the last `Executed N tests, with M failures` line, and restored the file from a byte backup. Each restore was checked by SHA-256. The unmutated baseline for each filter ran in the same chain (`run9/baselines.txt`, exit 0). Each mutated run executed the same count as its baseline. The final tree's production diff hash was `f5c61d7e…` before and after the chain.
+
+| Mutation | Filter | Baseline executed | Executed | Failures | Result |
+| --- | --- | --- | --- | --- | --- |
+| rounded-direction edge classification | StoredEndpoint or shallow-wedge | 16 | 16 | 2 | Killed by `testRotatedVertexRayEdgeCrossesByExactSignsNotRoundedSigns`. The supporting and anchored matrices stay green under this mutation alone. See limit 2. |
+| rounding band restored in edge classification (`\|cross\| <= 1e-12` forced to zero) | StoredEndpoint | 15 | 15 | 44 | Killed across 10 tests, including the supporting and anchored matrices. |
+| `rootUncertainty` early return restored in `exactLineSide` | StoredEndpoint | 15 | 15 | 17 | Killed by 3 tests. |
+| global `lineHits` in flat families | StoredEndpoint or FlatFamily | 18 | 18 | 18 | Killed by both vertical flat-family candidate tests at 5 and 9 tenths. Survived in an earlier run before the flat-family control was restructured. |
+| stored zeros snapped to computed provenance | StoredEndpoint | 15 | 15 | 2 | Killed by `testExactZeroEndpointsKeepTheirStoredBitsAndStoredProvenance`. |
+| computed points marked authoritative | AnchoredAccuracy or RationalProvenance | 23 | 23 | 4 | Killed by 3 tests. |
+| certified upper bound removed | ExactIdentity or SquaredLengthCertificate | 29 | 29 | 3 | Killed by the inch-grid test and `testCertifiedUpperBoundAppliesWhenTheReportedLengthAgrees`. |
+| two-exact zero margin removed | ExactIdentity, AnchoredAccuracy, or SquaredLengthCertificate | 38 | 38 | 2 | Killed by `testTwoExactEndpointsCertifyTheLowerBoundWithoutAnAnchor` and the positive upper-bound control. The inch-grid test stays green. See limit 3. |
+| upper reported-length guard removed | ExactIdentity, RouteContact, StoredEndpoint, or SquaredLengthCertificate | 61 | 61 | 1 | Killed by `testRoundedBoundaryChordKeepsItsReportedLengthInsideTheEnclosure`. |
+| flat-family candidates removed | FlatFamily or StoredEndpoint | 18 | 18 | 2 | Killed by `testFlatFamilyWitnessAtInteriorStationIsGenerated`. |
+| rounded direction for exact free-chord decisions | StoredEndpoint or shallow-wedge | 16 | 16 | 6 | Killed by `testRotatedShallowWedgeKeepsRedInfimumsInNonAxisFrames`. |
+
+Every mutation restored byte-identically (`RESTORED_IDENTICAL=yes`).
+
+Final-tree gates, run after the restores.
+
+- `swift test` (full RoomScanCore): 1071 executed, 0 failures, exit 0, 943.5 s (`run9/full-swift-test.log`). The 2026-11-16 entry above reported 1049 executed. The difference is the 22 new cases: 15 in the new classification class and 7 in the certificate class.
+- Final-tree rerun after one comment-only edit in `RoomClearanceStoredEndpointClassificationTests.swift` (a scratch-file reference was reworded): `swift test` gave 1071 executed, 0 failures, exit 0, 939.2 s (`run10/full-swift-test.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed` (run before the comment edit, and again after it in `run10/scaffold.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK.
+- `git diff --check`: exit 0, no output.
+- `python3 -B Scripts/verify_agent_guides.py`: not run. No guide changed.
+
+Runtime. The full suite took 943.5 s against 392.6 s at `4fc488d`. The largest increases were in the constructive-limit class (24.6 s to 137.8 s), the radial circle-conflict class (23.7 s to 92.9 s), the anchored-accuracy class (13.2 s to 71.7 s), and the crosscut class (6.9 s to 51.1 s). The likely cause is the exact expansion predicates on the rational free-chord path, which have no floating-point filter for non-stored points. A profile has not been taken, so this attribution is inferred from the code. No app code calls the clearance validator. This change does not add a float filter, which would need its own mutation and full-suite gate.
+
+Limits.
+
+1. M1R5-B1 and M1R5-B3 are not resolved here. The integrated public vertical selection of the B4 candidate belongs to `m1-route-exact-closed-leg-membership-fix`. In the vertical scene the flat-family generator produces zero pairs at every threshold. The exact 0.9144000000002737 candidate there is an anchored connector, with the leg origin as anchor and endpoints at the stored vertex and an exact crossing. The vertical flat-family tests check soundness: every free flat-family proposal lies at or above the expected value, minus accuracy, with both endpoints on closed stored edges. They also check that the full proposal set contains a chord within accuracy with authoritative endpoints.
+2. The rounded-classification mutation alone fails only the rotated vertex-ray test. The supporting and anchored matrices stay green under it, because rounded signs agree with exact signs for those scenes. The band mutation does fail them (44 failures). The shallow-wedge control is decided by free-chord topology, and only the rounded-free-chord mutation fails it. The spec's combined expectation is met by the two mutations together, not by the rounded-classification mutation alone.
+3. The spec said removing the two-exact zero-margin rule would return the four newly evaluated grid cases to uncertain width. That does not happen. The grid faces are exact axis resolutions, so the margin does not affect them. The rule is killed by the two new certificate controls instead, and the inch-grid counts of eight, thirteen, and four are unchanged.
+4. The full Core suite runtime more than doubled, as recorded above. Clearance has no current call site outside RoomScanCore. A rigorous floating-point filter for the rational orientation is the next step, and it is not part of this change.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, production big-number, or crossedLeg code changed.

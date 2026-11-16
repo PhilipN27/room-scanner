@@ -117,7 +117,8 @@ enum RoomClearanceTangentBound {
     }
 
     /// The exact height of an endpoint along `axis`, or nil when it is not known. A stored vertex has its stored
-    /// coordinate exactly. A planar edge point has its edge's constant height along the same axis.
+    /// coordinate exactly. A planar edge point has its edge's constant height along the same axis. An exact crossing has
+    /// its height when that exact coordinate is a double, as a crossing of a constant edge or line is.
     private static func exactHeight(
         of point: RoomArchitecturalPlanPoint,
         _ provenance: RoomClearanceEndpointProvenance,
@@ -128,7 +129,9 @@ enum RoomClearanceTangentBound {
             return coordinate(point, along: axis)
         case let .planarEdge(edgeAxis, height):
             return edgeAxis == axis ? height : nil
-        case .exact, .circleRoot, .computed:
+        case let .exact(rational):
+            return rational.exactCoordinate(along: axis)
+        case .circleRoot, .computed:
             return nil
         }
     }

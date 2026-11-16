@@ -167,8 +167,8 @@ enum RoomClearanceCrosscut {
 
     /// The enclosure of a candidate after the exact threshold certificate. A candidate whose exact length is certifiably
     /// above a threshold has its lower bound raised to that threshold's next double, so the threshold stays outside the
-    /// enclosure. An anchored chord with exact endpoints certifies over its rational endpoints, so a computed crossing
-    /// with exact provenance is certified without its rounding bound. Every other candidate certifies over its stored
+    /// enclosure. A chord whose endpoints are both authoritative certifies over its rational endpoints, so a crossing with
+    /// exact provenance is certified without its rounding bound. Every other candidate certifies over its stored
     /// endpoints with its margin. A conflicting circle or an exact candidate never takes this path.
     ///
     /// The certified bound must not exceed the rounded reported length, so the public band and the certificate agree.
@@ -184,15 +184,23 @@ enum RoomClearanceCrosscut {
             return bounds
         }
         let margin = certificateMargin(of: connector, resolution: resolution)
-        let certified: Double?
         if margin == 0,
            let first = connector.firstProvenance.rationalPoint(at: connector.first),
            let second = connector.secondProvenance.rationalPoint(at: connector.second) {
-            certified = RoomClearanceRationalPoint.certifiedLowerBound(first, second, thresholds: thresholds)
-        } else {
-            certified = certifiedLowerBound(resolution.first, resolution.second, thresholds: thresholds, margin: margin)
+            // Exact endpoints certify both sides, so a sub-threshold chord is no longer widened over the threshold.
+            if let certified = RoomClearanceRationalPoint.certifiedLowerBound(first, second, thresholds: thresholds),
+               certified <= length {
+                bounds.lower = min(max(bounds.lower, certified), bounds.upper)
+            }
+            if let certified = RoomClearanceRationalPoint.certifiedUpperBound(first, second, thresholds: thresholds),
+               certified >= length {
+                bounds.upper = min(bounds.upper, certified)
+            }
+            return bounds
         }
-        guard let certified, certified <= length else {
+        guard let certified = certifiedLowerBound(resolution.first, resolution.second, thresholds: thresholds, margin: margin),
+              certified <= length
+        else {
             return bounds
         }
         bounds.lower = min(max(bounds.lower, certified), bounds.upper)
@@ -201,22 +209,45 @@ enum RoomClearanceCrosscut {
 
     /// The margin that a candidate's exact length must clear before the threshold certificate applies.
     ///
-    /// Zero margin needs all of these: an anchored family member, zero declared uncertainty, unreplaced endpoints, and
-    /// explicit authoritative provenance on both endpoints. Authoritative means a stored polygon vertex or an exact
-    /// rational point, assigned by the family that built the chord. Coordinates never establish provenance. A computed
-    /// endpoint that rounds onto a stored corner keeps `computed`, so it keeps its bound. Every other candidate keeps its
-    /// rounding bound. A non-anchored chord between corners keeps the bound too, so this rule narrows only anchored hits.
+    /// Zero margin needs all of these: zero declared uncertainty, unreplaced endpoints, and explicit authoritative
+    /// provenance on both endpoints. It also needs either an anchor, as for stored anchored corners, or two exact
+    /// rational crossings. Authoritative means a stored polygon vertex or an exact rational point, assigned by the
+    /// family that built the chord. Both are exact points, so the chord's exact length is the rational distance, and
+    /// the certificate needs no rounding bound. Coordinates never establish provenance. A computed endpoint that rounds
+    /// onto a stored corner keeps `computed`, so it keeps its bound. Every other candidate keeps its rounding bound.
     static func certificateMargin(of connector: Connector, resolution: AxisResolution) -> Double {
-        guard connector.anchor != nil,
-              connector.uncertainty == 0,
+        guard connector.uncertainty == 0,
               resolution.first == connector.first,
               resolution.second == connector.second,
               connector.firstProvenance.isAuthoritative,
-              connector.secondProvenance.isAuthoritative
+              connector.secondProvenance.isAuthoritative,
+              connector.anchor != nil || (isExactRational(connector.firstProvenance) && isExactRational(connector.secondProvenance))
         else {
             return uncertainty(of: connector, resolution: resolution)
         }
         return 0
+    }
+
+    /// The endpoint of a connector that a resolution reports as `point`. A point that the resolution kept is the connector's
+    /// own endpoint, so it keeps that endpoint's provenance. A point that the resolution replaced is computed.
+    private static func endpoint(_ point: Point, of connector: Connector, isFirst: Bool) -> RoomClearanceEndpoint {
+        if isFirst {
+            return RoomClearanceEndpoint(
+                point: point,
+                provenance: point == connector.first ? connector.firstProvenance : .computed
+            )
+        }
+        return RoomClearanceEndpoint(
+            point: point,
+            provenance: point == connector.second ? connector.secondProvenance : .computed
+        )
+    }
+
+    private static func isExactRational(_ provenance: RoomClearanceEndpointProvenance) -> Bool {
+        if case .exact = provenance {
+            return true
+        }
+        return false
     }
 
     /// The one-sided lower bound that the exact squared length certifies for a stored chord, or nil.
@@ -552,10 +583,13 @@ enum RoomClearanceCrosscut {
             // A free connector that ordinary crossing rejects is offered to the closure-limit path unchanged. Its own
             // endpoints are reported, never projected onto a leg or another boundary, and it is a limit only when its
             // endpoints approach the leg from opposite sides.
-            guard isFreeCrosscut(resolution.first, resolution.second, shapes: shapes, isInRoom: isInRoom),
+            // An endpoint that the resolution kept keeps its provenance, so an exact rational crossing decides its side.
+            let firstEndpoint = endpoint(resolution.first, of: connector, isFirst: true)
+            let secondEndpoint = endpoint(resolution.second, of: connector, isFirst: false)
+            guard isFreeCrosscut(firstEndpoint, secondEndpoint, shapes: shapes, isInRoom: isInRoom),
                   let limitLeg = RoomClearanceClosureLimits.approachLeg(
-                      resolution.first,
-                      resolution.second,
+                      firstEndpoint,
+                      secondEndpoint,
                       anchor: connector.anchor,
                       legs: legs,
                       shapes: shapes,
@@ -613,7 +647,9 @@ enum RoomClearanceCrosscut {
         candidates.sort(by: Candidate.isOrderedBefore)
         // The free candidates in length order. An uncertain circle-root chord that the tangent bound proves no shorter than
         // a certified face is left out of selection, so it neither sets the minimum nor the enclosure. Faces never leave.
-        let free = candidates.filter { isFreeCrosscut($0.first, $0.second, shapes: shapes, isInRoom: isInRoom) }
+        let free = candidates.filter {
+            isFreeCrosscut($0.firstEndpoint, $0.secondEndpoint, shapes: shapes, isInRoom: isInRoom)
+        }
         let faces = free.compactMap(\.face)
         let selected = free.filter { candidate in
             guard let connector = candidate.tangentConnector else {
@@ -667,6 +703,8 @@ enum RoomClearanceCrosscut {
         return Candidate(
             first: resolution.first,
             second: resolution.second,
+            firstEndpoint: endpoint(resolution.first, of: connector, isFirst: true),
+            secondEndpoint: endpoint(resolution.second, of: connector, isFirst: false),
             length: length,
             leg: leg,
             isLimit: isLimit,
@@ -737,6 +775,29 @@ enum RoomClearanceCrosscut {
     }
 
     // MARK: Free space
+
+    /// The free test for a chord whose endpoints keep their provenance. A chord with an exact rational endpoint is decided
+    /// on its exact points by `RoomClearanceConstructiveTopology.isFreeChord`, so the rounded double of a crossing never
+    /// decides its side or its interior contact. Any other chord keeps the rounded test on its reported points.
+    static func isFreeCrosscut(
+        _ first: RoomClearanceEndpoint,
+        _ second: RoomClearanceEndpoint,
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Bool {
+        guard isExactRational(first.provenance) || isExactRational(second.provenance) else {
+            return isFreeCrosscut(first.point, second.point, shapes: shapes, isInRoom: isInRoom)
+        }
+        guard Geometry.distance(first.point, second.point) > tolerance else {
+            return false
+        }
+        return RoomClearanceConstructiveTopology.isFreeChord(
+            first.exactPoint,
+            second.exactPoint,
+            shapes: shapes,
+            isInRoom: isInRoom
+        )
+    }
 
     /// True when the segment is nonzero, lies inside the room, has no point of its interior on an
     /// obstruction boundary or inside an obstruction, and has endpoints outside every obstruction interior.
@@ -1046,7 +1107,14 @@ enum RoomClearanceCrosscut {
                 )
             }
         }
-        result += RoomClearanceFlatFamilies.connectors(shapes, legs: legs).map { Connector(first: $0.0, second: $0.1) }
+        result += RoomClearanceFlatFamilies.connectors(shapes, legs: legs).map { pair in
+            Connector(
+                first: pair.0.point,
+                second: pair.1.point,
+                firstProvenance: pair.0.provenance,
+                secondProvenance: pair.1.provenance
+            )
+        }
         return result
     }
 
@@ -1220,11 +1288,11 @@ enum RoomClearanceCrosscut {
 
     /// Every boundary hit of the line `origin + t * direction` for the anchored connector families, sorted by `t`.
     ///
-    /// A polygon edge is classified by the exact sides of its stored endpoints, with the rounding-only on-line band of
-    /// `exactLineSide`. An edge strictly on one side of the line contributes nothing, however close its extension
-    /// passes. An endpoint on the line contributes its stored coordinates bit for bit. Only an edge with strictly
-    /// opposite endpoints contributes a computed crossing, and that crossing lies inside the edge by construction, so no
-    /// extent tolerance is needed. Circles contribute their roots as in `lineHits`.
+    /// A polygon edge is classified by the exact sides of its stored endpoints, as in `exactLineSide`. An edge strictly on
+    /// one side of the line contributes nothing, however close its extension passes. An endpoint on the line contributes
+    /// its stored coordinates bit for bit. Only an edge with strictly opposite endpoints contributes an exact crossing, and
+    /// that crossing lies inside the edge by construction, so no extent tolerance is needed. Circles contribute their roots
+    /// as in `lineHits`.
     static func exactAnchoredLineHits(
         origin: Point,
         direction: Point,
@@ -1264,7 +1332,7 @@ enum RoomClearanceCrosscut {
     }
 
     /// Every boundary hit of the anchored line through `origin`, sorted by parameter. `direction` is the rounded unit
-    /// direction. It classifies each edge and orders the hits, exactly as before. `exactDirection` describes the same line
+    /// direction. It classifies each edge by exact sign and orders the hits. `exactDirection` describes the same line
     /// exactly. An edge whose stored ends lie strictly on opposite exact sides of it contributes an exact rational crossing.
     /// Its reported point is that crossing rounded, and it carries `.exact` provenance. A stored edge end on the line
     /// carries `.storedVertex`. A circle root carries `.computed`.
@@ -1279,9 +1347,16 @@ enum RoomClearanceCrosscut {
             switch shape {
             case let .polygon(corners, _, _):
                 for (start, end) in Geometry.edges(of: corners) where Geometry.distance(start, end) > tolerance {
-                    for endpoint in anchoredEdgeEndpoints(start, end, origin: origin, direction: direction, exactDirection: exactDirection) {
+                    let endpoints = RoomClearanceExactLineHits.edgeEndpoints(
+                        start: start,
+                        end: end,
+                        origin: origin,
+                        direction: direction,
+                        exactDirection: exactDirection
+                    )
+                    for endpoint in endpoints {
                         hits.append(AnchoredHit(
-                            parameter: anchoredParameter(of: endpoint.point, origin: origin, direction: direction),
+                            parameter: RoomClearanceExactLineHits.parameter(of: endpoint.point, origin: origin, direction: direction),
                             endpoint: endpoint
                         ))
                     }
@@ -1295,70 +1370,17 @@ enum RoomClearanceCrosscut {
         return hits.sorted { $0.parameter < $1.parameter }
     }
 
-    /// The side of `point` from the line `origin + t * direction`: -1, 0, or 1. A point within `rootUncertainty` of the
-    /// line counts as on it, because rounding alone can place it there. Any other point takes its exact sign.
+    /// The side of `point` from the line `origin + t * direction`: -1, 0, or 1. The side is the exact sign of the stored
+    /// doubles, so a point that is nonzero by any exact amount keeps its sign, however close it is to the line. Only an
+    /// exact zero is on the line.
     static func exactLineSide(of point: Point, origin: Point, direction: Point) -> Int {
-        if abs(Geometry.cross(direction, Geometry.subtract(point, origin))) <= rootUncertainty {
-            return 0
-        }
-        return RoomClearanceExactArithmetic.sign(
+        RoomClearanceExactArithmetic.sign(
             RoomClearanceExactPredicates.lineSideExpansion(
                 origin: origin,
                 direction: direction,
                 point: RoomClearanceExactPoint(point)
             )
         )
-    }
-
-    /// The endpoints where one polygon edge meets an anchored line, with their provenance. See `anchoredHits`.
-    ///
-    /// The classification is the rounded-band classification of `exactLineSide`, unchanged. A stored end on the line is a
-    /// stored vertex, which is exact whether or not the exact direction passes through it. A strict opposite-side edge is
-    /// an exact crossing of the exact direction when `lineEdgeCrossing` proves it, and that is the only exact provenance.
-    /// Otherwise the crossing keeps the computed rounding from the sides' ratio, with `.computed` provenance.
-    private static func anchoredEdgeEndpoints(
-        _ start: Point,
-        _ end: Point,
-        origin: Point,
-        direction: Point,
-        exactDirection: ExactDirection
-    ) -> [RoomClearanceEndpoint] {
-        let startSide = exactLineSide(of: start, origin: origin, direction: direction)
-        let endSide = exactLineSide(of: end, origin: origin, direction: direction)
-        if startSide * endSide > 0 {
-            return []
-        }
-        if startSide == 0, endSide == 0 {
-            return [.stored(start), .stored(end)]
-        }
-        if startSide == 0 {
-            return [.stored(start)]
-        }
-        if endSide == 0 {
-            return [.stored(end)]
-        }
-        if let crossing = RoomClearanceRationalPoint.lineEdgeCrossing(
-            origin: origin,
-            direction: exactDirection,
-            start: start,
-            end: end
-        ) {
-            return [RoomClearanceEndpoint(point: crossing.rounded, provenance: .exact(crossing))]
-        }
-        // The rounded exact sides keep their opposite signs, so their ratio places the crossing inside the edge.
-        let startValue = RoomClearanceExactArithmetic.rounded(
-            RoomClearanceExactPredicates.lineSideExpansion(origin: origin, direction: direction, point: RoomClearanceExactPoint(start))
-        )
-        let endValue = RoomClearanceExactArithmetic.rounded(
-            RoomClearanceExactPredicates.lineSideExpansion(origin: origin, direction: direction, point: RoomClearanceExactPoint(end))
-        )
-        let fraction = startValue / (startValue - endValue)
-        return [.computed(Geometry.add(start, Geometry.scale(Geometry.subtract(end, start), fraction)))]
-    }
-
-    /// The parameter `t` of `point` on the line `origin + t * direction`.
-    private static func anchoredParameter(of point: Point, origin: Point, direction: Point) -> Double {
-        Geometry.dot(Geometry.subtract(point, origin), direction) / Geometry.dot(direction, direction)
     }
 
     /// The closest pair of two non-touching edges. Its endpoints are edge vertices or projections of them.
@@ -1410,6 +1432,9 @@ enum RoomClearanceCrosscut {
     private struct Candidate {
         let first: Point
         let second: Point
+        /// The endpoints with their provenance, which decides the free test. See `isFreeCrosscut(_:_:shapes:isInRoom:)`.
+        let firstEndpoint: RoomClearanceEndpoint
+        let secondEndpoint: RoomClearanceEndpoint
         let length: Double
         let leg: Int
         /// True for a closure-limit segment, which is measured but was not a leg crossing.
