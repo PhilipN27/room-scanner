@@ -78,9 +78,9 @@ enum RoomClearanceClosureLimits {
     /// free. A leg is skipped when the connector's two stored endpoints are strictly on one side of its line, decided
     /// by exact sign. Such a connector has no zero-offset crossing, so no sequence of valid crosscuts approaches it,
     /// and a fixed-offset witness must not establish a limit. Endpoints on the line, or strictly on opposite sides,
-    /// go on to the approach test. For a strictly opposite connector, the station is admitted only by exact closed-leg
-    /// membership, as described at `connectorStation`. A stored endpoint's rounding never admits a crossing outside the
-    /// leg, however close its chord passes to a leg end.
+    /// go on to the approach test. Every station is admitted only by exact closed-leg membership, as described at
+    /// `isApproachable`. A stored endpoint's rounding never admits a crossing outside the leg, however close its chord
+    /// passes to a leg end, and an endpoint on the line outside the leg is never approached through a clamped station.
     ///
     /// `anchor` is a point that the connector's exact chord passes through, or nil. See `RoomClearanceCrosscut.Connector`.
     static func approachLeg(
@@ -122,7 +122,6 @@ enum RoomClearanceClosureLimits {
                 leg: leg,
                 shapes: shapes,
                 isInRoom: isInRoom,
-                isConnector: true,
                 anchor: anchor
             ) {
                 return index
@@ -237,8 +236,7 @@ enum RoomClearanceClosureLimits {
             alongSecond: second.along,
             leg: leg,
             shapes: shapes,
-            isInRoom: isInRoom,
-            isConnector: false
+            isInRoom: isInRoom
         )
     }
 
@@ -264,23 +262,25 @@ enum RoomClearanceClosureLimits {
     /// True when some pair of witnesses on strictly opposite sides forms a free crosscut that crosses the leg inside its
     /// extent, for chords that approach `first` and `second`.
     ///
-    /// The overlap of the segment's projection with the leg is `low...high`, and the approach aims at a station in that
-    /// overlap, as described in the body below. Let `side` be the signed distance from the leg's line. A witness leaves
+    /// The segment's projection must overlap the leg in an interval of positive length, decided exactly by
+    /// `projectsOntoLegExactly`. The fraction path aims at a station in the overlap `low...high`, as described in the body
+    /// below. Let `side` be the signed distance from the leg's line. A witness leaves
     /// `first` with side slope `a` and `second` with side slope `b`, where `a * b < 0`. Moving the endpoints by offsets
     /// `s` and `e` along those witnesses gives a chord. For a target fraction `g` of the chord, the chord crosses the
     /// line at `g` exactly when
     /// `(1 - g) * (side(first) + a * s) + g * (side(second) + b * e) = 0`.
-    /// That relation is linear in `(s, e)`, and `fractionSolutions` solves it. A strictly opposite connector instead
-    /// aims at its own crossing station, and `stationSolutions` solves the linear station relation. Either way one
+    /// That relation is linear in `(s, e)`, and `fractionSolutions` solves it. A chord that crosses the line at a station
+    /// instead aims at that station, and `stationSolutions` solves the linear station relation. Either way one
     /// offset is set to `witnessOffsetMeters` and the other is solved. Both offsets of a solution must be positive,
     /// finite, and no larger than `witnessOffsetMeters`, which is the neighborhood in which the witness is checked. Its
-    /// chord is then checked by exact opposite-side crossing inside the leg and by the exact free-chord rules, so the
-    /// test never assumes that a crossing exists.
+    /// chord is then checked by exact closed-leg crossing and by the exact free-chord rules, so the test never assumes
+    /// that a crossing exists.
     ///
     /// For a limit on the supporting line both sides are zero, so the relation is homogeneous and any solution scales
     /// down. An endpoint off the line adds its own side to the relation, so a connector whose endpoints are on opposite
     /// sides is approached through the crossing it already has, as long as the solved chord stays within that
-    /// neighborhood.
+    /// neighborhood. A chord with one endpoint on the line crosses at that endpoint, so its station aim is nearby
+    /// stations as well, as described at `approachStations`.
     private static func isApproachable(
         _ first: RoomClearanceEndpoint,
         _ second: RoomClearanceEndpoint,
@@ -289,44 +289,60 @@ enum RoomClearanceClosureLimits {
         leg: RoomClearanceCrosscut.Leg,
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool,
-        isConnector: Bool,
         anchor: Point? = nil
     ) -> Bool {
         let low = max(min(alongFirst, alongSecond), 0)
         let high = min(max(alongFirst, alongSecond), leg.length)
-        guard high - low > tolerance, alongFirst != alongSecond else {
+        guard alongFirst != alongSecond else {
+            return false
+        }
+        // The chord's exact points decide every side. A rational crossing is never classified by its rounded double.
+        let firstChord = first.exactPoint
+        let secondChord = second.exactPoint
+        guard projectsOntoLegExactly(firstChord, secondChord, alongFirst: alongFirst, alongSecond: alongSecond, leg: leg) else {
             return false
         }
         let firstWitnesses = witnesses(at: first.point, leg: leg, shapes: shapes)
         let secondWitnesses = witnesses(at: second.point, leg: leg, shapes: shapes)
-        // The chord's exact points decide every side. A rational crossing is never classified by its rounded double.
-        let firstChord = first.exactPoint
-        let secondChord = second.exactPoint
         let signFirst = legSideSign(firstChord, leg: leg)
         let signSecond = legSideSign(secondChord, leg: leg)
         let sideFirst = legSideValue(firstChord, leg: leg)
         let sideSecond = legSideValue(secondChord, leg: leg)
-        if isConnector, signFirst * signSecond < 0 {
-            // Strictly opposite connector endpoints cross the line at one station, and the approach aims at that station.
-            // Membership is decided exactly before the station is rounded. See `connectorStation`.
+        // A chord whose endpoints are strictly opposite crosses the line at one station. So does a chord with exactly one
+        // endpoint on the line, and that endpoint is the crossing. Each such station is admitted by exact closed-leg
+        // membership before it is rounded, and the approach aims at it with `stationSolutions`. The rule does not depend on
+        // whether the chord is a connector, so a supporting-line candidate with the same signs is decided the same way.
+        if signFirst * signSecond < 0 {
             let crossing = alongFirst + sideFirst / (sideFirst - sideSecond) * (alongSecond - alongFirst)
             guard let station = connectorStation(firstChord, secondChord, anchor: anchor, crossing: crossing, leg: leg) else {
                 return false
             }
-            return hasCrossingApproach(
+            return hasStationApproach(
                 firstWitnesses: firstWitnesses,
                 secondWitnesses: secondWitnesses,
+                station: station,
                 leg: leg,
                 shapes: shapes,
                 isInRoom: isInRoom
-            ) { start, end in
-                stationSolutions(start, end, station: station)
-            }
+            )
         }
-        // Supporting-line pairs and endpoints on the line keep the midpoint of the overlap. The station nearest to
-        // where the endpoints change side is tried first, kept inside the middle half of the overlap, and the midpoint
-        // is the fallback. Every crossing is still verified exactly, so the station decides which approach is found,
-        // not whether it is free.
+        if (signFirst == 0) != (signSecond == 0) {
+            guard let station = zeroSignStation(signFirst == 0 ? firstChord : secondChord, anchor: anchor, leg: leg) else {
+                return false
+            }
+            return hasStationApproach(
+                firstWitnesses: firstWitnesses,
+                secondWitnesses: secondWitnesses,
+                station: station,
+                leg: leg,
+                shapes: shapes,
+                isInRoom: isInRoom
+            )
+        }
+        // Genuine supporting-line pairs, with both endpoints on the line, and same-side endpoints keep the midpoint of the
+        // overlap. The station nearest to where the endpoints change side is tried first, kept inside the middle half of
+        // the overlap, and the midpoint is the fallback. Every crossing is still verified exactly, so the station decides
+        // which approach is found, not whether it is free.
         var stations = [(low + high) / 2]
         if sideFirst != sideSecond {
             let crossing = alongFirst + sideFirst / (sideFirst - sideSecond) * (alongSecond - alongFirst)
@@ -398,11 +414,71 @@ enum RoomClearanceClosureLimits {
         return false
     }
 
-    /// The station at which a strictly opposite connector is approached, or nil when it does not cross the leg.
+    /// True when some witness pair approaches a crossing at `station` through a free chord that crosses the closed leg.
+    /// It tries each aim in `approachStations`, so no single aim decides the answer.
+    private static func hasStationApproach(
+        firstWitnesses: [Witness],
+        secondWitnesses: [Witness],
+        station: Double,
+        leg: RoomClearanceCrosscut.Leg,
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Bool {
+        approachStations(at: station).contains { target in
+            hasCrossingApproach(
+                firstWitnesses: firstWitnesses,
+                secondWitnesses: secondWitnesses,
+                leg: leg,
+                shapes: shapes,
+                isInRoom: isInRoom
+            ) { start, end in
+                stationSolutions(start, end, station: target)
+            }
+        }
+    }
+
+    /// The stations that a station approach aims at, starting with `station` itself. A chord with one endpoint on the
+    /// leg's line has that endpoint's own witness at `station`, so the aim at `station` has no solution with positive
+    /// offsets. A chord that approaches the crossing from inside the leg therefore crosses at a station just beside it.
+    /// Those nearby aims are tried on both sides, halving from half the witness neighborhood down to a tiny step, so the
+    /// approach exists at every scale below the neighborhood. Every aim is verified exactly by `crossesLeg`, so an aim
+    /// outside the closed leg admits nothing.
+    private static func approachStations(at station: Double) -> [Double] {
+        var stations = [station]
+        var step = witnessOffsetMeters / 2
+        for _ in 0..<approachStepCount {
+            stations.append(station + step)
+            stations.append(station - step)
+            step /= 2
+        }
+        return stations
+    }
+
+    /// The number of halvings of the nearby station aims in `approachStations`. Twenty-eight halvings reach a step of about
+    /// 1.9e-16 m, below the spacing of representable coordinates near 2 m, so the aims reach every representable station there.
+    private static let approachStepCount = 28
+
+    /// True when the chord's projection onto the leg meets the closed leg in an interval of positive length, decided
+    /// exactly. The endpoint with the larger rounded station must lie strictly beyond the origin, and the other endpoint
+    /// strictly before the leg's end. Rounded stations only order the endpoints, so no tolerance decides the overlap.
+    private static func projectsOntoLegExactly(
+        _ first: RoomClearanceRationalPoint,
+        _ second: RoomClearanceRationalPoint,
+        alongFirst: Double,
+        alongSecond: Double,
+        leg: RoomClearanceCrosscut.Leg
+    ) -> Bool {
+        let direction = RoomClearanceExactLineHits.exactDirection(of: leg.direction)
+        let (high, low) = alongFirst > alongSecond ? (first, second) : (second, first)
+        return high.stationSign(origin: leg.origin, direction: direction) > 0
+            && low.stationSign(origin: leg.end, direction: direction) < 0
+    }
+
+    /// The station at which a strictly opposite chord is approached, or nil when it does not cross the closed leg.
     ///
-    /// An anchored connector whose anchor lies on the leg's exact line crosses that line at the anchor. Its exact chord
+    /// An anchored chord whose anchor lies on the leg's exact line crosses that line at the anchor. Its exact chord
     /// passes through the anchor by construction, while its stored endpoints can sit a few ulps off the chord. The anchor
-    /// then decides membership, and it must lie in the closed leg. Any other connector is decided by `crossesClosedLeg`
+    /// then decides membership, and it must lie in the closed leg. Any other chord is decided by `crossesClosedLeg`
     /// from its stored endpoints. Only an admitted crossing is rounded to a station, and that rounding moves it by at most
     /// rounding into the leg. A perpendicular miss of a leg end is never a station proof, so nothing is clamped.
     private static func connectorStation(
@@ -422,6 +498,27 @@ enum RoomClearanceClosureLimits {
             return nil
         }
         return min(max(crossing, 0), leg.length)
+    }
+
+    /// The station of a chord with exactly one endpoint on the leg's line, or nil when that crossing is not in the closed
+    /// leg. The on-line endpoint is the chord's own crossing, so it is decided exactly before any rounding. An anchor that
+    /// lies exactly on the line decides instead, as in `connectorStation`. Nothing is clamped, so an endpoint on the line
+    /// beyond a leg end is rejected rather than approached at the nearest station of the leg.
+    private static func zeroSignStation(
+        _ onLine: RoomClearanceRationalPoint,
+        anchor: Point?,
+        leg: RoomClearanceCrosscut.Leg
+    ) -> Double? {
+        if let anchor, isOnExactLine(anchor, leg: leg) {
+            guard isOnClosedLeg(anchor, leg: leg) else {
+                return nil
+            }
+            return min(max(station(of: anchor, leg: leg), 0), leg.length)
+        }
+        guard RoomClearanceRationalPoint.isOnClosedSegment(onLine, .stored(leg.origin), .stored(leg.end)) else {
+            return nil
+        }
+        return min(max(station(of: onLine.rounded, leg: leg), 0), leg.length)
     }
 
     /// True when `point` lies exactly on the line through the leg's stored origin and end.
@@ -481,10 +578,9 @@ enum RoomClearanceClosureLimits {
         return solutions
     }
 
-    /// True when the exact witness points at the given offsets lie strictly on opposite sides of the leg's line, and the
-    /// crossing lies within the leg's extent. The signs are exact, so the chord that the free check then examines is the
-    /// chord that crosses the leg. Only the crossing station is interpolated in rounded arithmetic, which is safe
-    /// because its inputs keep their relative precision.
+    /// True when the exact witness points at the given offsets lie strictly on opposite sides of the leg's line, and their
+    /// chord crosses the closed leg. Both tests are exact, through `crossesClosedLeg`, so no rounded station or tolerance
+    /// decides the crossing. A chord that crosses beyond either leg end is rejected however close it passes to that end.
     private static func crossesLeg(
         _ start: Witness,
         _ startOffset: Double,
@@ -492,28 +588,11 @@ enum RoomClearanceClosureLimits {
         _ endOffset: Double,
         leg: RoomClearanceCrosscut.Leg
     ) -> Bool {
-        let startPoint = start.exactPoint(startOffset)
-        let endPoint = end.exactPoint(endOffset)
-        let startSide = RoomClearanceExactPredicates.lineSideExpansion(
-            origin: leg.origin,
-            direction: leg.direction,
-            point: startPoint
+        crossesClosedLeg(
+            RoomClearanceRationalPoint(exact: start.exactPoint(startOffset)),
+            RoomClearanceRationalPoint(exact: end.exactPoint(endOffset)),
+            leg: leg
         )
-        let endSide = RoomClearanceExactPredicates.lineSideExpansion(
-            origin: leg.origin,
-            direction: leg.direction,
-            point: endPoint
-        )
-        guard RoomClearanceExactArithmetic.sign(startSide) * RoomClearanceExactArithmetic.sign(endSide) < 0 else {
-            return false
-        }
-        let startValue = RoomClearanceExactArithmetic.rounded(startSide)
-        let endValue = RoomClearanceExactArithmetic.rounded(endSide)
-        let startStation = station(of: startPoint.rounded, leg: leg)
-        let endStation = station(of: endPoint.rounded, leg: leg)
-        let fraction = startValue / (startValue - endValue)
-        let crossing = startStation + fraction * (endStation - startStation)
-        return crossing >= -tolerance && crossing <= leg.length + tolerance
     }
 
     /// The rounded exact side of `point` from the leg's line. The leg's own stored origin and direction define the line.

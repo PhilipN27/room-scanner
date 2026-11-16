@@ -562,7 +562,15 @@ enum RoomClearanceCrosscut {
             guard length > tolerance else {
                 continue
             }
-            if let leg = crossedLeg(resolution.first, resolution.second, legs: legs) {
+            // An anchored chord that keeps its endpoints crosses its leg's line at the anchor, so the anchor decides its
+            // terminal membership. A resolution that moved an endpoint no longer carries that exact chord, so it gets none.
+            let keepsEndpoints = resolution.first == connector.first && resolution.second == connector.second
+            if let leg = crossedLeg(
+                resolution.first,
+                resolution.second,
+                legs: legs,
+                anchor: keepsEndpoints ? connector.anchor : nil
+            ) {
                 let bounds = certifiedEnclosure(
                     of: connector,
                     resolution: resolution,
@@ -732,14 +740,24 @@ enum RoomClearanceCrosscut {
     /// when its endpoints lie strictly on opposite sides of the supporting line of at least one incident leg. The
     /// neighbouring waypoints need not straddle the crosscut, so a route that turns back at the waypoint still
     /// limits the width through it. Terminal waypoints keep the per-leg rule above.
-    static func crossedLeg(_ first: Point, _ second: Point, legs: [Leg]) -> Int? {
+    ///
+    /// `anchor` is the chord's anchor, or nil. See `Connector`. An anchor exactly on a leg's line is the chord's exact crossing
+    /// with that line, so it alone decides the terminal ends of that leg.
+    static func crossedLeg(_ first: Point, _ second: Point, legs: [Leg], anchor: Point? = nil) -> Int? {
         for (index, leg) in legs.enumerated() where separates(first, second, leg: leg) {
             let firstSide = side(of: first, leg: leg)
             let fraction = firstSide / (firstSide - side(of: second, leg: leg))
             let crossing = Geometry.add(first, Geometry.scale(Geometry.subtract(second, first), fraction))
             let along = Geometry.dot(Geometry.subtract(crossing, leg.origin), leg.direction)
-            let startsInLeg = index == 0 ? along > -tolerance : along > tolerance
-            let endsInLeg = index == legs.count - 1 ? along < leg.length + tolerance : along < leg.length - tolerance
+            // A terminal end is decided exactly, with no tolerance: by the anchor when it lies on the line, and otherwise by
+            // the stored origin or end. An interior end keeps its margin, because the neighbouring leg owns the waypoint.
+            let anchored = anchorMembership(anchor, leg: leg)
+            let startsInLeg = index == 0
+                ? anchored ?? crossesTerminalEnd(first, second, leg: leg, atStart: true)
+                : along > tolerance
+            let endsInLeg = index == legs.count - 1
+                ? anchored ?? crossesTerminalEnd(first, second, leg: leg, atStart: false)
+                : along < leg.length - tolerance
             if startsInLeg, endsInLeg {
                 return index
             }
@@ -755,12 +773,54 @@ enum RoomClearanceCrosscut {
             else {
                 continue
             }
-            // The incident legs are the one that ends at the waypoint and the one that starts there.
+            // The incident legs are the one that ends at the waypoint and the one that starts there. A chord that misses the
+            // waypoint by less than the length tolerance is not through it. Its crossing with the incident leg must still lie
+            // in the closed leg, decided exactly, so a near miss beyond that leg's end is not admitted as a crossing.
             for incident in [index - 1, index] where separates(first, second, leg: legs[incident]) {
-                return incident
+                let inClosedLeg = anchorMembership(anchor, leg: legs[incident])
+                    ?? RoomClearanceClosureLimits.crossesClosedLeg(first, second, leg: legs[incident])
+                if inClosedLeg {
+                    return incident
+                }
             }
         }
         return nil
+    }
+
+    /// True when the exact crossing of `first`-`second` with the leg's line lies at or after the stored origin (`atStart`),
+    /// or at or before the stored end. The line runs through the stored origin and end, and the crossing is decided by
+    /// exact signs over that line, so the stored end is included exactly and any crossing beyond it is rejected. The chord
+    /// must already separate the leg's supporting line beyond the tolerance band, which `separates` guarantees, so the
+    /// exact line through the stored endpoints has the same two strict sides.
+    private static func crossesTerminalEnd(_ first: Point, _ second: Point, leg: Leg, atStart: Bool) -> Bool {
+        let direction = RoomClearanceRationalPoint.exactVector(from: leg.origin, to: leg.end)
+        guard let crossing = RoomClearanceRationalPoint.lineEdgeCrossing(
+            origin: leg.origin,
+            direction: direction,
+            start: first,
+            end: second
+        ) else {
+            return false
+        }
+        if atStart {
+            return crossing.stationSign(origin: leg.origin, direction: direction) >= 0
+        }
+        return crossing.stationSign(origin: leg.end, direction: direction) <= 0
+    }
+
+    /// The exact membership of an anchor that lies exactly on the leg's line: true when it is in the closed leg. It is nil
+    /// when there is no anchor or the anchor is off the line, so the stored chord decides instead.
+    private static func anchorMembership(_ anchor: Point?, leg: Leg) -> Bool? {
+        guard let anchor else {
+            return nil
+        }
+        let origin = RoomClearanceExactPoint(leg.origin)
+        let end = RoomClearanceExactPoint(leg.end)
+        let exactAnchor = RoomClearanceExactPoint(anchor)
+        guard RoomClearanceExactPredicates.orientation(origin, end, exactAnchor) == 0 else {
+            return nil
+        }
+        return RoomClearanceExactPredicates.isOnClosedSegment(exactAnchor, origin, end)
     }
 
     /// True when the endpoints lie strictly on opposite sides of the leg's supporting line, beyond the tolerance band.

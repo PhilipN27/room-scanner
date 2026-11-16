@@ -6853,3 +6853,79 @@ Limits.
 3. The spec said removing the two-exact zero-margin rule would return the four newly evaluated grid cases to uncertain width. That does not happen. The grid faces are exact axis resolutions, so the margin does not affect them. The rule is killed by the two new certificate controls instead, and the inch-grid counts of eight, thirteen, and four are unchanged.
 4. The full Core suite runtime more than doubled, as recorded above. Clearance has no current call site outside RoomScanCore. A rigorous floating-point filter for the rational orientation is the next step, and it is not part of this change.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, production big-number, or crossedLeg code changed.
+## 2026-11-16 — ArchViz Milestone 1 exact closed-leg membership fix (`m1-route-exact-closed-leg-membership-fix`)
+
+Scope. Round-5 scrutiny at `4fc488d` reproduced two false widths in the constructive route. M1R5-B1: a mixed-sign connector or supporting-line candidate with one endpoint exactly on the leg line was approached through a clamped fraction. Its crossing could lie beyond the leg, so the apex-to-corner chord set a false width. M1R5-B3: an ordinary first or last leg crossing accepted a station up to one length tolerance beyond its terminal end. This change decides both by exact closed-leg membership, before any station rounding or constructive approach. It also completes integrated public vertical selection (B4) from the preceding exact flat-family candidates, with no further flat-family production change. The precondition is `m1-route-stored-endpoint-classification-fix`. No global `lineHits`, flat-family, certificate, app, PBX, dependency, HostedService, or professional-boundary code changed.
+
+Changes (relative to `cc37b28`, uncommitted until this entry is committed).
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`. `approachLeg` no longer takes `isConnector`, so the mixed-sign rule applies to connectors and supporting-line candidates alike. A strictly opposite pair keeps `connectorStation` and the station approach. A pair with exactly one zero sign takes `zeroSignStation`, the exact-on-line stored endpoint or anchor, with no clamping. Both require exact `isOnClosedSegment(leg.origin, leg.end)` before station rounding. Genuine (0,0) pairs and same-side pairs keep the fraction solver. `crossesLeg` is now the exact `crossesClosedLeg`, with no rounded station test. `approachStations` tries nearby aims with `approachStepCount = 28`, halving from half the witness neighborhood down to about 1.9e-16 m, the spacing of representable coordinates near 2 m.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`. `minimum` passes the connector anchor to `crossedLeg` when the resolution keeps its endpoints. `crossedLeg` takes an `anchor` parameter. Terminal first and last ends use `anchorMembership(anchor, leg:) ?? crossesTerminalEnd(...)`, which is exact with no `lengthTolerance` extension. Interior ends keep their tolerance margin. The waypoint fallback for interior waypoints now also requires exact closed-leg membership before it returns the incident leg.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalChord.swift`. Adds `RoomClearanceRationalPoint(exact:)` for denominator-one points and `stationSign(origin:direction:)`, the exact sign of a rational point's station.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceClosedLegMembershipTests.swift` (new, 32 tests).
+
+Tests. The new class covers:
+
+- Apex on the route line, centered at 3e-8 and 5e-8 offsets, and its reversed, walled, rotated (0.3 and -0.7 rad), and short-route variants.
+- Block edge on the line at 3e-8 and 5e-8 offsets.
+- The near-corner analog at 1e-11 and 2e-11 shortfall, with `approachLeg` nil and no apex-to-corner closure candidate.
+- The integrated vertical scene at d=shortfall=5e-10 (0.9144000000002737, 1.0668000000002342, 1.219200000000205) and at 9e-10 (0.9144000004004925, 1.0668000004004219, 1.2192000004003691), with the apex-to-corner chord not approached.
+- Short-first vertical variants: short then down, short then diagonal, reversed, rotated, and mirrored.
+- Mixed-sign zero-sign controls: apex 1.8.nextDown rejected; 1.8 and 1.8.nextUp accepted; apex 2.1 - 1e-12 accepted with overlap below the length tolerance.
+- Apexes 1 to 12 representable steps inside the far end at 2.1, all admitted.
+- Terminal first and last crossings: one tolerance band beyond the end rejected, exact endpoints accepted, representable neighbors decided exactly.
+- Scaled-denominator rational chords (denominators 1, 3, -3, -7, 0.5) classify like their stored values.
+
+Red and green evidence.
+
+- Red (`red-run.log`): 23 tests executed, 87 failures, before the production edits.
+- Focused, final tree (`focused-final.log`): `RoomClearanceClosedLegMembershipTests`, 32 tests, 0 failures, exit 0.
+- Control: the far-end ulp test under `approachStepCount = 24` (`control-steps24.log`) failed with exit 1 at its assertion. The source was then restored and compared byte-identical (`control-restore.txt`).
+
+Mutation controls. Harness `mutate.py` in the readiness directory, outside the repository. Each mutation rewrote one rule in place, ran the filtered `swift test`, parsed the last `Executed N tests` line, and restored the file from a byte backup checked with `cmp`. The filter baseline was 116 executed, 0 failures (`mutate-run-2.log`). Every mutated run executed 116 tests.
+
+| Mutation | Rule restored | Failures | Result |
+| --- | --- | --- | --- |
+| M1 | mixed-sign fraction admission | 65 | caught |
+| M2 | tolerance overlap guard in `projectsOntoLegExactly` | 1 | caught by the far-end overlap control |
+| M3 | zero-sign origin over-rejection | 1 | caught |
+| M4 | strict terminal endpoint exclusion | 30 | caught |
+| M5 | ordinary terminal tolerance, anchor bypassed | 38 | caught |
+| M6 | approach chord may cross within tolerance outside the closed leg | 0 | not caught (see below) |
+| M7 | anchor terminal membership bypassed | 86 | caught |
+| M8 | nearby station aims removed | 52 | caught |
+| M9 | waypoint fallback without exact membership | 96 | caught |
+
+All nine restored byte-identically. Run 2 used `approachStepCount = 24` and 116 tests. The final tree uses 28 and 117 tests. I did not rerun the full harness on the final tree, which takes about 50 minutes. The 28-step change and the far-end ulp test were checked separately, as recorded above.
+
+M6 analysis. I applied the M6 text to the final-tree `RoomClearanceClosureLimits.swift` and ran a scratch probe, then deleted the probe file. The probe covered:
+
+- apexes at 2.1 and 1.8 offset by ±1e-8 to ±1e-9 and by ±1 to ±12 representable steps, with corners at 2.5 and 2.2 (86 results);
+- far-end apexes from 2.1 - 1e-12 to 2.1 + 9e-10 with corner heights 3e-8, 1e-6, 1e-5, and 1e-4 (32 results).
+
+On the final tree, exact and M6 gave identical results at every point. With 24 steps, M6 admitted 2.1.nextDown and 2.1 - 3e-15 where exact rejected them. Those apexes lie inside the leg, so that was an exact false rejection, which the 28-step change fixed. No probed point makes M6 admit a candidate that exact membership rejects. M6 therefore survives: this suite has no discriminating control for the approach tolerance rule. I did not weaken production code to make it fail.
+
+Final-tree gates, run after the last source and test edit:
+
+- `swift test` (full RoomScanCore): 1103 executed, 0 failures, exit 0, 1065.9 s (`full-gate-swift.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0 (`full-gate-scaffold.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 120 tests OK, exit 0 (`full-gate-python.log`).
+- `git diff --check`: exit 0 (`full-gate-diffcheck.log`).
+
+Provenance of `cc37b28` (the stored and computed `approachLeg` and `crossesClosedLeg` path). The prior prefix `f5c61d7e` does not reproduce. Measured this session:
+
+- `git show --format= cc37b28 -- RoomScanCore/Sources | shasum -a 256` = `6a2aaf953f6f8454324190db08d3b07234f4799acc7f8b9529cb4e51eabce32b`.
+- `git diff 4fc488d cc37b28 -- RoomScanCore/Sources | shasum -a 256` = the same hash.
+- `git show --format= cc37b28 | shasum -a 256` (full commit: 12 files, 1379 insertions, 199 deletions) = `660dd08ce45312bdd2413530fb519d8b9e3a3062ec6d81a9b92afac98ed07093`.
+- `git diff e3c4158 cc37b28 -- RoomScanCore/Sources | shasum -a 256` = `e52d19aa3cb749384f378bcabc76383235b3a131175112bf2678c879b9a01249`.
+
+Historical outcomes above are unchanged.
+
+Limits.
+
+1. The feature text lists no short-route values at d=3e-8. The test file uses the oracle value 0.9143999900032814 for V1 at shortfall 1e-8 and records the gap. I did not force the feature text onto it.
+2. Mirrored and rotated expectations kept from earlier work were not re-derived. The oracle's mirrored vertical digits equal the unmirrored digits.
+3. The far-end apex exactly on the leg end (2.1) is rejected, while the origin-end analog (1.8) is accepted. Every approach probed for 2.1 crosses beyond the far end. I did not check this against an independent oracle and did not encode it as an expectation. It is an open question.
+4. M6 survives, as described above.
+5. The aim count rose from 24 to 28, adding about 16% more aim solves per station approach. I did not isolate its timing cost. The full suite took 1065.9 s; earlier full runs on this machine ranged from about 940 to 1150 s.
+6. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. `crossedLeg` gained an `anchor` parameter and loses only its terminal tolerance. No dependency or HostedService change.

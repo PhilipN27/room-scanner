@@ -22,6 +22,11 @@ struct RoomClearanceRationalPoint: Equatable {
         self.d = d
     }
 
+    /// An exact point over denominator one, such as a witness point at an exact offset along a boundary.
+    init(exact point: RoomClearanceExactPoint) {
+        self.init(x: point.x, z: point.z, d: Exact.expansion(1))
+    }
+
     /// A stored polygon vertex, whose exact coordinates are the stored doubles over denominator one.
     static func stored(_ point: Point) -> RoomClearanceRationalPoint {
         RoomClearanceRationalPoint(x: Exact.expansion(point.x), z: Exact.expansion(point.z), d: Exact.expansion(1))
@@ -139,6 +144,15 @@ struct RoomClearanceRationalPoint: Equatable {
     /// never a sign decision.
     func sideValue(origin: Point, direction: (x: Expansion, z: Expansion)) -> Double {
         Self.roundedQuotient(scaledSide(origin: origin, direction: direction), d)
+    }
+
+    /// The exact sign of the station of this point along the exact direction from `origin`, that is of
+    /// `(self - origin) . direction`: -1, 0, or 1. It decides on which side of `origin` a crossing lies, with no tolerance.
+    func stationSign(origin: Point, direction: (x: Expansion, z: Expansion)) -> Int {
+        let offsetX = Self.Exact.difference(x, Self.Exact.product(Self.Exact.expansion(origin.x), d))
+        let offsetZ = Self.Exact.difference(z, Self.Exact.product(Self.Exact.expansion(origin.z), d))
+        let dot = Self.Exact.sum(Self.Exact.product(direction.x, offsetX), Self.Exact.product(direction.z, offsetZ))
+        return Self.Exact.sign(dot) * Self.Exact.sign(d)
     }
 
     /// The exact sign of `(b - a) x (c - a)` over three rational points. For stored points it is the orientation of
