@@ -168,7 +168,7 @@ enum RoomClearanceCrosscut {
                   resolution.first,
                   resolution.second,
                   thresholds: thresholds,
-                  margin: certificateMargin(of: connector, resolution: resolution)
+                  margin: certificateMargin(of: connector, resolution: resolution, shapes: shapes)
               )
         else {
             return bounds
@@ -179,14 +179,34 @@ enum RoomClearanceCrosscut {
 
     /// The margin that a candidate's exact length must clear before the threshold certificate applies.
     ///
-    /// An exact anchored hit is a chord through a leg endpoint that its anchored family declares with no rounding bound
-    /// (`uncertainty == 0`). The certificate reads its stored chord directly and adds no margin. This assumes the family's
-    /// hit coordinates are accurate far below the excess that the certificate needs, which is a residual assumption and
-    /// not a proof for every family. Every other candidate keeps its enclosure bound. A root-based chord, including one
-    /// that is not anchored, is not trusted to within its own rounding, so a width within rounding of a threshold stays
-    /// uncertain.
-    private static func certificateMargin(of connector: Connector, resolution: AxisResolution) -> Double {
-        connector.anchor != nil && connector.uncertainty == 0 ? 0 : uncertainty(of: connector, resolution: resolution)
+    /// Zero margin needs an anchored exact hit and endpoint provenance. An anchored chord whose two endpoints are both
+    /// stored polygon corners has the exact length of those doubles, so it needs no margin. Every other candidate keeps
+    /// its rounding bound. That includes an anchored perpendicular or vertex-ray chord with a computed endpoint: the
+    /// crossing is rounded to a double, and no proven bound narrower than `rootUncertainty` is established for it. An
+    /// interior ThroughAnchor root is also computed, so it keeps the bound unless both of its endpoints are stored corners.
+    /// A chord that a family declares with uncertainty, such as a circle root, is never zero-margin. A non-anchored chord
+    /// between corners keeps the bound too, because this rule only narrows the zero margin that anchored hits had.
+    static func certificateMargin(of connector: Connector, resolution: AxisResolution, shapes: [RoomClearanceShape]) -> Double {
+        guard connector.anchor != nil,
+              connector.uncertainty == 0,
+              resolution.first == connector.first,
+              resolution.second == connector.second,
+              isStoredVertex(connector.first, shapes: shapes),
+              isStoredVertex(connector.second, shapes: shapes)
+        else {
+            return uncertainty(of: connector, resolution: resolution)
+        }
+        return 0
+    }
+
+    /// True when `point` is a corner of some polygon, so its stored double is the exact geometry.
+    private static func isStoredVertex(_ point: Point, shapes: [RoomClearanceShape]) -> Bool {
+        shapes.contains { shape in
+            if case let .polygon(corners, _, _) = shape {
+                return corners.contains(point)
+            }
+            return false
+        }
     }
 
     /// The one-sided lower bound that the exact squared length certifies for a stored chord, or nil.

@@ -6602,3 +6602,63 @@ Limits.
    rewritten, and Limit 1 of the connector topology entry is superseded here for the d = 5e-10 short route.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change
    adds no dependency and touches no HostedService, production big-number, or professional-boundary code.
+
+## 2026-11-15 — ArchViz Milestone 1 anchored endpoint accuracy fix (`m1-route-anchored-endpoint-accuracy-fix`)
+
+Scope. This restricts the zero-margin threshold certificate to anchored exact hits whose two endpoints are both stored polygon corners. It supersedes Limit 1 of the short-route entry above, which said anchored exact hits certify on their stored endpoints with no margin. The change adds no derived rounding bound. The unrotated short-route bands at d = 5e-10 now fail closed. Membership, enclosure, and global selection code are unchanged.
+
+Finding. The rule `anchor != nil && uncertainty == 0` proves anchor projection and leg membership, not endpoint accuracy. A perpendicular, vertex-ray, or interior ThroughAnchor endpoint is a double rounded from its exact crossing, so the exact length of its stored chord can differ from the exact chord. The search did not reproduce a false threshold pass on the pre-change tree. Every search below found no evaluated result for an exactly shorter chord: a closed-form vertex-ray height sweep (translated and rotated), a 1717-cell ulp grid over block corner and leg start, 60000 random ulp perturbations of the vertex-ray scene (41389 exact-negative cases, 0 false candidates), a shallow-edge perpendicular, a parallel strip, and perpendicular band-suppression layouts. In the wedge layout the same vertical chord also appeared as an uncertified nil-anchor duplicate from a non-anchored family, whose 1e-12 m bound fails the route closed. The search programs were temporary and are not in the tree.
+
+Change.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`.
+  - `certificateMargin(of:resolution:shapes:)`, now internal for tests, returns 0 only when the connector is anchored, `uncertainty == 0`, the resolved endpoints equal the connector's endpoints, and both endpoints are stored polygon corners (`isStoredVertex`). Every other candidate returns `uncertainty(of:resolution:)`, which is `rootUncertainty` (1e-12 m) when the candidate is not exact.
+  - Behavior change. An anchored chord with a computed endpoint loses its zero margin. The d = 5e-10 short-route infimum is such a chord, so its 36, 42, and 48 inch bands return `uncertainWidth`.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSupportingLineSubtoleranceTests.swift` (modified).
+  - `testShortRouteFiveNanometerInfimumIsEvaluatedAtItsClosedFormValue` is replaced by `testShortRouteFiveNanometerInfimumFailsClosedWhileItsEndpointIsComputed`. It keeps the closed-form literal check at 1e-12 m and asserts `uncertainWidth` at each band. The evaluated expectation of the 2026-11-15 entry above is superseded here.
+
+Families. Each family, with its vertices and margin.
+
+- Bit-identical stored vertices: polygon corners, and on-line stored endpoints that `exactAnchoredLineHits` returns bit for bit. An anchored chord whose two endpoints are both corners has margin 0. A non-anchored chord between corners keeps `rootUncertainty`.
+- Computed polygon intersections: perpendicular and vertex-ray hits from `exactAnchoredLineHits` and `anchoredEdgePoints`. A strictly crossing edge gives `start + fraction * (end - start)`, with `fraction` from rounded expansion sums. Margin is `rootUncertainty`. `RoomClearanceExactArithmetic.rounded` is a plain sum with no proven error bound, so no narrower margin is used.
+- Interior ThroughAnchor roots (`RoomClearanceThroughAnchor.candidates`): roots come from double polynomial roots, and partner points are rebuilt in doubles. Breakpoints at parameter 0 or 1 land on stored corners. Margin is `rootUncertainty` unless both endpoints are stored corners.
+- Circle roots (`RoomClearanceCircleAnchor`, `circleLineHits`, `radialPoint`, `circleVertexConnectors`): declared `rootUncertainty`. Margin and enclosure are unchanged.
+- Supporting-line and ordinary algebraic families: supporting-line edges are classified by exact endpoint signs (`exactLineSide`), and their crossings are computed. Ordinary `lineHits` uses plain floating arithmetic. Both carry the bound. Rotated paths compute the same families on rotated stored doubles and follow the same rule.
+- Global selection: `minimum` still takes the lower bound over every free admitted candidate. A shorter uncertified candidate keeps its enclosure, so the route fails closed. A margin change never removes a candidate from selection.
+
+Tests.
+
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceAnchoredEndpointAccuracyTests.swift` (new, 9 cases).
+  - Sweeps, which are invariant controls that also pass on the pre-change tree: `testVertexRayComputedHitNeverCertifiesAnExactlyShorterChord`, `testRotatedVertexRayComputedHitNeverCertifiesAnExactlyShorterChord`, and `testPerpendicularComputedHitNeverCertifiesAnExactlyShorterChord`. Each sweeps a computed crossing across its rounding window, uses exact expansion signs as the oracle, and asserts that no evaluated measurement at or above the threshold occurs where the exact chord is shorter.
+  - Unit controls on `certificateMargin`: a computed anchored endpoint keeps `rootUncertainty`; an anchored chord between stored corners has margin 0; a non-anchored chord between corners keeps `rootUncertainty`; a declared uncertainty keeps `rootUncertainty`; a replaced endpoint keeps `rootUncertainty`. `certifiedLowerBound` refuses a 5e-14 m excess at the `rootUncertainty` margin and certifies it at zero margin.
+- An earlier variant also gave zero margin to non-anchored corner chords. It failed six cases of `RoomClearanceMixedBoundaryEnclosureTests.testPolygonDiagonalMatrixMatchesSquaredOracleAtEveryThreshold`, which encodes the prior fail-closed result for those diagonals at offset zero. Requiring the anchor restores that result. The change only narrows zero margin.
+
+Mutation controls (final tree). Each mutation was one exact-match replacement in `RoomClearanceCrosscut.swift`, run with the focused filter `RoomClearance(AnchoredEndpointAccuracy|SupportingLineSubtolerance|SquaredLengthCertificate|ConnectorMembership|ConnectorIsolation|CertificateRecovery|ThroughAnchor|CircleAnchor)Tests`, then restored. The restored file matched its SHA-256 before the next mutation. A scratch runner held the backups and was deleted afterward.
+
+| Mutation | Executed | Failures | Killed by |
+| --- | --- | --- | --- |
+| baseline (final tree) | 58 | 0 | none |
+| `anchor_zero_margin`: restore anchor-based zero margin (`anchor != nil && uncertainty == 0` returns 0 before the endpoint check) | 58 | 11 in 3 tests | computed-anchored unit control; replaced-endpoint unit control; short-route fail-closed test |
+| `no_provenance`: drop the stored-endpoint check, keep anchor and uncertainty | 58 | 11 in 3 tests | the same three tests |
+| removal of a newly derived tight intersection bound | not applicable | not applicable | no tight bound was derived, so no bound-removal mutation exists |
+
+Neither mutation turns the sweep controls red. Restoring anchor-based zero margin therefore did not reproduce a false threshold approval in the computed-endpoint sweeps. This is the main gap against the feature's expected evidence.
+
+Final-tree gates.
+
+- Focused: `swift test --filter 'RoomClearanceAnchoredEndpointAccuracyTests|RoomClearanceSupportingLineSubtoleranceTests|RoomClearanceMixedBoundaryEnclosureTests'`: 22 executed, 0 failures, exit 0.
+- `swift test` (full RoomScanCore): 1016 executed, 0 failures, exit 0, 339.6 s. The baseline at `5042c15` was 1007 executed, 0 failures, exit 0, so the 9 new cases account for the difference.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 9 tracked guides, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK.
+- `git diff --check`: exit 0.
+
+Environment. macOS (Darwin 25.3.0), SwiftPM `swift test`, RoomScanCore only. Logs are kept outside the repository and are not committed.
+
+Limits.
+
+1. No red-on-HEAD control was found. The computed-endpoint sweeps pass before and after the change. The unit controls and the short-route test go red under the restored anchor rule, which shows the rule changed. The claim that anchored zero margin reproduces a false threshold approval is not established by any scene found.
+2. The computed-endpoint margin is the existing 1e-12 m policy. No per-family coordinate error bound is proven. A smaller margin would need such a bound.
+3. The unrotated short-route d = 5e-10 bands at 36, 42, and 48 inches now return `uncertainWidth`, where the 2026-11-15 entry above evaluated them. The centered and rotated d = 5e-10 cases still evaluate. Restoring the evaluated result needs a proven bound below the 5e-14 m excess at those coordinates.
+4. Residual 3 (40 inch exact-equal global lower bound) remains owned by `m1-route-exact-equal-global-lower-bound-fix`.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change adds no dependency and touches no HostedService, production big-number, or professional-boundary code.

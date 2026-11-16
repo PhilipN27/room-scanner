@@ -22,8 +22,8 @@ import XCTest
 ///
 /// The d = 5e-10 centered and rotated matrices are asserted here as well. Their public result comes from the connector
 /// path, and `RoomClearanceConnectorIsolationTests` proves that path in isolation. The short route at d = 5e-10 has a
-/// closed-form infimum only 5e-14 m above each threshold. Its anchored connector's exact endpoint distance clears that
-/// threshold, so the public route evaluates at the closed-form value instead of failing closed.
+/// closed-form infimum only 5e-14 m above each threshold. Its infimum chord ends at a computed triangle-edge crossing, not
+/// at a stored corner, so the chord keeps the 1e-12 m rounding margin and each band fails closed with `uncertainWidth`.
 ///
 /// The opposite-side connector at d = 5e-9 is asserted for all three thresholds. At 36 and 42 inches its crossing lies
 /// inside the leg, so its length is hypot(W, 2d). At 48 inches its crossing lies past the leg end, so it is not a
@@ -158,15 +158,17 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
         }
     }
 
-    /// The short route at d = 5e-10 has a closed-form infimum 5e-14 m above each threshold. Its infimum is the stored
-    /// connector through the leg start, and that connector's exact endpoint distance clears the threshold, so the public
-    /// route evaluates at the closed-form width in the band above it. No `uncertainWidth` result is accepted for these
-    /// provably above-threshold geometries. The literals are the closed-form values, which the test also recomputes.
-    func testShortRouteFiveNanometerInfimumIsEvaluatedAtItsClosedFormValue() throws {
-        let literals: [(inches: Double, expected: Double, band: (color: RoomClearanceColor, label: RoomClearanceLabel))] = [
-            (36, 0.9144000000000547, (.amber, .minimumCompliant)),
-            (42, 1.0668000000000468, (.amber, .warning)),
-            (48, 1.219200000000041, (.green, .optimal)),
+    /// The short route at d = 5e-10 has a closed-form infimum 5e-14 m above each threshold. That infimum is the chord from
+    /// the block corner through the leg start, and its far endpoint is a computed crossing of the triangle edge, not a
+    /// stored corner. Restoring zero margin for anchored chords evaluates these bands, so the anchored computed chord is
+    /// what decides them. A computed endpoint keeps the 1e-12 m rounding margin, which is wider than the 5e-14 m excess,
+    /// so each band fails closed with `uncertainWidth`. No narrower bound is proven for that crossing. The literals are
+    /// the closed-form values, which the test recomputes, and each band is recorded on its own.
+    func testShortRouteFiveNanometerInfimumFailsClosedWhileItsEndpointIsComputed() throws {
+        let literals: [(inches: Double, expected: Double)] = [
+            (36, 0.9144000000000547),
+            (42, 1.0668000000000468),
+            (48, 1.219200000000041),
         ]
         for literal in literals {
             let message = "short route, \(literal.inches) inches, d=5e-10"
@@ -177,19 +179,8 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
                 accuracy: 1e-12,
                 message
             )
-            // Each band is recorded on its own, so one run reports every band that falls back to uncertainWidth.
-            do {
-                try assertMeasurement(
-                    scene,
-                    route: route(short),
-                    expected: literal.expected,
-                    band: literal.band,
-                    accuracy: 1e-12,
-                    message
-                )
-            } catch {
-                XCTFail("\(message) did not evaluate: \(error)")
-            }
+            let result = try RouteSceneSupport.evaluate(scene, route(short))
+            RoomClearanceTestSupport.assertNotEvaluated(result, .uncertainWidth)
         }
     }
 
