@@ -11,8 +11,9 @@ import XCTest
 /// never report a measurement at or above that threshold.
 ///
 /// The sweeps found no evaluated pass with an exactly shorter chord, on the tree before the provenance rule or after it.
-/// The unit controls at the end pin that rule: an anchor alone never grants zero margin, and a chord whose endpoints are
-/// both stored polygon corners is the only zero-margin candidate.
+/// They are regression guards, not red-on-HEAD evidence. The unit controls at the end pin the provenance rule: an anchor
+/// alone never grants zero margin, a coordinate match never grants provenance, and an exact rational crossing grants zero
+/// margin only with both endpoints authoritative, anchored, unreplaced, and undeclared.
 final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
     private typealias Point = RoomArchitecturalPlanPoint
     private typealias Exact = RoomClearanceExactArithmetic
@@ -279,21 +280,6 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
 
     // MARK: Zero-margin provenance
 
-    /// The unit square as one polygon, so its corners are the stored polygon vertices that the provenance rule recognizes.
-    private static func unitShapes() throws -> [RoomClearanceShape] {
-        let owner = RoomClearanceObstructionID(
-            kind: .floorHole,
-            identifier: try RoomArchitecturalIdentifier(validating: "hole.unit")
-        )
-        return [
-            .polygon(
-                corners: [Point(x: 0, z: 0), Point(x: 1, z: 0), Point(x: 1, z: 1), Point(x: 0, z: 1)],
-                edgeOwners: [owner, owner, owner, owner],
-                owner: owner
-            ),
-        ]
-    }
-
     /// An unresolved resolution whose endpoints are the candidate's own, so the provenance rule sees no replacement.
     private static func unresolved(_ first: Point, _ second: Point) -> RoomClearanceCrosscut.AxisResolution {
         RoomClearanceCrosscut.AxisResolution(
@@ -316,26 +302,33 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: computed,
             second: corner,
             uncertainty: 0,
-            anchor: Point(x: 0.75, z: 0.5)
+            anchor: Point(x: 0.75, z: 0.5),
+            firstProvenance: .computed,
+            secondProvenance: .storedVertex
         )
         let margin = RoomClearanceCrosscut.certificateMargin(
             of: connector,
-            resolution: Self.unresolved(computed, corner),
-            shapes: try Self.unitShapes()
+            resolution: Self.unresolved(computed, corner)
         )
         XCTAssertEqual(margin, RoomClearanceCrosscut.rootUncertainty)
     }
 
-    /// An anchored chord whose two endpoints are stored polygon corners has the exact length of those doubles, so it
-    /// needs no margin.
+    /// An anchored chord whose two endpoints are authoritative stored polygon corners has the exact length of those
+    /// doubles, so it needs no margin. The corners carry `storedVertex` provenance, which the family assigns.
     func testAnchoredChordBetweenStoredCornersHasZeroMargin() throws {
         let first = Point(x: 0, z: 0)
         let second = Point(x: 1, z: 1)
-        let connector = RoomClearanceCrosscut.Connector(first: first, second: second, uncertainty: 0, anchor: Point(x: 0.5, z: 0.5))
+        let connector = RoomClearanceCrosscut.Connector(
+            first: first,
+            second: second,
+            uncertainty: 0,
+            anchor: Point(x: 0.5, z: 0.5),
+            firstProvenance: .storedVertex,
+            secondProvenance: .storedVertex
+        )
         let margin = RoomClearanceCrosscut.certificateMargin(
             of: connector,
-            resolution: Self.unresolved(first, second),
-            shapes: try Self.unitShapes()
+            resolution: Self.unresolved(first, second)
         )
         XCTAssertEqual(margin, 0)
     }
@@ -345,11 +338,17 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
     func testNonAnchoredChordBetweenStoredCornersKeepsItsRoundingMargin() throws {
         let first = Point(x: 0, z: 0)
         let second = Point(x: 1, z: 1)
-        let connector = RoomClearanceCrosscut.Connector(first: first, second: second, uncertainty: 0, anchor: nil)
+        let connector = RoomClearanceCrosscut.Connector(
+            first: first,
+            second: second,
+            uncertainty: 0,
+            anchor: nil,
+            firstProvenance: .storedVertex,
+            secondProvenance: .storedVertex
+        )
         let margin = RoomClearanceCrosscut.certificateMargin(
             of: connector,
-            resolution: Self.unresolved(first, second),
-            shapes: try Self.unitShapes()
+            resolution: Self.unresolved(first, second)
         )
         XCTAssertEqual(margin, RoomClearanceCrosscut.rootUncertainty)
     }
@@ -362,12 +361,13 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: first,
             second: second,
             uncertainty: RoomClearanceCrosscut.rootUncertainty,
-            anchor: Point(x: 0.5, z: 0.5)
+            anchor: Point(x: 0.5, z: 0.5),
+            firstProvenance: .storedVertex,
+            secondProvenance: .storedVertex
         )
         let margin = RoomClearanceCrosscut.certificateMargin(
             of: connector,
-            resolution: Self.unresolved(first, second),
-            shapes: try Self.unitShapes()
+            resolution: Self.unresolved(first, second)
         )
         XCTAssertEqual(margin, RoomClearanceCrosscut.rootUncertainty)
     }
@@ -381,13 +381,14 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: first,
             second: second,
             uncertainty: 0,
-            anchor: Point(x: 0.5, z: 0.5)
+            anchor: Point(x: 0.5, z: 0.5),
+            firstProvenance: .storedVertex,
+            secondProvenance: .storedVertex
         )
         let replaced = Point(x: 0, z: 0.0000000000000001)
         let margin = RoomClearanceCrosscut.certificateMargin(
             of: connector,
-            resolution: Self.unresolved(replaced, second),
-            shapes: try Self.unitShapes()
+            resolution: Self.unresolved(replaced, second)
         )
         XCTAssertEqual(margin, RoomClearanceCrosscut.rootUncertainty)
     }

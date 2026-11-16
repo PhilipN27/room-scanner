@@ -32,6 +32,16 @@ enum RoomClearanceThroughAnchor {
     /// Every valid segment through `anchor` that joins the two edges, sorted by the first edge's parameter.
     /// Each returned pair is (point on `first`, point on `second`), and `anchor` lies strictly between them.
     static func candidates(anchor: Point, first: (Point, Point), second: (Point, Point)) -> [(Point, Point)] {
+        provenancedCandidates(anchor: anchor, first: first, second: second).map { ($0.first.point, $0.second.point) }
+    }
+
+    /// The candidates of `candidates`, with each endpoint's provenance. An endpoint is a stored polygon vertex exactly when
+    /// the family returns an edge end at parameter 0 or 1, and every other endpoint is computed.
+    static func provenancedCandidates(
+        anchor: Point,
+        first: (Point, Point),
+        second: (Point, Point)
+    ) -> [(first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)] {
         let span = Geometry.subtract(first.1, first.0)
         let direction = Geometry.subtract(second.1, second.0)
         guard Geometry.length(span) > tolerance, Geometry.length(direction) > tolerance else {
@@ -55,7 +65,7 @@ enum RoomClearanceThroughAnchor {
             parameters.insert(root)
         }
 
-        var result: [(Point, Point)] = []
+        var result: [(first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)] = []
         for parameter in parameters.sorted() where parameter >= 0 && parameter <= 1 {
             if let pair = partner(
                 anchor: anchor,
@@ -126,6 +136,11 @@ enum RoomClearanceThroughAnchor {
     }
 
     /// The point on the first edge at `parameter`, its partner on the second edge through the anchor, or nil.
+    ///
+    /// The partner is exact only when the first endpoint is a stored breakpoint. Then the exact line through the anchor and
+    /// that stored point meets the second edge at an exact rational point, which gets `.exact` provenance. A stored second
+    /// end on that line gets `.stored`. Every other partner is `.computed`, including a rounded or clamped `v`, so a
+    /// rounded parameter never grants exact provenance.
     private static func partner(
         anchor: Point,
         first: (Point, Point),
@@ -133,9 +148,9 @@ enum RoomClearanceThroughAnchor {
         offsetC: Point,
         direction: Point,
         parameter: Double
-    ) -> (Point, Point)? {
-        let start = pointOn(first, parameter)
-        let offset = Geometry.subtract(start, anchor)
+    ) -> (first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)? {
+        let start = endpointOn(first, parameter)
+        let offset = Geometry.subtract(start.point, anchor)
         // M(u) = cross(P, V). A zero denominator means the line through X is parallel to the second edge.
         let denominator = Geometry.cross(offset, direction)
         guard denominator.isFinite, denominator != 0 else {
@@ -146,32 +161,43 @@ enum RoomClearanceThroughAnchor {
         guard v.isFinite, v >= -parameterSlack, v <= 1 + parameterSlack else {
             return nil
         }
-        let end = pointOn(second, min(max(v, 0), 1))
-        let outward = Geometry.subtract(end, anchor)
+        let interpolated = endpointOn(second, min(max(v, 0), 1))
+        let outward = Geometry.subtract(interpolated.point, anchor)
         // The partner must lie on the opposite ray from X, which is the strict t < 0 condition.
         guard Geometry.dot(offset, outward) < 0 else {
             return nil
         }
-        let length = Geometry.distance(start, end)
+        var end = RoomClearanceEndpoint.computed(interpolated.point)
+        if start.provenance.isAuthoritative,
+           let exact = RoomClearanceRationalPoint.oppositeRayEndpoint(
+               origin: anchor,
+               direction: RoomClearanceRationalPoint.exactVector(from: anchor, to: start.point),
+               start: second.0,
+               end: second.1
+           ) {
+            end = exact
+        }
+        let length = Geometry.distance(start.point, end.point)
         guard length.isFinite, length > tolerance else {
             return nil
         }
-        let scale = Geometry.length(offset) * Geometry.length(outward)
-        guard abs(Geometry.cross(offset, outward)) <= 1e-9 * scale else {
+        let scale = Geometry.length(offset) * Geometry.length(Geometry.subtract(end.point, anchor))
+        guard abs(Geometry.cross(offset, Geometry.subtract(end.point, anchor))) <= 1e-9 * scale else {
             return nil
         }
         return (start, end)
     }
 
-    /// The edge point at `parameter`. The endpoints are returned exactly, so vertices stay exact.
-    private static func pointOn(_ edge: (Point, Point), _ parameter: Double) -> Point {
+    /// The edge point at `parameter`, with its provenance. Parameter 0 and 1 return the stored edge ends exactly, so those
+    /// endpoints are stored vertices. Any other parameter is a rounded interpolation, which is computed.
+    private static func endpointOn(_ edge: (Point, Point), _ parameter: Double) -> RoomClearanceEndpoint {
         if parameter == 0 {
-            return edge.0
+            return .stored(edge.0)
         }
         if parameter == 1 {
-            return edge.1
+            return .stored(edge.1)
         }
-        return Geometry.add(edge.0, Geometry.scale(Geometry.subtract(edge.1, edge.0), parameter))
+        return .computed(Geometry.add(edge.0, Geometry.scale(Geometry.subtract(edge.1, edge.0), parameter)))
     }
 
     // MARK: Polynomial roots

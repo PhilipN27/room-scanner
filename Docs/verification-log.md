@@ -6662,3 +6662,77 @@ Limits.
 3. The unrotated short-route d = 5e-10 bands at 36, 42, and 48 inches now return `uncertainWidth`, where the 2026-11-15 entry above evaluated them. The centered and rotated d = 5e-10 cases still evaluate. Restoring the evaluated result needs a proven bound below the 5e-14 m excess at those coordinates.
 4. Residual 3 (40 inch exact-equal global lower bound) remains owned by `m1-route-exact-equal-global-lower-bound-fix`.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, or hosted evidence. The change adds no dependency and touches no HostedService, production big-number, or professional-boundary code.
+
+## 2026-11-15 — ArchViz Milestone 1 exact rational endpoint provenance (`m1-route-anchored-endpoint-accuracy-fix`, reconciliation)
+
+Scope. This reconciles Limit 3 of the anchored endpoint entry above. That limit said the unrotated short-route bands at d = 5e-10 fail closed as `uncertainWidth` at 36, 42, and 48 inches. This change restores those bands as evaluated measurements. It does so with an exact certificate on the original stored geometry, not with a derived rounding bound. The zero-margin safeguard from 9b3a2cd stays in place: zero margin still requires authoritative endpoints. Membership, enclosure, and global selection rules are unchanged, except that an exact rational endpoint can now certify a threshold.
+
+Finding. The stored double of a computed crossing can differ from its exact point by more than the 5e-14 m excess above these thresholds. Exact signs of those rounded doubles do not certify the exact chord. The short-route witness is the vertex-ray chord from the block corner through the leg start to the exact apex-to-lower-edge crossing. That far endpoint is a computed crossing, not a stored corner. Exact rational points built from stored doubles only can certify it.
+
+Change.
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalChord.swift` (new).
+  - `RoomClearanceRationalPoint` holds expansion numerators over one common denominator. A stored vertex has denominator one.
+  - `lineEdgeCrossing` returns a strict opposite-side crossing with `s = D x (E0 - X)`, `e = D x (E1 - X)`, and `P = (s*E1 - e*E0)/(s - e)`. It returns nil for same-side or on-line ends.
+  - `oppositeRayEndpoint` keeps a crossing only when it lies on the opposite ray from the origin. A stored end on the line keeps stored provenance.
+  - `squaredLengthSign` gives the sign of `deltaX^2 + deltaZ^2 - (tD)^2`. `certifiedLowerBound` returns `threshold.nextUp` for the largest certified threshold.
+  - `rounded` corrects the reported double once by the exact residual, so an exact point at a double reports that double. `reports` tests exact equality with the reported double.
+  - `RoomClearanceEndpointProvenance` (`storedVertex`, `exact`, `computed`) and `RoomClearanceEndpoint` carry provenance by construction. Coordinates never establish provenance.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`.
+  - `Connector` carries `firstProvenance` and `secondProvenance`.
+  - `certifiedEnclosure` certifies over the exact rational endpoints when the margin is zero, and otherwise over the rounding margin. It applies the bound only when `certified <= length`, so the reported chord is strictly above the threshold and the public band cannot invert the certificate.
+  - `exactAxisChord` does not prove an axis chord when an exact endpoint fails to report its double.
+  - Perpendiculars use `exactLeftNormal` of the unnormalised stored leg span. Vertex rays use the unnormalised exact `target - origin`.
+  - A strict opposite-side edge crossing gets `.exact` provenance, and a stored end on the line gets `.storedVertex`. Circle roots stay `.computed` with `rootUncertainty`.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceThroughAnchor.swift`.
+  - Each partner endpoint carries provenance. A stored start on the exact line through the anchor gives an exact opposite-ray partner. A rounded or clamped `v` alone never grants exact provenance. Interior roots stay computed with `rootUncertainty`.
+
+Tests.
+
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceSupportingLineSubtoleranceTests.swift` (modified).
+  - `testShortRouteFiveNanometerInfimumIsCertifiedByItsExactChord` evaluates the 36, 42, and 48 inch bands at d = 5e-10. Each band must match its closed-form value within 1e-12 m and carry the band's color and label. The closed-form values are 0.9144000000000547, 1.0668000000000468, and 1.219200000000041 m.
+  - `testRotatedShortRouteFiveNanometerInfimumIsCertifiedByItsExactChord` evaluates every band under rotations of 0.3 and -0.7 rad with the same checks.
+  - Before the provenance change, both short-route tests failed with `uncertainWidth` at each band (`red-subtolerance.log`, readiness directory).
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceRationalProvenanceTests.swift` (new, 14 cases). These cover exact crossings at doubles and non-doubles, opposite-ray and stored-end cases, through-anchor partners, zero denominators, interior roots, rounding on stored corners, and the conflicting-circle withdrawal. New in this round: the reported-length guard, the `reports` check on axis chords, collinearity of a partner built on a rounding offset, a partner outside the second edge, and the margin of a replaced endpoint.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceAnchoredEndpointAccuracyTests.swift`. The sweeps and certificate unit controls from the prior entry are unchanged. An unused helper, `unitShapes()`, was removed.
+
+Regression guards, not reproduced defects. The computed perpendicular, vertex-ray, and rotated vertex-ray sweeps pass on the 9b3a2cd tree and on this tree. They guard against false approval, but they did not reproduce one, so they are not red-on-HEAD evidence.
+
+Mutation controls (final tree). Each run applied one exact-match replacement to a production source, ran the focused filter, parsed the `Executed` line, and restored the file. Every restore matched its SHA-256. The unmutated baseline is 55 executed, 0 failures.
+
+| Mutation | Executed | Failures | Killed by |
+| --- | --- | --- | --- |
+| baseline, unmutated | 55 | 0 | none |
+| `anchor_zero_margin` (zero margin on anchor alone) | 55 | 2 in 2 tests | `testAnchoredChordWithComputedEndpointKeepsItsRoundingMargin`, `testComputedPointOnAStoredCornerKeepsItsRoundingMargin` |
+| `no_provenance` (2 replacements) | 55 | 4 in 3 tests | the two tests above, plus `testInteriorRootPartnerBetweenParallelEdgesIsComputed` |
+| `partner_provenance_off` | 55 | 4 in 4 tests | `testThroughAnchorPartnerFromAStoredCornerIsExact`, `testThroughAnchorPartnerIsExactlyCollinearWithItsStoredCorner`, and both short-route tests |
+| `partner_rounded_direction` (rounded offset as the partner direction) | 55 | 1 | `testThroughAnchorPartnerIsExactlyCollinearWithItsStoredCorner` |
+| `denominator_scale` | 55 | 2 | both short-route tests |
+| `product_delta_denominator` | 55 | 2 | both short-route tests |
+| `no_residual_correction` | 55 | 1 | `testAxisMixedBoundaryMatrixMatchesExactOracleInBothOrientations` |
+| `no_reports_check_in_axis_chord` | 55 | 2 | `testAxisChordThroughARoundedCrossingIsNotProvenExact` |
+| `no_opposite_ray_check` | 55 | 1 | `testOppositeRayEndpointGrantsExactProvenanceOnlyBehindTheOrigin` |
+| `no_conflict_guard` | 55 | 1 | `testConflictingCircleWithdrawsTheRationalCertificate` |
+| `no_reported_length_guard` (`certified <= length` removed) | 55 | 1 | `testCertificateAboveTheReportedLengthIsWithheld` |
+| remove a tight per-family bound | not applicable | not applicable | no tighter bound was introduced |
+
+The earlier 50-case run on this tree left three mutations alive: `partner_rounded_direction`, `no_reports_check_in_axis_chord`, and `no_reported_length_guard`. The five new controls kill all three. No production rule was weakened to make a mutation fail.
+
+Final-tree gates.
+
+- Focused: `swift test --filter 'RoomClearanceRationalProvenanceTests|RoomClearanceSupportingLineSubtoleranceTests|RoomClearanceAnchoredEndpointAccuracyTests|RoomClearanceMixedBoundaryEnclosureTests|RoomClearanceConnectorIsolationTests|RoomClearanceCertificateRecoveryTests|RoomClearanceSquaredLengthCertificateTests'`: 55 executed, 0 failures, exit 0.
+- `swift test` (full RoomScanCore): 1031 executed, 0 failures, exit 0, 372.2 s. The 9b3a2cd baseline was 1016 executed.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, 120 tests OK.
+- `git diff --check`: exit 0, no output.
+- `python3 -B Scripts/verify_agent_guides.py`: not run. No guide file changed.
+
+Environment. macOS (Darwin 25.3.0), SwiftPM `swift test`, RoomScanCore only. Logs are kept in the readiness directory outside the repository and are not committed.
+
+Limits.
+
+1. The optional polygon ThroughAnchor algebra (`M = cross(P, V)`, `N = cross(P, c)`, `v = -N/M`, `Q = (M*C - N*V)/M`) is not implemented. Polygon partners still derive `v` and the second-edge parameter from rounded doubles. They gain exact provenance only through the exact opposite-ray crossing of the exact line through a stored start. Interior roots and clamped `v` stay computed.
+2. Circle hits keep their rounding margin (`rootUncertainty`). No circle-family sweep was added. Circle coverage is the computed-provenance margin control and the conflicting-circle withdrawal control.
+3. Supporting-line and explicit circle-root families keep their existing uncertainty. No tighter bound was proven, so the remove-tight-bound mutation does not apply.
+4. Residual 3 (40 inch exact-equal global lower bound) is unchanged and remains owned by `m1-route-exact-equal-global-lower-bound-fix`.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. The change adds no dependency and touches no HostedService, production big-number, or professional-boundary code.

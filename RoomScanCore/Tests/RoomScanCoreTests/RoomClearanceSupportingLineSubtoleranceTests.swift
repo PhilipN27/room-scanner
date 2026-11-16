@@ -22,8 +22,10 @@ import XCTest
 ///
 /// The d = 5e-10 centered and rotated matrices are asserted here as well. Their public result comes from the connector
 /// path, and `RoomClearanceConnectorIsolationTests` proves that path in isolation. The short route at d = 5e-10 has a
-/// closed-form infimum only 5e-14 m above each threshold. Its infimum chord ends at a computed triangle-edge crossing, not
-/// at a stored corner, so the chord keeps the 1e-12 m rounding margin and each band fails closed with `uncertainWidth`.
+/// closed-form infimum only 5e-14 m above each threshold. Its infimum chord runs from the block corner to an exact
+/// rational crossing of the triangle edge, which carries exact provenance. The exact chord certifies each band, so the
+/// short-route bands are evaluated again. At HEAD the same chord fails closed with `uncertainWidth`, because a rounded
+/// crossing has no proof of its exact length.
 ///
 /// The opposite-side connector at d = 5e-9 is asserted for all three thresholds. At 36 and 42 inches its crossing lies
 /// inside the leg, so its length is hypot(W, 2d). At 48 inches its crossing lies past the leg end, so it is not a
@@ -160,17 +162,17 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
 
     /// The short route at d = 5e-10 has a closed-form infimum 5e-14 m above each threshold. That infimum is the chord from
     /// the block corner through the leg start, and its far endpoint is a computed crossing of the triangle edge, not a
-    /// stored corner. Restoring zero margin for anchored chords evaluates these bands, so the anchored computed chord is
-    /// what decides them. A computed endpoint keeps the 1e-12 m rounding margin, which is wider than the 5e-14 m excess,
-    /// so each band fails closed with `uncertainWidth`. No narrower bound is proven for that crossing. The literals are
-    /// the closed-form values, which the test recomputes, and each band is recorded on its own.
-    func testShortRouteFiveNanometerInfimumFailsClosedWhileItsEndpointIsComputed() throws {
+    /// stored corner. The stored double of that crossing rounds away from the exact chord by more than 5e-14 m, so the
+    /// exact rational endpoints certify each band instead. Each band is evaluated at the closed-form value, which the
+    /// test recomputes, and each band is recorded on its own.
+    func testShortRouteFiveNanometerInfimumIsCertifiedByItsExactChord() throws {
         let literals: [(inches: Double, expected: Double)] = [
             (36, 0.9144000000000547),
             (42, 1.0668000000000468),
             (48, 1.219200000000041),
         ]
         for literal in literals {
+            let band = try XCTUnwrap(bands.first { $0.threshold == literal.inches })
             let message = "short route, \(literal.inches) inches, d=5e-10"
             let scene = try scene(inches: literal.inches, apexOffset: 5e-10, cornerOffset: 5e-10)
             XCTAssertEqual(
@@ -179,8 +181,42 @@ final class RoomClearanceSupportingLineSubtoleranceTests: XCTestCase {
                 accuracy: 1e-12,
                 message
             )
-            let result = try RouteSceneSupport.evaluate(scene, route(short))
-            RoomClearanceTestSupport.assertNotEvaluated(result, .uncertainWidth)
+            try assertMeasurement(
+                scene,
+                route: route(short),
+                expected: literal.expected,
+                band: band.above,
+                accuracy: 1e-12,
+                message
+            )
+        }
+    }
+
+    /// The same short-route infimum after a rotation about the apex. Rotation is an isometry, so the closed form is
+    /// unchanged. The rotated stored coordinates round, but the exact chord between the rotated rational endpoints still
+    /// certifies each band, so every rotated band is evaluated.
+    func testRotatedShortRouteFiveNanometerInfimumIsCertifiedByItsExactChord() throws {
+        for angle in [0.3, -0.7] {
+            let pivot = p(apexX, routeLine)
+            let rotation: (Point) -> Point = { self.rotate($0, about: pivot, by: angle) }
+            for band in bands {
+                let message = "rotated short route \(angle) rad, \(band.threshold) inches, d=5e-10"
+                let scene = try scene(
+                    inches: band.threshold,
+                    apexOffset: 5e-10,
+                    cornerOffset: 5e-10,
+                    transform: rotation
+                )
+                let expected = try closedForm(inches: band.threshold, start: short.start, height: 5e-10)
+                try assertMeasurement(
+                    scene,
+                    route: route(short, transform: rotation),
+                    expected: expected,
+                    band: band.above,
+                    accuracy: 1e-12,
+                    message
+                )
+            }
         }
     }
 
