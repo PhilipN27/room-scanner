@@ -299,6 +299,11 @@ enum RoomClearanceClosureLimits {
         // The chord's exact points decide every side. A rational crossing is never classified by its rounded double.
         let firstChord = first.exactPoint
         let secondChord = second.exactPoint
+        // The anchor is trusted only when the exact chord passes through it, or within rounding of it. An anchor the chord
+        // misses by a real offset is dropped once here, so neither station helper reads it, and the chord's endpoints decide.
+        let chordAnchor = anchor.flatMap {
+            RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding($0, firstChord, secondChord) ? $0 : nil
+        }
         guard projectsOntoLegExactly(firstChord, secondChord, alongFirst: alongFirst, alongSecond: alongSecond, leg: leg) else {
             return false
         }
@@ -314,7 +319,7 @@ enum RoomClearanceClosureLimits {
         // whether the chord is a connector, so a supporting-line candidate with the same signs is decided the same way.
         if signFirst * signSecond < 0 {
             let crossing = alongFirst + sideFirst / (sideFirst - sideSecond) * (alongSecond - alongFirst)
-            guard let station = connectorStation(firstChord, secondChord, anchor: anchor, crossing: crossing, leg: leg) else {
+            guard let station = connectorStation(firstChord, secondChord, anchor: chordAnchor, crossing: crossing, leg: leg) else {
                 return false
             }
             return hasStationApproach(
@@ -327,7 +332,7 @@ enum RoomClearanceClosureLimits {
             )
         }
         if (signFirst == 0) != (signSecond == 0) {
-            guard let station = zeroSignStation(signFirst == 0 ? firstChord : secondChord, anchor: anchor, leg: leg) else {
+            guard let station = zeroSignStation(signFirst == 0 ? firstChord : secondChord, anchor: chordAnchor, leg: leg) else {
                 return false
             }
             return hasStationApproach(

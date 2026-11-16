@@ -6983,3 +6983,65 @@ Limits.
 3. The full suite took 1080.1 s with 1107 tests. The partial commit took 1065.9 s with 1103 tests. Earlier runs of the 1071-test tree took 939.2 s and 943.5 s (`run10`, `run9`). No isolated timing run was made, and the feature contract sets no runtime cap.
 4. The production-source hash check passed at three points: before the targeted harness, after it, and at the full-suite notice. A file-watch notice reported a modification to `RoomClearanceClosureLimits.swift` during the full run. Its timestamp matches the harness's byte restore, which finished before the suite started. The content and hash match `9b56cc9`.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, global `lineHits`, flat-family, certificate, or crossedLeg code changed.
+
+## 2026-11-16 — ArchViz Milestone 1 anchor chord membership fix (`m1-route-anchor-chord-membership-fix`)
+
+Scope. Round-6 scrutiny at `2886c26` found blocker M1R6-B1. A ThroughAnchor connector whose computed partner endpoint is rounded can store a chord that misses its own anchor. In the disclosed scene (`apexOffset = cornerOffset = 1e-13`, `shortfall = 1e-14`), the vertical route admitted a horizontal chord 9.992e-14 above the leg's top end. That chord set a false width of 0.9143999999999899 m, and the public result was red. The fix trusts a terminal, waypoint-fallback, or closure-limit anchor only when it lies on the applicable closed chord. An anchor the chord misses is ignored, so the chord's own endpoints decide the crossing. The precondition is `9b56cc9`. No app, PBX, dependency, HostedService, production big-number, or professional-boundary code changed.
+
+Changes (relative to `2886c26`; uncommitted until this entry is committed).
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`, SHA-256 `f70efb43113698f6f2896de1afa3101ab43443974df72d79cbe0ab1143c079df`. `crossedLeg` calls `anchorMembership(anchor, first, second, leg:)` for terminal ends and for the waypoint fallback. That helper returns nil unless the anchor lies on the stored chord within rounding and exactly on the leg's line. An on-chord anchor outside the closed leg still returns false and does not fall through.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`, SHA-256 `d234ab61f6dd6fee92b2255d096227fb2beea1a3542a4640a104c285c1fe16fc`. `isApproachable` sanitizes the anchor once, after it builds the exact rational `firstChord` and `secondChord`. Only an anchor on that closed chord reaches `connectorStation` and `zeroSignStation`. The test uses exact rational endpoints, not rounded reported points.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalPredicates.swift`, SHA-256 `cdad103eb901dc5aca07061e53903316e8736602336f7c52ef5ece31104b18d7`. Adds `RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding`. It tries the exact closed-segment test first. Otherwise a stored point passes when its perpendicular distance from the rounded chord, and its overshoot past either end, is at most `16 * Double.ulpOfOne * scale`, where `scale` is the largest absolute coordinate, at least 1.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceAnchorChordMembershipTests.swift` (new), SHA-256 `f3825d4a30d66a6d3fdf1026542a18c5c6f9ea2ed08ed1f1a40598fc916f8693`, 11 tests.
+
+Deviation from the feature wording. The feature asks for exact on-chord membership over stored doubles. An exact-only version was built and run. `full-swift-test.log` recorded 1117 executed and 91 failures, across `RoomClearanceCircleRouteTests`, `RoomClearanceRadialCircleConflictTests`, `RoomClearanceRouteSeededDifferentialTests`, and `RoomClearanceTerminalStationTests`. The cause is legitimate anchors on rounded connector or terminal chords. For example, leg `(3.0476698,1.524)->(3.048,1.524)` with anchor `(3.048,1.524)` misses its exact chord by about 1e-17 to 1e-16 m. Every such tie measured below 1e-15 m. The disclosed miss is 9.992e-14 m, about ten times the 16-ulp bound at that scale. The exact test still decides first, so an exactly on-chord anchor behaves as before.
+
+Tests (`RoomClearanceAnchorChordMembershipTests`, 11 tests):
+
+- `testDisclosedApexCornerSceneReturnsExactInfimumsInEveryVariantAndBand`: vertical, reversed vertical, z-mirrored at `5.3 - z`, and reversed z-mirrored, at each public threshold. Each returns the exact infimum within 2e-15 in its band. The reported enclosure brackets the exact value, and the old apex-to-corner witness is not selected in either order.
+- `testOffChordTerminalAnchorDoesNotDecideTheCrossingInAnyOrder`.
+- `testOffChordAnchorHasNonzeroExactOrientationWithItsChord`.
+- `testOnChordTerminalAnchorDecidesTheCrossingInBothChordAndLegOrders`.
+- `testOnChordAnchorOutsideTheClosedLegIsNotACrossing`.
+- `testChordThatMissesTheLegEndByRoundingStillDecidesTheTerminal`: the tie case above.
+- `testOffChordWaypointAnchorDoesNotAdmitTheChordInAnyOrder`.
+- `testOnChordWaypointAnchorReturnsTheIncidentLeg`.
+- `testDisclosedOffChordConnectorIsNotApproachedThroughTheLegOrigin`, in both endpoint orders.
+- `testOffChordAnchorDoesNotApproachAnOnLineEndpointBeyondTheLegOrigin`: the closure-path control, in both endpoint orders.
+- `testExactRationalConnectorThroughTheLegOriginIsApproachedWhenItsRoundedChordMissesTheAnchor`: exact orientation zero, admitted even though the rounded chord misses the anchor.
+
+Red and green evidence.
+
+- Red, before production edits (`red-anchor-tests.log`): 9 tests executed, 62 failures.
+- Rounding-aware fix, anchor class plus the four suites named above (`rounding-5suites.log`): 47 executed, 0 failures, exit 0.
+- Focused anchor class (`focused-11.log`): 11 executed, 0 failures, exit 0.
+- Full RoomScanCore suite on the final tree: 1118 executed, 0 failures, exit 0, 1069.2 s (`full-swift-test-final.log`).
+
+Mutation controls. Each control restored one rule in place on the 10-test tree, ran the filtered test, and restored the file byte-for-byte. Logs are in the readiness directory, outside the repository.
+
+| Control | Rule restored | Executed | Failures | Killed by | Restored byte-identically |
+| --- | --- | --- | --- | --- | --- |
+| Baseline (`green-fixed-10.log`) | none | 10 | 0 | n/a | n/a |
+| C1 (`mut2-crossedleg-prefix.log`) | HEAD `crossedLeg`, anchor used unconditionally | 10 | 62 | matrix test 56, terminal test 4, waypoint test 2 | yes |
+| C2 (`mut2-closure-raw.log`) | raw anchor in `ClosureLimits`, ordinary guard kept | 10 | 2 | `testOffChordAnchorDoesNotApproachAnOnLineEndpointBeyondTheLegOrigin`, both orders | yes |
+
+C1 and C2 ran before the tie-control test was added, so the baseline is 10 tests. The final tree has 11, and the full run covers all of them.
+
+Public matrix finding. The feature expected the raw closure-path anchor to fail the public matrix with the ordinary guard kept. It does not. In the disclosed scene the connector's stored chord is horizontal, so the `alongFirst != alongSecond` guard in `isApproachable` returns false before it reads the anchor. The public matrix stays green under C2. Only the direct on-line endpoint control catches that mutation.
+
+Final-tree gates (after the last source and test edit; logs are in `room-scanner-archviz-readiness/m1-route-anchor-chord-membership-fix/logs/`, outside the repository):
+
+- `swift test`: 1118 executed, 0 failures, exit 0, 1069.2 s (`full-swift-test-final.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed` (`final-scaffold.log`).
+- `python3 -B Scripts/verify_agent_guides.py`: PASS, 9 tracked guides, 0 findings, exit 0 (`final-guides.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 120 tests OK, exit 0 (`final-python.log`).
+- `git diff --check`: exit 0 (`final-diff-check.log`).
+
+Limits.
+
+1. The chord test uses a rounding bound, not the exact-only wording of the feature. At coordinates near 2.6 the bound is about 9.3e-15 m, so a genuine off-chord offset below that would still count as on the chord. The disclosed 9.992e-14 m miss is well outside it. No control tests the bound's edge.
+2. The public matrix does not catch the closure-path mutation. Only the direct control does (see above).
+3. C1 and C2 ran on the 10-test tree, before the tie-control test was added.
+4. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, `connector(through:)`, ThroughAnchor filter, length certification, global `lineHits`, or flat-family change.
+5. Full-suite runtime: 1069.2 s for 1118 tests. The feature sets no runtime cap.

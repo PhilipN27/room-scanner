@@ -741,17 +741,18 @@ enum RoomClearanceCrosscut {
     /// neighbouring waypoints need not straddle the crosscut, so a route that turns back at the waypoint still
     /// limits the width through it. Terminal waypoints keep the per-leg rule above.
     ///
-    /// `anchor` is the chord's anchor, or nil. See `Connector`. An anchor exactly on a leg's line is the chord's exact crossing
-    /// with that line, so it alone decides the terminal ends of that leg.
+    /// `anchor` is the chord's anchor, or nil. See `Connector`. An anchor that lies on the stored chord, exactly or within
+    /// rounding, and on a leg's line is the chord's crossing with that line, so it alone decides the terminal ends of that
+    /// leg. An anchor that the stored chord misses by a real offset is ignored, so the stored chord decides instead.
     static func crossedLeg(_ first: Point, _ second: Point, legs: [Leg], anchor: Point? = nil) -> Int? {
         for (index, leg) in legs.enumerated() where separates(first, second, leg: leg) {
             let firstSide = side(of: first, leg: leg)
             let fraction = firstSide / (firstSide - side(of: second, leg: leg))
             let crossing = Geometry.add(first, Geometry.scale(Geometry.subtract(second, first), fraction))
             let along = Geometry.dot(Geometry.subtract(crossing, leg.origin), leg.direction)
-            // A terminal end is decided exactly, with no tolerance: by the anchor when it lies on the line, and otherwise by
-            // the stored origin or end. An interior end keeps its margin, because the neighbouring leg owns the waypoint.
-            let anchored = anchorMembership(anchor, leg: leg)
+            // A terminal end is decided exactly, with no tolerance: by the anchor when it lies on the chord and on the line, and
+            // otherwise by the stored origin or end. An interior end keeps its margin, because the neighbouring leg owns the waypoint.
+            let anchored = anchorMembership(anchor, first, second, leg: leg)
             let startsInLeg = index == 0
                 ? anchored ?? crossesTerminalEnd(first, second, leg: leg, atStart: true)
                 : along > tolerance
@@ -777,7 +778,7 @@ enum RoomClearanceCrosscut {
             // waypoint by less than the length tolerance is not through it. Its crossing with the incident leg must still lie
             // in the closed leg, decided exactly, so a near miss beyond that leg's end is not admitted as a crossing.
             for incident in [index - 1, index] where separates(first, second, leg: legs[incident]) {
-                let inClosedLeg = anchorMembership(anchor, leg: legs[incident])
+                let inClosedLeg = anchorMembership(anchor, first, second, leg: legs[incident])
                     ?? RoomClearanceClosureLimits.crossesClosedLeg(first, second, leg: legs[incident])
                 if inClosedLeg {
                     return incident
@@ -808,15 +809,21 @@ enum RoomClearanceCrosscut {
         return crossing.stationSign(origin: leg.end, direction: direction) <= 0
     }
 
-    /// The exact membership of an anchor that lies exactly on the leg's line: true when it is in the closed leg. It is nil
-    /// when there is no anchor or the anchor is off the line, so the stored chord decides instead.
-    private static func anchorMembership(_ anchor: Point?, leg: Leg) -> Bool? {
+    /// The exact membership of an anchor that lies on the stored chord `first`-`second` and exactly on the leg's line: true
+    /// when it is in the closed leg. The chord test is exact, or within rounding of the stored doubles, as in
+    /// `RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding`. So an anchor that misses the chord by a real offset is
+    /// never trusted, however close it passes. It is nil when there is no anchor, the anchor is off the chord, or it is off
+    /// the leg's line, so the stored chord decides instead.
+    private static func anchorMembership(_ anchor: Point?, _ first: Point, _ second: Point, leg: Leg) -> Bool? {
         guard let anchor else {
             return nil
         }
+        guard RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding(anchor, .stored(first), .stored(second)) else {
+            return nil
+        }
+        let exactAnchor = RoomClearanceExactPoint(anchor)
         let origin = RoomClearanceExactPoint(leg.origin)
         let end = RoomClearanceExactPoint(leg.end)
-        let exactAnchor = RoomClearanceExactPoint(anchor)
         guard RoomClearanceExactPredicates.orientation(origin, end, exactAnchor) == 0 else {
             return nil
         }
