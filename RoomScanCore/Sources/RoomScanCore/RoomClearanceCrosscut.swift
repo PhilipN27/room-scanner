@@ -66,9 +66,10 @@ enum RoomClearanceCrosscut {
 
     /// A candidate segment and a bound, in meters, on how far its computed length can differ from the exact length.
     ///
-    /// `anchor` is a leg endpoint that the chord passes through by construction, or nil. The exact chord crosses that
-    /// leg's line at the anchor, even when its stored endpoints round it a few ulps away. Membership then uses the anchor,
-    /// and its stored endpoints are never a station proof. See `RoomClearanceClosureLimits.approachLeg`.
+    /// `anchor` is a leg endpoint that the chord passes through by construction, or nil. It is trusted only with its proof,
+    /// as in `RoomClearanceCertifiedAnchor`. A proof that the anchor is on the chord lets the anchor decide the terminal
+    /// crossing of the leg through it. Membership never comes from a distance or a rounding allowance. See
+    /// `RoomClearanceClosureLimits.approachLeg`.
     ///
     /// `firstProvenance` and `secondProvenance` say how each endpoint's exact coordinates are known, by construction. A
     /// family that builds an exact point attaches it. Every other endpoint is `computed`, which is the default.
@@ -76,7 +77,7 @@ enum RoomClearanceCrosscut {
         let first: Point
         let second: Point
         let uncertainty: Double
-        let anchor: Point?
+        let anchor: RoomClearanceCertifiedAnchor?
         let firstProvenance: RoomClearanceEndpointProvenance
         let secondProvenance: RoomClearanceEndpointProvenance
 
@@ -84,7 +85,7 @@ enum RoomClearanceCrosscut {
             first: Point,
             second: Point,
             uncertainty: Double = 0,
-            anchor: Point? = nil,
+            anchor: RoomClearanceCertifiedAnchor? = nil,
             firstProvenance: RoomClearanceEndpointProvenance = .computed,
             secondProvenance: RoomClearanceEndpointProvenance = .computed
         ) {
@@ -562,14 +563,15 @@ enum RoomClearanceCrosscut {
             guard length > tolerance else {
                 continue
             }
-            // An anchored chord that keeps its endpoints crosses its leg's line at the anchor, so the anchor decides its
-            // terminal membership. A resolution that moved an endpoint no longer carries that exact chord, so it gets none.
+            // An anchored chord that keeps its endpoints crosses its leg's line at the anchor, so its proof decides terminal
+            // membership. A resolution that moved an endpoint no longer carries that exact chord, so it gets no proof.
             let keepsEndpoints = resolution.first == connector.first && resolution.second == connector.second
+            let proof = keepsEndpoints ? connector.anchor : nil
             if let leg = crossedLeg(
                 resolution.first,
                 resolution.second,
                 legs: legs,
-                anchor: keepsEndpoints ? connector.anchor : nil
+                certifiedAnchor: proof
             ) {
                 let bounds = certifiedEnclosure(
                     of: connector,
@@ -598,7 +600,7 @@ enum RoomClearanceCrosscut {
                   let limitLeg = RoomClearanceClosureLimits.approachLeg(
                       firstEndpoint,
                       secondEndpoint,
-                      anchor: connector.anchor,
+                      certifiedAnchor: proof,
                       legs: legs,
                       shapes: shapes,
                       isInRoom: isInRoom
@@ -741,10 +743,21 @@ enum RoomClearanceCrosscut {
     /// neighbouring waypoints need not straddle the crosscut, so a route that turns back at the waypoint still
     /// limits the width through it. Terminal waypoints keep the per-leg rule above.
     ///
-    /// `anchor` is the chord's anchor, or nil. See `Connector`. An anchor that lies on the stored chord, exactly or within
-    /// rounding, and on a leg's line is the chord's crossing with that line, so it alone decides the terminal ends of that
-    /// leg. An anchor that the stored chord misses by a real offset is ignored, so the stored chord decides instead.
+    /// `anchor` is a raw point, which is trusted only as exact stored-double membership on the stored chord. See
+    /// `crossedLeg(_:_:legs:certifiedAnchor:)`.
     static func crossedLeg(_ first: Point, _ second: Point, legs: [Leg], anchor: Point? = nil) -> Int? {
+        crossedLeg(first, second, legs: legs, certifiedAnchor: anchor.map { .reported($0) })
+    }
+
+    /// `certifiedAnchor` is the chord's anchor with its proof, or nil. See `Connector`. A proof that places the anchor on the
+    /// chord, and an anchor on a leg's line inside that leg, is the chord's crossing with that leg, so it alone decides the
+    /// terminal ends of that leg. An anchor that the proof does not place on the chord is ignored, so the stored chord decides.
+    static func crossedLeg(
+        _ first: Point,
+        _ second: Point,
+        legs: [Leg],
+        certifiedAnchor anchor: RoomClearanceCertifiedAnchor?
+    ) -> Int? {
         for (index, leg) in legs.enumerated() where separates(first, second, leg: leg) {
             let firstSide = side(of: first, leg: leg)
             let fraction = firstSide / (firstSide - side(of: second, leg: leg))
@@ -809,19 +822,19 @@ enum RoomClearanceCrosscut {
         return crossing.stationSign(origin: leg.end, direction: direction) <= 0
     }
 
-    /// The exact membership of an anchor that lies on the stored chord `first`-`second` and exactly on the leg's line: true
-    /// when it is in the closed leg. The chord test is exact, or within rounding of the stored doubles, as in
-    /// `RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding`. So an anchor that misses the chord by a real offset is
-    /// never trusted, however close it passes. It is nil when there is no anchor, the anchor is off the chord, or it is off
-    /// the leg's line, so the stored chord decides instead.
-    private static func anchorMembership(_ anchor: Point?, _ first: Point, _ second: Point, leg: Leg) -> Bool? {
-        guard let anchor else {
+    /// The exact membership of a certified anchor that the proof places on the chord and that lies exactly on the leg's line.
+    /// It is true when the anchor is in the closed leg, and false when it is outside it. It is nil when there is no anchor,
+    /// the proof does not place the anchor on the chord, or the anchor is off the leg's line, so the stored chord decides.
+    private static func anchorMembership(
+        _ anchor: RoomClearanceCertifiedAnchor?,
+        _ first: Point,
+        _ second: Point,
+        leg: Leg
+    ) -> Bool? {
+        guard let anchor, anchor.isOnStoredChord(first, second) else {
             return nil
         }
-        guard RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding(anchor, .stored(first), .stored(second)) else {
-            return nil
-        }
-        let exactAnchor = RoomClearanceExactPoint(anchor)
+        let exactAnchor = RoomClearanceExactPoint(anchor.point)
         let origin = RoomClearanceExactPoint(leg.origin)
         let end = RoomClearanceExactPoint(leg.end)
         guard RoomClearanceExactPredicates.orientation(origin, end, exactAnchor) == 0 else {
@@ -1194,17 +1207,23 @@ enum RoomClearanceCrosscut {
         circles: [(center: Point, radius: Double)],
         shapes: [RoomClearanceShape]
     ) -> [Connector] {
-        var pairs: [(first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)] = []
+        var pairs: [AnchoredPair] = []
         // Perpendicular crosscuts through the endpoint: consecutive boundary hits along the leg normal. The normal is the
-        // exact left normal of the unnormalised stored span, so every crossing on this line is exact when it can be.
+        // exact left normal of the unnormalised stored span, so every crossing on this line is exact when it can be. The line
+        // runs through the endpoint, so its exact sides are taken from the endpoint itself.
+        let normal = exactLeftNormal(of: leg)
         let perpendicular = anchoredHits(
             origin: anchor,
             direction: Geometry.leftNormal(leg.direction),
-            exactDirection: exactLeftNormal(of: leg),
+            exactDirection: normal,
             shapes: shapes
         )
         for index in 0..<max(0, perpendicular.count - 1) {
-            pairs.append((perpendicular[index].endpoint, perpendicular[index + 1].endpoint))
+            pairs.append(AnchoredPair(
+                first: perpendicular[index].endpoint,
+                second: perpendicular[index + 1].endpoint,
+                line: lineCertificate(origin: anchor, direction: normal, perpendicular[index], perpendicular[index + 1])
+            ))
         }
         // Lines from each vertex through the endpoint: the far boundary hits along that line. The exact direction is the
         // unnormalised difference of the stored anchor and the stored vertex, so the line passes through the anchor exactly.
@@ -1215,14 +1234,20 @@ enum RoomClearanceCrosscut {
                 continue
             }
             let direction = Geometry.scale(offset, 1 / distance)
+            let ray = exactDirection(from: vertex, to: anchor)
             let hits = anchoredHits(
                 origin: vertex,
                 direction: direction,
-                exactDirection: exactDirection(from: vertex, to: anchor),
+                exactDirection: ray,
                 shapes: shapes
             )
+            let stored = AnchoredHit(parameter: 0, endpoint: .stored(vertex))
             for hit in hits where hit.parameter > tolerance {
-                pairs.append((.stored(vertex), hit.endpoint))
+                pairs.append(AnchoredPair(
+                    first: .stored(vertex),
+                    second: hit.endpoint,
+                    line: lineCertificate(origin: anchor, direction: ray, stored, hit)
+                ))
             }
         }
         // Every crosscut through the anchor between each two edges, from the complete algebraic enumeration.
@@ -1230,58 +1255,212 @@ enum RoomClearanceCrosscut {
         // projection when the chord is limited by an edge endpoint, so no separate family is needed.
         for (index, first) in edges.enumerated() {
             for second in edges[(index + 1)...] {
-                pairs += RoomClearanceThroughAnchor.provenancedCandidates(anchor: anchor, first: first, second: second)
+                for candidate in RoomClearanceThroughAnchor.provenancedCandidates(anchor: anchor, first: first, second: second) {
+                    pairs.append(AnchoredPair(
+                        first: candidate.first,
+                        second: candidate.second,
+                        line: throughAnchorLine(anchor: anchor, first: first, second: second, candidate: candidate)
+                    ))
+                }
             }
         }
         // Every crosscut through the anchor between a circle and an edge, and between two circles. Each family
         // is complete over its stationary points and breakpoints, and its roots are isolated in double-double
         // arithmetic, so its candidates carry the root rounding bound.
-        var result = pairs.map { connector(through: anchor, $0.first, $0.second) }
+        var result = pairs.map { connector(through: anchor, $0) }
         for circle in circles {
             for edge in edges {
-                result += RoomClearanceCircleAnchor.edgeCandidates(anchor: anchor, circle: circle, edge: edge)
-                    .map { candidate in
-                        connector(
-                            through: anchor,
-                            RoomClearanceEndpoint(point: candidate.0, provenance: .circleRoot(center: circle.center, radius: circle.radius)),
-                            RoomClearanceEndpoint(point: candidate.1, provenance: edgeProvenance(of: candidate.1, edge: edge)),
-                            uncertainty: rootUncertainty
-                        )
-                    }
+                for root in RoomClearanceCircleAnchor.edgeRoots(anchor: anchor, circle: circle, edge: edge) {
+                    let circleEndpoint = RoomClearanceEndpoint(
+                        point: root.circle,
+                        provenance: .circleRoot(center: circle.center, radius: circle.radius)
+                    )
+                    let edgeEndpoint = RoomClearanceEndpoint(point: root.edge, provenance: edgeProvenance(of: root.edge, edge: edge))
+                    result.append(connector(through: anchor, AnchoredPair(
+                        first: circleEndpoint,
+                        second: edgeEndpoint,
+                        uncertainty: rootUncertainty,
+                        line: circleEdgeLine(anchor: anchor, circle: circle, edge: edge, root: root)
+                    )))
+                }
             }
         }
         for (index, first) in circles.enumerated() {
             for second in circles[(index + 1)...] {
                 result += RoomClearanceCircleAnchor.circleCandidates(anchor: anchor, first: first, second: second)
-                    .map { connector(through: anchor, .computed($0.0), .computed($0.1), uncertainty: rootUncertainty) }
+                    .map {
+                        connector(through: anchor, AnchoredPair(
+                            first: .computed($0.0),
+                            second: .computed($0.1),
+                            uncertainty: rootUncertainty
+                        ))
+                    }
             }
         }
         return result
     }
 
-    /// A connector from `first` to `second` that carries `anchor` when the chord reaches the anchor. The anchor must project
-    /// strictly inside the stored chord, which exact dot signs decide. A candidate that stops short of the anchor, or
-    /// that has the anchor as an endpoint, is not tagged, so its membership is decided from its stored endpoints. The
-    /// endpoints keep the provenance their family assigned.
-    private static func connector(
-        through anchor: Point,
-        _ first: RoomClearanceEndpoint,
-        _ second: RoomClearanceEndpoint,
-        uncertainty: Double = 0
-    ) -> Connector {
+    /// A candidate chord through an anchor, with the uncertainty it carries and the exact construction line it was built on.
+    /// `line` is nil when the family has no exact direction, as for interior roots and mixed stored and computed chords.
+    private struct AnchoredPair {
+        let first: RoomClearanceEndpoint
+        let second: RoomClearanceEndpoint
+        var uncertainty: Double = 0
+        var line: RoomClearanceLineCertificate?
+    }
+
+    /// The exact side of a boundary hit along `direction` from `origin`, or nil when the hit is not exactly on that line. A
+    /// circle root uses its exact root identity, and an edge point uses its exact rational coordinates.
+    private static func lineSide(of hit: AnchoredHit, origin: Point, direction: ExactDirection) -> Int? {
+        let exact = RoomClearanceExactDirection(x: direction.x, z: direction.z)
+        if let circle = hit.circle {
+            return RoomClearanceAnchorLine.side(
+                onCircleOf: circle.center,
+                radius: circle.radius,
+                origin: origin,
+                direction: exact,
+                isFar: circle.isFar
+            )
+        }
+        guard let point = hit.endpoint.provenance.rationalPoint(at: hit.endpoint.point) else {
+            return nil
+        }
+        return RoomClearanceAnchorLine.side(of: point, origin: origin, direction: exact)
+    }
+
+    /// The exact construction line through `origin` in `direction`, with the exact sides of two hits along it. Nil when either
+    /// side is undefined. Both hits come from closed shapes by construction: an exact edge crossing or stored end lies in its
+    /// closed edge, and a circle root lies on its circle. The result proves nothing until
+    /// `RoomClearanceLineCertificate.placesAnchorOnChord` holds.
+    private static func lineCertificate(
+        origin: Point,
+        direction: ExactDirection,
+        _ first: AnchoredHit,
+        _ second: AnchoredHit
+    ) -> RoomClearanceLineCertificate? {
+        guard let firstSide = lineSide(of: first, origin: origin, direction: direction),
+              let secondSide = lineSide(of: second, origin: origin, direction: direction)
+        else {
+            return nil
+        }
+        return RoomClearanceLineCertificate(
+            direction: RoomClearanceExactDirection(x: direction.x, z: direction.z),
+            firstSide: firstSide,
+            secondSide: secondSide,
+            isWithinClosedInterval: true
+        )
+    }
+
+    /// The exact construction line of a circle and edge chord from `anchor` to the exact edge point at the root's double
+    /// parameter. The edge point is exact at that parameter, which lies in [0, 1], and the circle root is the exact root of
+    /// that line on the circle, on the far or near side the root names. The rounded chord endpoints do not enter the proof.
+    private static func circleEdgeLine(
+        anchor: Point,
+        circle: (center: Point, radius: Double),
+        edge: (Point, Point),
+        root: (circle: Point, edge: Point, isFar: Bool, parameter: Double)
+    ) -> RoomClearanceLineCertificate? {
+        let exactEdge = RoomClearanceAnchorLine.edgePoint(from: edge.0, to: edge.1, parameter: root.parameter)
+        let direction = RoomClearanceAnchorLine.direction(from: anchor, to: exactEdge)
+        guard let circleSide = RoomClearanceAnchorLine.side(
+            onCircleOf: circle.center,
+            radius: circle.radius,
+            origin: anchor,
+            direction: direction,
+            isFar: root.isFar
+        ), let edgeSide = RoomClearanceAnchorLine.side(of: exactEdge, origin: anchor, direction: direction)
+        else {
+            return nil
+        }
+        return RoomClearanceLineCertificate(
+            direction: direction,
+            firstSide: circleSide,
+            secondSide: edgeSide,
+            isWithinClosedInterval: true
+        )
+    }
+
+    /// The exact construction line of an interior through-anchor chord, or nil. Both endpoints must be interior to their edges.
+    /// A chord with a stored endpoint gets no line here. Its partner is a rounded computed point, and this family does not
+    /// recover it exactly, so the chord falls back to stored-double membership. The first endpoint is the exact point of the
+    /// first edge at its double parameter, and the line runs from the anchor through it. The partner is the exact crossing with
+    /// the second edge, and the certificate records its exact side and whether it lies in the closed second edge. Internal so
+    /// that the mixed-chord control can call it directly.
+    static func throughAnchorLine(
+        anchor: Point,
+        first: (Point, Point),
+        second: (Point, Point),
+        candidate: RoomClearanceThroughAnchor.Candidate
+    ) -> RoomClearanceLineCertificate? {
+        guard isInterior(candidate.firstParameter), isInterior(candidate.secondParameter) else {
+            return nil
+        }
+        let start = RoomClearanceAnchorLine.edgePoint(from: first.0, to: first.1, parameter: candidate.firstParameter)
+        let direction = RoomClearanceAnchorLine.direction(from: anchor, to: start)
+        guard let startSide = RoomClearanceAnchorLine.side(of: start, origin: anchor, direction: direction),
+              let partner = RoomClearanceAnchorLine.partnerSide(
+                  origin: anchor,
+                  direction: direction,
+                  edgeStart: second.0,
+                  edgeEnd: second.1
+              )
+        else {
+            return nil
+        }
+        return RoomClearanceLineCertificate(
+            direction: direction,
+            firstSide: startSide,
+            secondSide: partner.side,
+            isWithinClosedInterval: partner.isWithinEdge
+        )
+    }
+
+    /// True when an edge parameter lies strictly inside its edge, so its point is neither a stored vertex nor a clamped end.
+    private static func isInterior(_ parameter: Double) -> Bool {
+        parameter > 0 && parameter < 1
+    }
+
+    /// A connector for `pair` that carries `anchor` when the chord reaches the anchor. The anchor must project strictly inside
+    /// the stored chord, which exact dot signs decide. A candidate that stops short of the anchor, or that has the anchor as an
+    /// endpoint, is not tagged, so its membership is decided from its stored endpoints. The endpoints keep the provenance
+    /// their family assigned. The tag is a certified anchor, which carries its own exact proof. See `certifiedAnchor`.
+    private static func connector(through anchor: Point, _ pair: AnchoredPair) -> Connector {
         let exactAnchor = RoomClearanceExactPoint(anchor)
-        let exactFirst = RoomClearanceExactPoint(first.point)
-        let exactSecond = RoomClearanceExactPoint(second.point)
+        let exactFirst = RoomClearanceExactPoint(pair.first.point)
+        let exactSecond = RoomClearanceExactPoint(pair.second.point)
         let projectsInside = RoomClearanceExactPredicates.dotSign(exactFirst, exactAnchor, exactFirst, exactSecond) > 0
             && RoomClearanceExactPredicates.dotSign(exactSecond, exactAnchor, exactSecond, exactFirst) > 0
         return Connector(
-            first: first.point,
-            second: second.point,
-            uncertainty: uncertainty,
-            anchor: projectsInside ? anchor : nil,
-            firstProvenance: first.provenance,
-            secondProvenance: second.provenance
+            first: pair.first.point,
+            second: pair.second.point,
+            uncertainty: pair.uncertainty,
+            anchor: projectsInside ? certifiedAnchor(anchor, pair) : nil,
+            firstProvenance: pair.first.provenance,
+            secondProvenance: pair.second.provenance
         )
+    }
+
+    /// The proof that the chord of `pair` passes through `anchor`, or nil when no exact proof is established. The proofs are
+    /// tried in this order. A chord whose endpoints are both exact rational points is proven on that rational chord. Otherwise the
+    /// anchor is proven when it lies exactly on the stored chord. Otherwise the family's exact construction line proves it, if
+    /// the family supplied one. Rounded coordinates never prove membership by themselves. A rational or constructed-line proof
+    /// is bound to the chord's endpoint records, so it applies to that chord only.
+    private static func certifiedAnchor(_ anchor: Point, _ pair: AnchoredPair) -> RoomClearanceCertifiedAnchor? {
+        let chord = RoomClearanceCertifiedChord(first: pair.first, second: pair.second)
+        if let first = pair.first.provenance.rationalPoint(at: pair.first.point),
+           let second = pair.second.provenance.rationalPoint(at: pair.second.point),
+           !RoomClearanceRationalPoint.coincides(first, second),
+           RoomClearanceRationalPoint.isOnClosedSegment(RoomClearanceRationalPoint(anchor), first, second) {
+            return RoomClearanceCertifiedAnchor(point: anchor, proof: .rational(first: first, second: second), chord: chord)
+        }
+        let reported = RoomClearanceCertifiedAnchor.reported(anchor)
+        if reported.isOnStoredChord(pair.first.point, pair.second.point) {
+            return reported
+        }
+        guard let line = pair.line, line.placesAnchorOnChord else {
+            return nil
+        }
+        return RoomClearanceCertifiedAnchor(point: anchor, proof: .constructedLine(line), chord: chord)
     }
 
     /// The provenance of a point on `edge`. A point equal to an endpoint of the edge has the stored doubles exactly. Any
@@ -1377,10 +1556,15 @@ enum RoomClearanceCrosscut {
     typealias ExactDirection = (x: Exact.Expansion, z: Exact.Expansion)
     typealias Exact = RoomClearanceExactArithmetic
 
-    /// A boundary hit of an anchored line, sorted by its parameter along the rounded direction.
+    /// A circle root on an anchored line. `isFar` is true for the root with the larger parameter along the line.
+    private typealias CircleRoot = (center: Point, radius: Double, isFar: Bool)
+
+    /// A boundary hit of an anchored line, sorted by its parameter along the rounded direction. `circle` identifies a circle
+    /// root exactly, and it is nil for a polygon edge point.
     private struct AnchoredHit {
         let parameter: Double
         let endpoint: RoomClearanceEndpoint
+        var circle: CircleRoot? = nil
     }
 
     /// The exact left normal of a leg's unnormalised stored span, `(-spanZ, spanX)`, which is `leftNormal` of the span.
@@ -1429,8 +1613,13 @@ enum RoomClearanceCrosscut {
                     }
                 }
             case let .circle(center, radius, _):
-                for hit in circleLineHits(origin: origin, direction: direction, center: center, radius: radius) {
-                    hits.append(AnchoredHit(parameter: hit.parameter, endpoint: .computed(hit.point)))
+                // `circleLineHits` returns the near root and then the far root.
+                for (index, hit) in circleLineHits(origin: origin, direction: direction, center: center, radius: radius).enumerated() {
+                    hits.append(AnchoredHit(
+                        parameter: hit.parameter,
+                        endpoint: .computed(hit.point),
+                        circle: (center: center, radius: radius, isFar: index == 1)
+                    ))
                 }
             }
         }

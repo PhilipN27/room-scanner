@@ -173,7 +173,7 @@ final class RoomClearanceRationalProvenanceTests: XCTestCase {
             first: corner,
             second: Point(x: 0, z: 0),
             uncertainty: 0,
-            anchor: Point(x: 0.5, z: 0.5),
+            anchor: .reported(Point(x: 0.5, z: 0.5)),
             firstProvenance: .computed,
             secondProvenance: .storedVertex
         )
@@ -191,7 +191,7 @@ final class RoomClearanceRationalProvenanceTests: XCTestCase {
             first: origin,
             second: far,
             uncertainty: 0,
-            anchor: Point(x: threshold / 2, z: 0),
+            anchor: .reported(Point(x: threshold / 2, z: 0)),
             firstProvenance: .storedVertex,
             secondProvenance: .exact(RoomClearanceRationalPoint.stored(far))
         )
@@ -242,7 +242,7 @@ final class RoomClearanceRationalProvenanceTests: XCTestCase {
             first: origin,
             second: far,
             uncertainty: 0,
-            anchor: Point(x: far.x / 2, z: far.z / 2),
+            anchor: .reported(Point(x: far.x / 2, z: far.z / 2)),
             firstProvenance: .storedVertex,
             secondProvenance: .storedVertex
         )
@@ -365,7 +365,7 @@ final class RoomClearanceRationalProvenanceTests: XCTestCase {
             first: first,
             second: second,
             uncertainty: 0,
-            anchor: Point(x: 0.5, z: 0),
+            anchor: .reported(Point(x: 0.5, z: 0)),
             firstProvenance: .storedVertex,
             secondProvenance: .storedVertex
         )

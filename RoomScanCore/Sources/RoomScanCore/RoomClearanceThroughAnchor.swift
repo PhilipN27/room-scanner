@@ -35,13 +35,23 @@ enum RoomClearanceThroughAnchor {
         provenancedCandidates(anchor: anchor, first: first, second: second).map { ($0.first.point, $0.second.point) }
     }
 
-    /// The candidates of `candidates`, with each endpoint's provenance. An endpoint is a stored polygon vertex exactly when
-    /// the family returns an edge end at parameter 0 or 1, and every other endpoint is computed.
+    /// One candidate chord with each endpoint's provenance and the clamped edge parameter that built each endpoint. An endpoint
+    /// is a stored polygon vertex exactly when its parameter is 0 or 1, and every other endpoint is computed.
+    struct Candidate {
+        let first: RoomClearanceEndpoint
+        let second: RoomClearanceEndpoint
+        /// The double parameter on the first edge, in [0, 1], that built `first`.
+        let firstParameter: Double
+        /// The clamped double parameter on the second edge, in [0, 1], that built `second`.
+        let secondParameter: Double
+    }
+
+    /// The candidates of `candidates`, with each endpoint's provenance and edge parameters.
     static func provenancedCandidates(
         anchor: Point,
         first: (Point, Point),
         second: (Point, Point)
-    ) -> [(first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)] {
+    ) -> [Candidate] {
         let span = Geometry.subtract(first.1, first.0)
         let direction = Geometry.subtract(second.1, second.0)
         guard Geometry.length(span) > tolerance, Geometry.length(direction) > tolerance else {
@@ -65,9 +75,9 @@ enum RoomClearanceThroughAnchor {
             parameters.insert(root)
         }
 
-        var result: [(first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)] = []
+        var result: [Candidate] = []
         for parameter in parameters.sorted() where parameter >= 0 && parameter <= 1 {
-            if let pair = partner(
+            if let candidate = partner(
                 anchor: anchor,
                 first: first,
                 second: second,
@@ -75,7 +85,7 @@ enum RoomClearanceThroughAnchor {
                 direction: direction,
                 parameter: parameter
             ) {
-                result.append(pair)
+                result.append(candidate)
             }
         }
         return result
@@ -148,7 +158,7 @@ enum RoomClearanceThroughAnchor {
         offsetC: Point,
         direction: Point,
         parameter: Double
-    ) -> (first: RoomClearanceEndpoint, second: RoomClearanceEndpoint)? {
+    ) -> Candidate? {
         let start = endpointOn(first, parameter)
         let offset = Geometry.subtract(start.point, anchor)
         // M(u) = cross(P, V). A zero denominator means the line through X is parallel to the second edge.
@@ -185,7 +195,12 @@ enum RoomClearanceThroughAnchor {
         guard abs(Geometry.cross(offset, Geometry.subtract(end.point, anchor))) <= 1e-9 * scale else {
             return nil
         }
-        return (start, end)
+        return Candidate(
+            first: start,
+            second: end,
+            firstParameter: parameter,
+            secondParameter: min(max(v, 0), 1)
+        )
     }
 
     /// The edge point at `parameter`, with its provenance. Parameter 0 and 1 return the stored edge ends exactly, so those

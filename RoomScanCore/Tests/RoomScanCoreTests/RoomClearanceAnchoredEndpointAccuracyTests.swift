@@ -302,7 +302,7 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: computed,
             second: corner,
             uncertainty: 0,
-            anchor: Point(x: 0.75, z: 0.5),
+            anchor: .reported(Point(x: 0.75, z: 0.5)),
             firstProvenance: .computed,
             secondProvenance: .storedVertex
         )
@@ -322,7 +322,7 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: first,
             second: second,
             uncertainty: 0,
-            anchor: Point(x: 0.5, z: 0.5),
+            anchor: .reported(Point(x: 0.5, z: 0.5)),
             firstProvenance: .storedVertex,
             secondProvenance: .storedVertex
         )
@@ -361,7 +361,7 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: first,
             second: second,
             uncertainty: RoomClearanceCrosscut.rootUncertainty,
-            anchor: Point(x: 0.5, z: 0.5),
+            anchor: .reported(Point(x: 0.5, z: 0.5)),
             firstProvenance: .storedVertex,
             secondProvenance: .storedVertex
         )
@@ -381,7 +381,7 @@ final class RoomClearanceAnchoredEndpointAccuracyTests: XCTestCase {
             first: first,
             second: second,
             uncertainty: 0,
-            anchor: Point(x: 0.5, z: 0.5),
+            anchor: .reported(Point(x: 0.5, z: 0.5)),
             firstProvenance: .storedVertex,
             secondProvenance: .storedVertex
         )

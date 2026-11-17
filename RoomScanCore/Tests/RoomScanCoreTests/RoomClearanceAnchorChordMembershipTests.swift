@@ -170,24 +170,53 @@ final class RoomClearanceAnchorChordMembershipTests: XCTestCase {
         XCTAssertNil(Crosscut.crossedLeg(p(2.0, 3.0), p(1.5, 3.0), legs: [leg], anchor: above), "anchor beyond the leg end, reversed")
     }
 
-    /// A chord that passes through the leg's end in the scene's decimal coordinates, but whose stored doubles miss that end by
-    /// a few units in the last place, still decides the terminal. A real offset, such as the disclosed `1e-13`, does not.
-    func testChordThatMissesTheLegEndByRoundingStillDecidesTheTerminal() {
-        let tieLeg = Crosscut.Leg(from: p(3.0476698, 1.524), to: p(3.048, 1.524))
-        let first = p(6.1722, -0.0762)
-        let second = p(-0.0762, 3.1242)
-        let tieAnchor = p(3.048, 1.524)
+    /// The decimal chord from `(0.1, -0.3)` to `(6.9, 3.3)` passes exactly through `(3.5, 1.5)`, the end of the leg from
+    /// `(2, 1.5)`. Its stored doubles cross the leg line at `3.5000000000000004`, just past that end, so the rounded chord
+    /// rejects the terminal. A raw anchor is trusted only as stored-double membership, which that chord fails, so it falls
+    /// back to the stored chord. Only the exact rational proof places the crossing at the leg end, in both orders.
+    func testChordThatMissesTheLegEndByRoundingStillDecidesTheTerminalWithItsExactProof() {
+        let leg = Crosscut.Leg(from: p(2.0, 1.5), to: p(3.5, 1.5))
+        let first = p(0.1, -0.3)
+        let second = p(6.9, 3.3)
+        let anchor = p(3.5, 1.5)
         XCTAssertNotEqual(
             RoomClearanceExactPredicates.orientation(
                 RoomClearanceExactPoint(first),
                 RoomClearanceExactPoint(second),
-                RoomClearanceExactPoint(tieAnchor)
+                RoomClearanceExactPoint(anchor)
             ),
             0,
             "the stored chord misses the anchor exactly"
         )
-        XCTAssertEqual(Crosscut.crossedLeg(first, second, legs: [tieLeg], anchor: tieAnchor), 0, "rounded tie")
-        XCTAssertEqual(Crosscut.crossedLeg(second, first, legs: [tieLeg], anchor: tieAnchor), 0, "rounded tie, reversed")
+        XCTAssertNil(Crosscut.crossedLeg(first, second, legs: [leg]), "the rounded crossing lies just past the leg end")
+        XCTAssertEqual(
+            Crosscut.crossedLeg(first, second, legs: [leg], anchor: anchor),
+            Crosscut.crossedLeg(first, second, legs: [leg]),
+            "a raw anchor that the rounded chord misses is not trusted"
+        )
+        // Over denominator 10, the decimal endpoints have exact numerators, so their chord is exact and passes the anchor.
+        let exactFirst = RoomClearanceRationalPoint(
+            x: RoomClearanceExactArithmetic.expansion(1),
+            z: RoomClearanceExactArithmetic.expansion(-3),
+            d: RoomClearanceExactArithmetic.expansion(10)
+        )
+        let exactSecond = RoomClearanceRationalPoint(
+            x: RoomClearanceExactArithmetic.expansion(69),
+            z: RoomClearanceExactArithmetic.expansion(33),
+            d: RoomClearanceExactArithmetic.expansion(10)
+        )
+        // The proof certifies exactly this chord, so its endpoint records are the chord's own exact records.
+        let chord = RoomClearanceCertifiedChord(
+            first: RoomClearanceEndpoint(point: first, provenance: .exact(exactFirst)),
+            second: RoomClearanceEndpoint(point: second, provenance: .exact(exactSecond))
+        )
+        let proof = RoomClearanceCertifiedAnchor(
+            point: anchor,
+            proof: .rational(first: exactFirst, second: exactSecond),
+            chord: chord
+        )
+        XCTAssertEqual(Crosscut.crossedLeg(first, second, legs: [leg], certifiedAnchor: proof), 0, "rounded miss, exact proof")
+        XCTAssertEqual(Crosscut.crossedLeg(second, first, legs: [leg], certifiedAnchor: proof), 0, "rounded miss, exact proof, reversed")
     }
 
     // MARK: Waypoint fallback
@@ -294,7 +323,7 @@ final class RoomClearanceAnchorChordMembershipTests: XCTestCase {
         let legs = [leg]
         let connector = try XCTUnwrap(
             Crosscut.connectors(obstacles.shapes, legs: legs).first { connector in
-                guard let anchor = connector.anchor else {
+                guard let anchor = connector.anchor?.point else {
                     return false
                 }
                 let first = RoomClearanceEndpoint(point: connector.first, provenance: connector.firstProvenance)
@@ -316,7 +345,7 @@ final class RoomClearanceAnchorChordMembershipTests: XCTestCase {
             RoomClearanceClosureLimits.approachLeg(
                 first,
                 second,
-                anchor: exactAnchor,
+                certifiedAnchor: exactAnchor,
                 legs: legs,
                 shapes: obstacles.shapes,
                 isInRoom: obstacles.isInRoom
@@ -328,7 +357,7 @@ final class RoomClearanceAnchorChordMembershipTests: XCTestCase {
             RoomClearanceClosureLimits.approachLeg(
                 second,
                 first,
-                anchor: exactAnchor,
+                certifiedAnchor: exactAnchor,
                 legs: legs,
                 shapes: obstacles.shapes,
                 isInRoom: obstacles.isInRoom
@@ -336,5 +365,158 @@ final class RoomClearanceAnchorChordMembershipTests: XCTestCase {
             0,
             "exact rational connector through the leg origin, reversed"
         )
+    }
+
+    // MARK: Adversarial false chord (M1R6-B1)
+
+    /// The 16-ulp allowance of commit 4a49d21 admitted this chord. Its anchor misses the horizontal chord by exactly
+    /// `8 ulp`, which is a representable double. Exact membership rejects it, so neither the crossing nor the closure path
+    /// may trust the anchor, in either chord order or leg order.
+    func testAdversarialChordAnchoredEightUlpsOffIsNotACrossingInAnyOrder() {
+        let falseOffset = 8 * Double.ulpOfOne
+        let falseAnchor = p(0.5, falseOffset)
+        let chordStart = p(0, 0)
+        let chordEnd = p(1, 0)
+        XCTAssertNotEqual(
+            RoomClearanceExactPredicates.orientation(
+                RoomClearanceExactPoint(chordStart),
+                RoomClearanceExactPoint(chordEnd),
+                RoomClearanceExactPoint(falseAnchor)
+            ),
+            0,
+            "the false chord must miss its anchor exactly"
+        )
+        let leg = Crosscut.Leg(from: falseAnchor, to: p(0.5, 1))
+        let reversedLeg = Crosscut.Leg(from: p(0.5, 1), to: falseAnchor)
+        for legs in [[leg], [reversedLeg]] {
+            XCTAssertNil(Crosscut.crossedLeg(chordStart, chordEnd, legs: legs), "unanchored terminal control, legs \(legs)")
+            XCTAssertNil(Crosscut.crossedLeg(chordEnd, chordStart, legs: legs), "unanchored terminal control, reversed chord")
+            XCTAssertNil(
+                Crosscut.crossedLeg(chordStart, chordEnd, legs: legs, anchor: falseAnchor),
+                "8-ulp false anchor, legs \(legs)"
+            )
+            XCTAssertNil(
+                Crosscut.crossedLeg(chordEnd, chordStart, legs: legs, anchor: falseAnchor),
+                "8-ulp false anchor, reversed chord, legs \(legs)"
+            )
+        }
+    }
+
+    /// The closure path does not retain the false chord anchor either. The sanitized anchor is dropped against the exact chord,
+    /// so the approach equals the unanchored one in both chord orders and leg orders. The on-chord anchor is kept.
+    func testAdversarialChordAnchorIsNotRetainedByTheClosureLimitPath() {
+        let falseAnchor = p(0.5, 8 * Double.ulpOfOne)
+        let anchor = RoomClearanceCertifiedAnchor.reported(falseAnchor)
+        let start = RoomClearanceEndpoint.stored(p(0, 0))
+        let end = RoomClearanceEndpoint.stored(p(1, 0))
+        XCTAssertFalse(anchor.isOnExactChord(start, end), "the false anchor is off the exact chord")
+        XCTAssertFalse(anchor.isOnExactChord(end, start), "the false anchor is off the exact chord, reversed")
+        XCTAssertNil(
+            RoomClearanceClosureLimits.sanitizedChordAnchor(anchor, start, end),
+            "the closure path drops the 8-ulp false anchor"
+        )
+        XCTAssertEqual(
+            RoomClearanceClosureLimits.sanitizedChordAnchor(RoomClearanceCertifiedAnchor.reported(p(0.5, 0)), start, end),
+            p(0.5, 0),
+            "the just-on-chord anchor is kept by the closure path"
+        )
+        XCTAssertTrue(
+            RoomClearanceCertifiedAnchor.reported(p(0.5, 0)).isOnExactChord(start, end),
+            "the just-on-chord anchor stays on the exact chord"
+        )
+        let legs = [
+            Crosscut.Leg(from: falseAnchor, to: p(0.5, 1)),
+            Crosscut.Leg(from: p(0.5, 1), to: falseAnchor),
+        ]
+        for leg in legs {
+            for (first, second) in [(start, end), (end, start)] {
+                XCTAssertEqual(
+                    RoomClearanceClosureLimits.approachLeg(
+                        first,
+                        second,
+                        certifiedAnchor: anchor,
+                        legs: [leg],
+                        shapes: [],
+                        isInRoom: { _ in true }
+                    ),
+                    RoomClearanceClosureLimits.approachLeg(
+                        first,
+                        second,
+                        certifiedAnchor: nil,
+                        legs: [leg],
+                        shapes: [],
+                        isInRoom: { _ in true }
+                    ),
+                    "closure path, leg \(leg)"
+                )
+            }
+        }
+    }
+
+    /// The horizontal control above cannot reach the anchor, because `approachLeg` rejects a horizontal chord at its
+    /// `alongFirst != alongSecond` guard first. This tilted chord reaches it. The chord `(0,0)->(1,1)` misses the anchor
+    /// `(0.5, 0.5 + 8 ulp)` by 8 ulp, which is inside the 16-ulp allowance of commit 4a49d21. The exact chord crosses the leg
+    /// line `z` at `0.5`, before the leg origin, so neither leg order has an approach through the anchor.
+    func testTiltedAdversarialChordAnchorIsNotRetainedByTheClosureLimitPath() {
+        let falseAnchor = p(0.5, 0.5 + 8 * Double.ulpOfOne)
+        let anchor = RoomClearanceCertifiedAnchor.reported(falseAnchor)
+        let start = RoomClearanceEndpoint.stored(p(0, 0))
+        let end = RoomClearanceEndpoint.stored(p(1, 1))
+        XCTAssertNotEqual(
+            RoomClearanceExactPredicates.orientation(
+                RoomClearanceExactPoint(p(0, 0)),
+                RoomClearanceExactPoint(p(1, 1)),
+                RoomClearanceExactPoint(falseAnchor)
+            ),
+            0,
+            "the tilted false chord must miss its anchor exactly"
+        )
+        XCTAssertFalse(anchor.isOnExactChord(start, end), "the tilted false anchor is off the exact chord")
+        XCTAssertNil(
+            RoomClearanceClosureLimits.sanitizedChordAnchor(anchor, start, end),
+            "the closure path drops the tilted false anchor"
+        )
+        XCTAssertNil(
+            RoomClearanceClosureLimits.sanitizedChordAnchor(anchor, end, start),
+            "the closure path drops the tilted false anchor, reversed"
+        )
+        let legs = [
+            Crosscut.Leg(from: falseAnchor, to: p(0.5, 1)),
+            Crosscut.Leg(from: p(0.5, 1), to: falseAnchor),
+        ]
+        for leg in legs {
+            for (first, second) in [(start, end), (end, start)] {
+                let unanchored = RoomClearanceClosureLimits.approachLeg(
+                    first,
+                    second,
+                    certifiedAnchor: nil,
+                    legs: [leg],
+                    shapes: [],
+                    isInRoom: { _ in true }
+                )
+                XCTAssertNil(unanchored, "unanchored control, leg \(leg)")
+                XCTAssertEqual(
+                    RoomClearanceClosureLimits.approachLeg(
+                        first,
+                        second,
+                        certifiedAnchor: anchor,
+                        legs: [leg],
+                        shapes: [],
+                        isInRoom: { _ in true }
+                    ),
+                    unanchored,
+                    "tilted false anchor on the closure path, leg \(leg)"
+                )
+            }
+        }
+    }
+
+    /// The same anchored leg with the chord exactly through the anchor is a crossing at the leg origin. Its anchor is a
+    /// stored double on the stored chord, so exact membership admits it in both chord orders.
+    func testJustOnChordAnchorAtTheLegOriginIsACrossingInBothChordOrders() {
+        let onChordAnchor = p(0.5, 0)
+        let leg = Crosscut.Leg(from: onChordAnchor, to: p(0.5, 1))
+        XCTAssertEqual(Crosscut.crossedLeg(p(0, 0), p(1, 0), legs: [leg], anchor: onChordAnchor), 0, "just-on-chord control")
+        XCTAssertEqual(Crosscut.crossedLeg(p(1, 0), p(0, 0), legs: [leg], anchor: onChordAnchor), 0, "just-on-chord, reversed chord")
     }
 }

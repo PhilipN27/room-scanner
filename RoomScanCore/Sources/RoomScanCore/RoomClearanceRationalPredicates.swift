@@ -60,34 +60,6 @@ extension RoomClearanceRationalPoint {
         orientation(start, end, point) == 0 && dotSign(point, start, point, end) <= 0
     }
 
-    /// True when the stored `point` lies on the closed segment `start`-`end`, exactly or to within rounding. The exact test
-    /// decides first. Otherwise the point's perpendicular distance from the rounded chord, and the overshoot of its projection
-    /// past either end, must each be at most `16` units in the last place of the largest coordinate. That bound is far below
-    /// a genuine miss, such as the `1e-13` offset of a disclosed apex. A tie that is exact in the scene's own coordinates but
-    /// misses its rounded chord by a few units in the last place is still on the chord. Requires `start != end`.
-    static func isOnClosedSegmentWithinRounding(
-        _ point: Point,
-        _ start: RoomClearanceRationalPoint,
-        _ end: RoomClearanceRationalPoint
-    ) -> Bool {
-        if isOnClosedSegment(RoomClearanceRationalPoint(point), start, end) {
-            return true
-        }
-        let s = start.rounded
-        let e = end.rounded
-        let direction = RoomClearanceGeometry.subtract(e, s)
-        let length = RoomClearanceGeometry.length(direction)
-        guard length > 0 else {
-            return false
-        }
-        let scale = max(1, abs(point.x), abs(point.z), abs(s.x), abs(s.z), abs(e.x), abs(e.z))
-        let bound = 16 * Double.ulpOfOne * scale
-        let offset = RoomClearanceGeometry.subtract(point, s)
-        let perpendicular = abs(RoomClearanceGeometry.cross(direction, offset)) / length
-        let along = RoomClearanceGeometry.dot(direction, offset) / length
-        return perpendicular <= bound && along >= -bound && along <= length + bound
-    }
-
     /// The exact midpoint, `(a / a.d + b / b.d) / 2`, over the denominator `2 a.d b.d`.
     static func midpoint(_ a: RoomClearanceRationalPoint, _ b: RoomClearanceRationalPoint) -> RoomClearanceRationalPoint {
         RoomClearanceRationalPoint(

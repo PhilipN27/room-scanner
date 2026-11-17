@@ -7045,3 +7045,85 @@ Limits.
 3. C1 and C2 ran on the 10-test tree, before the tie-control test was added.
 4. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, `connector(through:)`, ThroughAnchor filter, length certification, global `lineHits`, or flat-family change.
 5. Full-suite runtime: 1069.2 s for 1118 tests. The feature sets no runtime cap.
+
+## 2026-11-17 — ArchViz Milestone 1 anchor chord membership fix, round 2 (`m1-route-anchor-chord-membership-fix`)
+
+Scope. Round-6 scrutiny at `2886c26` found blocker M1R6-B1. Commit `4a49d21` answered it with a 16-ulp fallback in anchor membership. Independent review shows that fallback admits a false terminal crossing. With chord `(0,0)->(1,0)`, anchor `(0.5, 8 ulp)`, and leg `(0.5, 8 ulp)->(0.5, 1)`, a trusted anchor returns a crossing. Exact unanchored terminal membership returns nil. This round removes every distance, projection, and ulp allowance. Legitimate construction ties are kept by proof, not by tolerance. The precondition is `4a49d21`, which stays unaccepted. No app, PBX, dependency, HostedService, Milestone 6, production big-number, or professional-boundary code changed.
+
+Design. An anchor now carries a proof of its chord (`RoomClearanceAnchorProof`):
+
+- `.reported`: the anchor is an exact stored-double point on the stored chord (`isOnClosedSegment`).
+- `.rational(first:second:)`: the anchor lies on the exact original rational closed chord. Non-unit and negative denominators are covered.
+- `.constructedLine`: the anchor was built on the exact construction direction, and an exact original-parameter closed-interval certificate places it on the original endpoint chord. A bare line or an `isConstructed` flag is not enough.
+
+Proofs are issued conservatively. A polygon/polygon ThroughAnchor with an authoritative endpoint may recover its opposite-ray partner exactly and then use `.rational`. Otherwise it uses `.reported`. A mixed storedVertex+computed ThroughAnchor never receives `.constructedLine`. Interior stationary, perpendicular, vertex-ray, and algebraic circle constructions may use `.constructedLine`. Rounded circle roots never produce rational provenance. Proof reaches `crossedLeg` and `ClosureLimits` only when endpoint resolution keeps the endpoints. Raw-point wrappers always use `.reported`. `certificateMargin` gains no authority.
+
+Changes (uncommitted until this entry is committed; SHA-256 prefixes shown).
+
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceAnchorProof.swift` (new), `33753e46…`. The proof enum, exact construction direction, line certificate, certified chord and anchor, and exact line-side helpers.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceCrosscut.swift`, `2b11ebaf…`. Certified anchor issuance, `crossedLeg(certifiedAnchor:)`, the raw-point wrapper, `throughAnchorLine`, and `circleEdgeLine`. Membership is checked against the stored chord.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceClosureLimits.swift`, `da8c149d…`. `sanitizedChordAnchor` checks the anchor once against the exact rational closed chord, before `connectorStation` and `zeroSignStation`.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceRationalPredicates.swift`, `955104f3…`. `isOnClosedSegmentWithinRounding` is removed, along with every ulp or distance allowance.
+- `RoomScanCore/Sources/RoomScanCore/RoomClearanceThroughAnchor.swift`, `ad505568…`, and `RoomClearanceCircleAnchor.swift`, `86b1dd29…`. Candidates carry endpoint records and edge parameters. Candidate values and the approximate ThroughAnchor filter are unchanged.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceAnchorChordMembershipTests.swift`, `3841982b…`, now 15 tests. `RoomScanCore/Tests/RoomScanCoreTests/RoomClearanceConstructedLineProofTests.swift` (new), `c3b28d86…`, 5 tests. `RoomClearanceAnchoredEndpointAccuracyTests.swift` and `RoomClearanceRationalProvenanceTests.swift` were updated for the candidate type and `.reported`. They gained no assertions.
+
+Tests added or changed.
+
+`RoomClearanceAnchorChordMembershipTests` (15 tests). The 11 tests from `4a49d21` remain. Their assertions are unchanged, except the tie case below.
+
+- `testChordThatMissesTheLegEndByRoundingStillDecidesTheTerminalWithItsExactProof`: renamed from `...StillDecidesTheTerminal`. It now supplies valid exact endpoint records, so the proof is explicit rather than assumed.
+- `testAdversarialChordAnchoredEightUlpsOffIsNotACrossingInAnyOrder`: the 8-ulp adversarial control, in both chord orders and both leg orders. Exact orientation is nonzero, `crossedLeg` returns nil, and the unanchored terminal control stays nil.
+- `testAdversarialChordAnchorIsNotRetainedByTheClosureLimitPath`: the closure path does not keep the false anchor. The sanitizer returns nil, and a just-on-chord anchor is kept.
+- `testTiltedAdversarialChordAnchorIsNotRetainedByTheClosureLimitPath`: chord `(0,0)->(1,1)`, anchor `(0.5, 0.5 + 8 ulp)`. It was added because a horizontal chord is rejected by `alongFirst != alongSecond` before the anchor is read, so the horizontal case alone cannot test the sanitizer.
+- `testJustOnChordAnchorAtTheLegOriginIsACrossingInBothChordOrders`: positive control for an anchor just on the chord at the leg origin.
+
+`RoomClearanceConstructedLineProofTests` (5 tests, new).
+
+- `testCircleEdgeConstructedLineDecidesTheStationCrossingInEveryOrder`: positive control for a circle/edge constructed line, in both orders.
+- `testThroughAnchorConstructedLineDecidesTheTerminalCrossingInEveryOrder`: positive control for a ThroughAnchor constructed line, in endpoint and leg orders.
+- `testMixedStoredAndComputedThroughAnchorNeverReceivesAConstructedLine`: a mixed stored and computed ThroughAnchor receives no line proof. Its exact partner lies on the opposite ray and in the closed edge.
+- `testSameLineProofOutsideTheOriginalChordIsRejected`: an anchor on the same line but outside the original closed interval gets no proof.
+- `testReboundEndpointWithdrawsTheConstructedLineProof`: the proof is withdrawn when an endpoint is replaced.
+
+The disclosed scene test, `testDisclosedApexCornerSceneReturnsExactInfimumsInEveryVariantAndBand`, asserts minimumCompliant 0.9144000000000898, warning 1.06680000000009, and optimal 1.21920000000009. It checks each value at 2e-15 in the four variants, across three bands (twelve cases).
+
+Red and development evidence.
+
+- Red control against `4a49d21` (`red-adversarial-4a49d21.log`): the adversarial controls ran 13 tests with 4 failures. The 16-ulp fallback admits the false crossing.
+- Two earlier development runs had failures, `green-chord-1.log` (2 failures) and `green-constructed-2.log` (2 failures). They were fixed before the final tree.
+
+Mutation controls. `run_mutations.py` in the readiness directory applied each control in place to a byte-verified snapshot of the final tree. It ran the filtered tests, restored the file, and checked the restored bytes. Baselines: the anchor, constructed-line, endpoint-accuracy, provenance, and closure-limit classes (`mut-r3-baseline-FA.log`), 58 executed, 0 failures. The same classes plus circle-route, radial-conflict, terminal-station, and seeded-differential classes (`mut-r3-baseline-FB.log`), 95 executed, 0 failures. The failure count is the XCTest total of failure reports, so one test with several failed assertions counts more than once.
+
+| Control | Rule changed | Executed | Failures | Failing tests | Restored byte-identically |
+| --- | --- | --- | --- | --- | --- |
+| M1 | `crossedLeg` uses the anchor without proof | 58 | 16 | adversarial 8-ulp, rounded-miss terminal, off-chord terminal, off-chord waypoint, circle-edge proof, same-line proof | yes |
+| M2 | `ClosureLimits` uses the raw anchor | 58 | 2 | `testOffChordAnchorDoesNotApproachAnOnLineEndpointBeyondTheLegOrigin` (both orders) | yes |
+| M3a | 16-ulp allowance in `crossedLeg` | 58 | 10 | adversarial 8-ulp, rounded-miss terminal, circle-edge, same-line | yes |
+| M3b | allowance in the `ClosureLimits` sanitizer | 58 | 3 | adversarial closure path, tilted closure path | yes |
+| M4 | every proof downgraded to `.reported` | 95 | 97 | 11 tests: disclosed matrix, exact-rational through-anchor, two circle-route, circle-edge, through-anchor, rebound, same-line, radial conflict, seeded differential, terminal station | yes |
+| M4b | no constructed-line proof issued | 58 | 4 | circle-edge, through-anchor, rebound, same-line | yes |
+| M5 | constructed line granted to a mixed ThroughAnchor (interior guard relaxed) | 58 | 1 | `testMixedStoredAndComputedThroughAnchorNeverReceivesAConstructedLine` | yes |
+| M6 | proof not withdrawn after endpoint replacement (chord-binding check removed) | 58 | 1 | `testReboundEndpointWithdrawsTheConstructedLineProof` | yes |
+| M7 | closed-interval certificate omitted | 58 | 4 | `testSameLineProofOutsideTheOriginalChordIsRejected` | yes |
+
+Every mutated run executed the same count as its baseline, so none is a filter or compile failure. Each mutated run exited 1 with failures, as expected. The restored file matched its snapshot byte for byte in every case.
+
+Earlier driver runs. The first run (`mutation-results.json`) used a 56-test baseline, before the tilted and mixed controls existed. There M3b and M5 recorded 0 failures, so they survived. The controls above were added, and the driver then ran on the final tree. A second run (`mutation-results-r2.json`) stopped at its baseline, because the mixed-control geometry produced no candidate, so no mutation ran. That geometry was corrected, and the third run (`mutation-results-r3.json`) is the valid one. Its results are in the table.
+
+Final-tree gates (after the last source and test edit; logs are in the readiness `logs/` directory, outside the repository):
+
+- `swift test` (full RoomScanCore, no pipe): 1127 executed, 0 failures, exit 0, 1097.3 s (`full-swift-test-r3.log`, XCTest summary at lines 2580 to 2582). The disclosed-scene test and the seeded differential test pass.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed` (`final-r3-scaffold.log`).
+- `python3 -B Scripts/verify_agent_guides.py`: PASS, 9 tracked guides, 0 findings, exit 0 (`final-r3-guides.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 120 tests OK, exit 0 (`final-r3-python.log`).
+- `git diff --check`: exit 0 (`final-r3-diff-check.log`).
+- Rerun after this entry was appended (the only later change is the log text): scaffold exit 0 (`post-log-scaffold.log`), Python 120 tests OK exit 0 (`post-log-python.log`), `git diff --check` exit 0 (`post-log-diff-check.log`).
+
+Limits.
+
+1. The public matrix does not catch M2. The disclosed horizontal chord is rejected by `alongFirst != alongSecond` before the anchor is read. Only the direct on-line endpoint control catches M2. The tilted closure control covers the sanitizer for a non-horizontal chord.
+2. M3b and M5 survived the first driver run. Their controls were strengthened and the full driver run was repeated on the final tree. The earlier survivors are recorded here rather than removed.
+3. Per-scene provenance was not traced for seeded scenes 4, 8, 10, and 15. The aggregated seeded differential test passes against its independent oracle, and M4 shows the test depends on proof.
+4. The exact-only experiment from the `4a49d21` round (91 failures) is not repeated here. The approach it tested is not the final fix.
+5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, Milestone 6, `connector(through:)`, approximate ThroughAnchor filter, length certification, global `lineHits`, or flat-family code changed.
+6. Full-suite runtime: 1097.3 s for 1127 tests. The feature sets no runtime cap.

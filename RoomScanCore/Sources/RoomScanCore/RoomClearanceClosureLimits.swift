@@ -111,6 +111,26 @@ enum RoomClearanceClosureLimits {
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool
     ) -> Int? {
+        approachLeg(
+            first,
+            second,
+            certifiedAnchor: anchor.map { .reported($0) },
+            legs: legs,
+            shapes: shapes,
+            isInRoom: isInRoom
+        )
+    }
+
+    /// `approachLeg` with a certified anchor. The anchor is sanitized once against the exact closed chord before either station
+    /// helper reads it, so an anchor without a valid proof is never trusted. See `isApproachable`.
+    static func approachLeg(
+        _ first: RoomClearanceEndpoint,
+        _ second: RoomClearanceEndpoint,
+        certifiedAnchor: RoomClearanceCertifiedAnchor?,
+        legs: [RoomClearanceCrosscut.Leg],
+        shapes: [RoomClearanceShape],
+        isInRoom: (Point) -> Bool
+    ) -> Int? {
         for (index, leg) in legs.enumerated() where !isStrictlySameSide(first, second, leg: leg) {
             let alongFirst = Geometry.dot(Geometry.subtract(first.point, leg.origin), leg.direction)
             let alongSecond = Geometry.dot(Geometry.subtract(second.point, leg.origin), leg.direction)
@@ -122,12 +142,22 @@ enum RoomClearanceClosureLimits {
                 leg: leg,
                 shapes: shapes,
                 isInRoom: isInRoom,
-                anchor: anchor
+                anchor: certifiedAnchor
             ) {
                 return index
             }
         }
         return nil
+    }
+
+    /// The anchor that the closure stations may use for the chord `first`-`second`: its point when its proof places it on the
+    /// exact closed chord, or nil. Rounding never admits it. A certified anchor is sanitized once here, before the stations.
+    static func sanitizedChordAnchor(
+        _ anchor: RoomClearanceCertifiedAnchor?,
+        _ first: RoomClearanceEndpoint,
+        _ second: RoomClearanceEndpoint
+    ) -> Point? {
+        anchor.flatMap { $0.isOnExactChord(first, second) ? $0.point : nil }
     }
 
     /// True when the stored chord of a strictly opposite connector crosses the leg inside its closed extent, decided
@@ -236,7 +266,8 @@ enum RoomClearanceClosureLimits {
             alongSecond: second.along,
             leg: leg,
             shapes: shapes,
-            isInRoom: isInRoom
+            isInRoom: isInRoom,
+            anchor: nil
         )
     }
 
@@ -289,7 +320,7 @@ enum RoomClearanceClosureLimits {
         leg: RoomClearanceCrosscut.Leg,
         shapes: [RoomClearanceShape],
         isInRoom: (Point) -> Bool,
-        anchor: Point? = nil
+        anchor: RoomClearanceCertifiedAnchor?
     ) -> Bool {
         let low = max(min(alongFirst, alongSecond), 0)
         let high = min(max(alongFirst, alongSecond), leg.length)
@@ -299,11 +330,9 @@ enum RoomClearanceClosureLimits {
         // The chord's exact points decide every side. A rational crossing is never classified by its rounded double.
         let firstChord = first.exactPoint
         let secondChord = second.exactPoint
-        // The anchor is trusted only when the exact chord passes through it, or within rounding of it. An anchor the chord
-        // misses by a real offset is dropped once here, so neither station helper reads it, and the chord's endpoints decide.
-        let chordAnchor = anchor.flatMap {
-            RoomClearanceRationalPoint.isOnClosedSegmentWithinRounding($0, firstChord, secondChord) ? $0 : nil
-        }
+        // The anchor is sanitized once, against the exact closed chord, before either station helper reads it. An anchor
+        // without a valid proof is dropped here, so the chord's endpoints decide. Rounding never admits it.
+        let chordAnchor = sanitizedChordAnchor(anchor, first, second)
         guard projectsOntoLegExactly(firstChord, secondChord, alongFirst: alongFirst, alongSecond: alongSecond, leg: leg) else {
             return false
         }

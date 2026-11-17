@@ -44,6 +44,17 @@ enum RoomClearanceCircleAnchor {
 
     /// Every chord through `anchor` from `circle` to `edge`, from the stationary points and breakpoints of the family.
     static func edgeCandidates(anchor: Point, circle: Circle, edge: (Point, Point)) -> [(Point, Point)] {
+        edgeRoots(anchor: anchor, circle: circle, edge: edge).map { ($0.circle, $0.edge) }
+    }
+
+    /// `edgeCandidates` with the root that each chord uses. `isFar` is true when the circle point is the far root along the
+    /// chord's direction from the anchor, so an exact certificate can decide its side. `parameter` is the edge parameter of
+    /// `edge`, so the exact edge point is `edge.0 + parameter (edge.1 - edge.0)` and the chord's direction is exact.
+    static func edgeRoots(
+        anchor: Point,
+        circle: Circle,
+        edge: (Point, Point)
+    ) -> [(circle: Point, edge: Point, isFar: Bool, parameter: Double)] {
         let span = Geometry.subtract(edge.1, edge.0)
         guard Geometry.length(span) > tolerance, isOffBoundary(anchor, circle) else {
             return []
@@ -85,16 +96,22 @@ enum RoomClearanceCircleAnchor {
                 parameters.insert(root)
             }
         }
-        var result: [(Point, Point)] = []
+        var result: [(circle: Point, edge: Point, isFar: Bool, parameter: Double)] = []
         for parameter in parameters.sorted() where parameter >= 0 && parameter <= 1 {
             let end = pointOn(edge, parameter)
-            result += edgeChords(anchor: anchor, circle: circle, end: end)
+            result += edgeChords(anchor: anchor, circle: circle, end: end, parameter: parameter)
         }
         return result
     }
 
-    /// The chords from `anchor` to the circle on the far side, with the edge endpoint `end` on the other side.
-    private static func edgeChords(anchor: Point, circle: Circle, end: Point) -> [(Point, Point)] {
+    /// The chords from `anchor` to the circle on the far side, with the edge endpoint `end` on the other side. The near root
+    /// is `sigma = -1` and the far root is `sigma = +1`, as in the stationary condition above.
+    private static func edgeChords(
+        anchor: Point,
+        circle: Circle,
+        end: Point,
+        parameter: Double
+    ) -> [(circle: Point, edge: Point, isFar: Bool, parameter: Double)] {
         let q = Geometry.subtract(end, anchor)
         let distance = Geometry.length(q)
         guard distance > tolerance, distance.isFinite else {
@@ -108,11 +125,16 @@ enum RoomClearanceCircleAnchor {
         guard let discriminant = clamped(along * along - kappa * distance * distance, magnitude: magnitude) else {
             return []
         }
-        var result: [(Point, Point)] = []
+        var result: [(circle: Point, edge: Point, isFar: Bool, parameter: Double)] = []
         for sigma in [1.0, -1.0] {
             let t = (-along - sigma * discriminant.squareRoot()) / distance
             if t.isFinite, t > 0 {
-                result.append((Geometry.subtract(anchor, Geometry.scale(direction, t)), end))
+                result.append((
+                    circle: Geometry.subtract(anchor, Geometry.scale(direction, t)),
+                    edge: end,
+                    isFar: sigma > 0,
+                    parameter: parameter
+                ))
             }
         }
         return result
