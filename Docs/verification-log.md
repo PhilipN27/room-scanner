@@ -7103,12 +7103,15 @@ Mutation controls. `run_mutations.py` in the readiness directory applied each co
 | M4 | every proof downgraded to `.reported` | 95 | 97 | 11 tests: disclosed matrix, exact-rational through-anchor, two circle-route, circle-edge, through-anchor, rebound, same-line, radial conflict, seeded differential, terminal station | yes |
 | M4b | no constructed-line proof issued | 58 | 4 | circle-edge, through-anchor, rebound, same-line | yes |
 | M5 | constructed line granted to a mixed ThroughAnchor (interior guard relaxed) | 58 | 1 | `testMixedStoredAndComputedThroughAnchorNeverReceivesAConstructedLine` | yes |
+| M5b | constructed line granted to every ThroughAnchor candidate (guard reduced to finiteness), including the mixed candidate | 58 | 1 | `testMixedStoredAndComputedThroughAnchorNeverReceivesAConstructedLine` only; the public disclosed matrix stays green | yes |
 | M6 | proof not withdrawn after endpoint replacement (chord-binding check removed) | 58 | 1 | `testReboundEndpointWithdrawsTheConstructedLineProof` | yes |
 | M7 | closed-interval certificate omitted | 58 | 4 | `testSameLineProofOutsideTheOriginalChordIsRejected` | yes |
 
 Every mutated run executed the same count as its baseline, so none is a filter or compile failure. Each mutated run exited 1 with failures, as expected. The restored file matched its snapshot byte for byte in every case.
 
 Earlier driver runs. The first run (`mutation-results.json`) used a 56-test baseline, before the tilted and mixed controls existed. There M3b and M5 recorded 0 failures, so they survived. The controls above were added, and the driver then ran on the final tree. A second run (`mutation-results-r2.json`) stopped at its baseline, because the mixed-control geometry produced no candidate, so no mutation ran. That geometry was corrected, and the third run (`mutation-results-r3.json`) is the valid one. Its results are in the table.
+
+Added control run. A fourth driver run (`mutation-results-r4.json`, logs `mut-r4-*`) reran both baselines on the final tree and applied M5b. Baselines: FA 58 executed, 0 failures; FB 95 executed, 0 failures. M5b: 58 executed, 1 failure, restored byte-identically. The contract's expectation that M5b fails the public disclosed matrix is not met. See limit 7.
 
 Final-tree gates (after the last source and test edit; logs are in the readiness `logs/` directory, outside the repository):
 
@@ -7127,3 +7130,4 @@ Limits.
 4. The exact-only experiment from the `4a49d21` round (91 failures) is not repeated here. The approach it tested is not the final fix.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, Milestone 6, `connector(through:)`, approximate ThroughAnchor filter, length certification, global `lineHits`, or flat-family code changed.
 6. Full-suite runtime: 1097.3 s for 1127 tests. The feature sets no runtime cap.
+7. Public matrix and the mixed grant. The contract expects that granting `.constructedLine` to the disclosed mixed stored/computed ThroughAnchor fails the public disclosed matrix. M5b shows that is not the case. The matrix stays green (`testDisclosedApexCornerSceneReturnsExactInfimumsInEveryVariantAndBand` is not in the failure list), so the disclosed answers do not depend on that proof. Only the mixed unit control catches the grant. I did not add a control that forces the matrix red, because the matrix asserts the exact infimums and they still hold under the grant.
