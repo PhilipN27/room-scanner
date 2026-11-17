@@ -7131,3 +7131,149 @@ Limits.
 5. Evidence tier: macOS SwiftPM XCTest, RoomScanCore only. No app, PBX, Simulator, device, hosted, or professional-boundary evidence. No dependency, HostedService, Milestone 6, `connector(through:)`, approximate ThroughAnchor filter, length certification, global `lineHits`, or flat-family code changed.
 6. Full-suite runtime: 1097.3 s for 1127 tests. The feature sets no runtime cap.
 7. Public matrix and the mixed grant. The contract expects that granting `.constructedLine` to the disclosed mixed stored/computed ThroughAnchor fails the public disclosed matrix. M5b shows that is not the case. The matrix stays green (`testDisclosedApexCornerSceneReturnsExactInfimumsInEveryVariantAndBand` is not in the failure list), so the disclosed answers do not depend on that proof. Only the mixed unit control catches the grant. I did not add a control that forces the matrix red, because the matrix asserts the exact infimums and they still hold under the grant.
+
+## 2026-11-17, Milestone 1 user-testing Core checkpoint
+
+Scope: production tree `1483779`, followed by three test-only files, with no production,
+dependency, PBX, fixture, hosted, or professional-boundary changes. This is not
+Milestone 1 acceptance. Six serial flow validators assessed all 30 `VAL-CORE-*`
+assertions through their designated real Core/store XCTest surfaces.
+
+Environment: macOS 26.3.1 (a), build 25D771280a; Xcode 26.3 (17C529);
+Apple Swift 6.2.4; iOS/Simulator SDK 26.2 and installed iOS runtime 26.3.1.
+Only one native validator ran at a time. All generated output is under
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/user-testing-m1-r1-53efc3b5/`.
+The original four untracked specification/guide inputs were preserved.
+
+Existing checks and fresh results:
+
+- Initial complete `swift test --scratch-path <round-root>/core-build`: 1,127 tests,
+  zero failures/skips; 1,098.525 XCTest seconds, 1,134.811 wall seconds, 32.70-second
+  fresh build (`swift-test.log`). Existing suites also ran in focused flow groups.
+- Final complete `/usr/bin/time -p swift test --scratch-path <round-root>/core-build`
+  after all new tests: 1,138 tests, zero failures/skips, exit 0; 1,105.613 XCTest
+  seconds and 1,107.86 wall seconds (`swift-test-final.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`,
+  248.99 wall seconds (`scaffold.log`). A prior ancillary 60-second flow attempt
+  timed out without a result; it is not passing evidence.
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0; 9 guides, 57 recognized
+  commands, 3 links, 45 references, zero findings (`guides.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0; 120 tests
+  in 38.404 seconds, OK (`python-tests.log`). Simulator selector self-test passed.
+- Fresh Xcode package resolution passed in 8.61 seconds. The unsigned generic iOS
+  build passed in 35.84 seconds and the current Slice 6 compiled-app inspector
+  passed, including its forbidden-marker control. One shared Simulator
+  `build-for-testing` passed in 38.32 seconds (`resolve-packages.log`,
+  `unsigned-build.log`, `compiled-app-inspection.json`, `build-for-testing.log`).
+- The app/test build retains existing Swift 6-mode migration, unused-result and
+  AppIntents metadata warnings. No warning was hidden by changing compiler options.
+  There is no configured native lint command.
+
+New validation-only tests, all passing on their first execution:
+
+- `RoomClearanceContractCoverageTests.swift`: six methods and 24 final runtime
+  snapshots cover angled fixture route IDs, all three turning-location matrices,
+  a non-axis verification bench at exact 42/48-inch minima and positive/negative
+  neighbors, and clear/colliding single/double refrigerator sweeps. Final focused
+  run: six passed, 7.293 XCTest seconds / 11.588 wall seconds.
+- `RoomArchitecturalTransientContractTests.swift`: four methods exercise actual
+  unit, layer-visibility, camera/navigation and discard APIs against reloaded
+  head/history/scene/package bytes, with 36 unchanged-state rows and two explicit
+  Save controls. Final focused filter, including three existing callback/camera
+  methods: seven passed in 0.507 XCTest seconds / 3.90 wall seconds.
+- `RoomArchitecturalTracedOpeningContractTests.swift`: one method checks calibrated
+  wall/opening coordinates, one expected-head child, immutable parent bytes,
+  discard, invalid placement and stale rejection. One passed in 0.072 XCTest
+  seconds / 5.98 wall seconds. The derived width is `0.9144000000000001 m`,
+  checked against the independent `0.9144 m` oracle at `1e-12 m`, not claimed
+  bit-exact. Opaque UTF-8 underlay carriers are not app-decoded media.
+
+Contract outcome at this checkpoint: 26 pass, one fail, three blocked.
+
+- `VAL-CORE-012` fails its explicit content-addressing clause: the existing store
+  has immutable caller-ID-addressed revision directories and expected-head
+  compare-and-swap, not digest-addressed revision content. Its CAS, manifest-last
+  and reader-consistency controls pass; those do not waive the separate clause.
+- `VAL-CORE-007` and `VAL-CORE-009` remain blocked on the unavailable app
+  PDF/PNG/JPEG underlay decoder/import and explicit non-LiDAR authoring
+  capability/guidance boundary. The available Core calibration/traced-opening
+  operations pass and are not substituted for the missing app adapter.
+- `VAL-CORE-015` remains blocked on unavailable architectural ghost, session laser,
+  Studio selection/overlay and in-progress gesture/session cancellation controls.
+  Actual existing Core transient APIs pass; legacy viewer layers are not relabeled
+  as the missing Studio functionality.
+
+The seeded route oracles retain six logarithmic-shallow, five near-alignment and
+one seeded inconclusive cases. These are explicit evidence limits, not XCTest
+failures/skips or independently established passes for those cases. No historical
+mutation was rerun or relabeled fresh. Full iPhone/iPad scheme and attachment
+results are recorded in a subsequent dated checkpoint, not inferred here from
+the successful builds. Physical-device, LiDAR, provider, performance and
+third-party-consumer approval remain outside this evidence tier.
+
+## 2026-11-17, Milestone 1 user-testing device and handoff checkpoint
+
+Continuation of the Core checkpoint above, using the same external round root
+and shared test build. This round is **not accepted**: 26 contract assertions pass,
+`VAL-CORE-012` fails, and `VAL-CORE-007`, `VAL-CORE-009` and `VAL-CORE-015`
+remain blocked. No contract or production behavior was changed to obtain a pass.
+
+The full, unfiltered iPhone 17 Pro scheme on dynamically selected iOS Simulator
+26.3.1 (23D8133) passed, exit 0. Exact flags below use `$iphone_destination` for
+the selector's discovered destination and `$round_root` for the external evidence
+root already recorded above:
+
+```sh
+/usr/bin/time -p xcodebuild -project RoomScanStudio.xcodeproj \
+  -scheme RoomScanStudio -destination "$iphone_destination" \
+  -derivedDataPath "$round_root/xcode-derived" \
+  -resultBundlePath "$round_root/iphone.xcresult" \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test-without-building
+```
+
+- A 9,000-second command budget was used, without test filters. Wall time was
+  4,435.63 seconds. App XCTest: 354 passed in 328.584 seconds. XCUITest:
+  58 total, 57 passed, one skipped, zero failed, in 4,051.968 seconds.
+- Overall result: 412 total, 411 passed, zero failed, one accepted conditional
+  `testTrashIncreaseContrastKeepsListOrderAndDetailLegible` skip because Increase
+  Contrast was off. This is not fresh Increase Contrast visual evidence.
+- `testEditorSaveCreatesOneEditAndCancelLeavesHeadUnchanged` passed through the
+  actual legacy editor UI. Guest launch/composition and local scan/save/view/edit/
+  export/import boundary tests also passed. These do not prove the missing
+  architectural transient controllers or media-import adapter.
+- Raw evidence: `iphone-test.log`, `iphone.xcresult`, `iphone-summary.json` and
+  `iphone-tests.json`. Attachment export retained 285 attachments across 78 test
+  entries in `iphone-attachments/manifest.json`.
+- The first attachment export exited 64 when parallel `xcresulttool` operations
+  raced to materialize `database.sqlite3`. A serial export retry exited 0.
+  Both logs are retained. This was export-tool setup friction, not a failed test.
+  Future summary/tree/export operations against one result bundle must be serial.
+- Actual visual review covered ten original PNG attachments, plus three original
+  accessibility order/frame text attachments. Exact manifest bindings and
+  observations are in `iphone-attachment-review.json`. Reviewed states include
+  default/accessibility semantic view, quality coaching/review, XXXL Trash and
+  backup controls, dark Trash detail, and numbered end-to-end steps 07 and 18.
+  Recorded filter/backup targets exceed 44 by 44 points; the Trash detail order is
+  banner, Restore, Delete. Frames come from separately scrolled states, not a
+  claim that all content is visible at once.
+- Visual limitations remain explicit: accessibility-size semantic strips show
+  partial off-viewport labels, and very large coaching text extends under the
+  navigation area. Existing reachability tests do not establish unobstructed
+  all-content layout, numeric contrast conformance, or a manual VoiceOver pass.
+  These are existing legacy surfaces, not future architectural Studio UI.
+
+The iPad lane and its attachment review were **not started** after the host's
+low-disk stop-writers warning (93% full, approximately 15.7 GB free). No alternate
+host is available to this worker. The complete two-family milestone gate remains
+incomplete and must resume on a suitable host; historical iPad results are not
+substituted. No unrelated artifacts, caches, user files or Simulators were
+deleted. Both mission-owned Simulators were confirmed Shutdown at handoff.
+
+The existing `python3 -B Scripts/verify_slice4_static_controls.py` additionally
+passed both guest-network and structured-secret scanner positive controls,
+exit 0. Its unsafe URLSession input is injected in memory; no production file
+was mutated. No service, account, port or browser session was needed.
+The mission synthesis and validation state retain all four non-passing contract
+outcomes. Physical-device, real-provider, sharing-consumer, hardware-rendering,
+performance and release approval remain unverified.
