@@ -202,7 +202,7 @@ public enum RoomNeutralPolygonExtrusion {
         }
     }
 
-    private static func requireValidFootprint(_ footprint: RoomArchitecturalFootprint) throws {
+    static func requireValidFootprint(_ footprint: RoomArchitecturalFootprint) throws {
         // Count first: the shared validator compares every hole edge with every other, which is quadratic.
         let totalCorners = footprint.polygonCorners.count
             + footprint.holes.reduce(0) { $0 + $1.polygonCorners.count }
@@ -218,7 +218,7 @@ public enum RoomNeutralPolygonExtrusion {
 
     /// Drops corners that lie on the segment between their neighbors. They add no area, and a wall
     /// could not match an edge that skips them.
-    private static func withoutStraightCorners(
+    static func withoutStraightCorners(
         _ ring: [RoomArchitecturalPlanPoint]
     ) -> [RoomArchitecturalPlanPoint] {
         var current = ring
@@ -250,11 +250,11 @@ public enum RoomNeutralPolygonExtrusion {
         return current
     }
 
-    private static func counterclockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
+    static func counterclockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
         RoomArchitecturalPlanGeometry.doubledSignedArea(ring) < 0 ? Array(ring.reversed()) : ring
     }
 
-    private static func clockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
+    static func clockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
         RoomArchitecturalPlanGeometry.doubledSignedArea(ring) > 0 ? Array(ring.reversed()) : ring
     }
 }

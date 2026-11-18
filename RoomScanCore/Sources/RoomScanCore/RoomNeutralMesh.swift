@@ -6,6 +6,7 @@ public enum RoomNeutralMeshError: Error, Equatable, Sendable {
     case degenerateGeometry(name: String)
     case nonFiniteValue(name: String)
     case invalidMesh(name: String, reason: String)
+    case limitExceeded(name: String)
 }
 
 /// One contiguous index range bound to one material slot.
