@@ -7277,3 +7277,111 @@ was mutated. No service, account, port or browser session was needed.
 The mission synthesis and validation state retain all four non-passing contract
 outcomes. Physical-device, real-provider, sharing-consumer, hardware-rendering,
 performance and release approval remain unverified.
+
+## 2026-11-18, Milestone 1 corrected Core/store user-testing checkpoint
+
+This is a dated reconciliation, not a rewrite of the raw November 17 outcome.
+The orchestrator's independent source-document reviews removed agent-added
+app/UI and digest-naming clauses from `VAL-CORE-007`, `VAL-CORE-009`,
+`VAL-CORE-012`, and `VAL-CORE-015`. App media decoding/import/guidance and
+Studio ghost, laser, overlay, selection and gesture behavior retain their later
+Milestone 3/4 assertions. Revision/staging identifiers remain opaque. No
+production storage rewrite or acceptance waiver was implemented.
+
+At implementation/test HEAD `402aa7f`, one serial flow freshly executed 44
+existing Core/store XCTest methods, all passed, zero failures/skips. It wrote
+no repository source, tests, fixtures, PBX, or dependencies. The commands below
+ran from the worktree with a fresh external `--scratch-path` at
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/user-testing-m1-r2-a932d4db/core-build`.
+Evidence is under that same round root's `corrected-core/`:
+
+- Calibration/authoring filter
+  `RoomArchitecturalUnderlayTests|LocalRoomProjectStoreBlueprintTests|RoomArchitecturalTracedOpeningContractTests`:
+  24 passed, exit 0, 0.607 XCTest seconds / 41.00 wall seconds, including a
+  36.44-second fresh build (`01-calibration-authoring.log`).
+- Focused expected-head CAS, staged-reader/fault, declared evidence-digest,
+  same-process transaction and registration controls: 13 passed, exit 0,
+  1.264 XCTest seconds / 2.09 wall seconds (`02-cas-integrity.log`).
+- `RoomArchitecturalTransientContractTests` and existing duplicate/concurrent
+  completion plus explicit-camera-save controls: seven passed, exit 0,
+  0.531 XCTest seconds / 1.17 wall seconds (`03-transient-granularity.log`).
+
+All four corrected assertions now pass through real Core/store APIs. PDF,
+PNG and JPEG calibration residuals were respectively `(0,0)`,
+`(0,4.440892098500626e-16)` and `(0,0)` meters, within the existing `1e-12 m`
+mapping oracle; the PNG mapping is not claimed bit-exact. All source kinds
+round-trip through the Core scene codec; actual staged store resources use
+opaque PNG/JPEG-named synthetic carriers, not decodable media. Freehand and
+calibrated tracing independently create capture-free scenes, and the traced
+opening test checks canonical geometry, immutable parent bytes, discard,
+invalid-host and stale-head outcomes.
+
+The real store tests confirm complete-child staged promotion, manifest-last
+ordering, unchanged parents/evidence, stale rejection, and consistent locked
+readers. This is same-process store-lock evidence, not distributed or
+cross-process safety. Actual Core unit/navigation/visibility/discard operations
+preserve head/history/scene/package bytes. An explicit named-camera Save creates
+one child; sequential and four-way concurrent callbacks create no duplicate.
+Legacy viewer visibility is not relabeled as Studio ghost state or laser tape.
+The existing deprecated-delete and unused-result compiler warnings remain.
+
+The detailed method/input/negative-control report is the mission artifact
+`validation/milestone-1/user-testing/flows/corrected-core-r2-a932d4db.json`;
+runtime observations and exact commands are retained in the external evidence
+directory. No new tests or source mutations were written/run this round.
+The prior 26 unaffected assertion passes, complete 1,138-test Core gate,
+non-device native gate and full iPhone 412-total/411-pass/one-accepted-skip lane
+remain explicitly reused, not newly executed. The raw 26/1/3 round-1 report
+remains unchanged as `synthesis-round-1.json`, with all six original flow reports.
+
+The full fresh iPad lane and attachment review remain mandatory and are not
+claimed by this Core checkpoint. Disk is restored (36 GiB free at startup),
+but fresh discovery unexpectedly found no installed Simulator runtime or
+devices. The preserved shared test build is valid and unfiltered; runtime
+restoration and the actual device-lane outcome are recorded separately.
+
+## 2026-11-18, Milestone 1 resumed iPad gate infrastructure blocker
+
+The fresh full iPad scheme was **not invoked** and no iPad result or attachment
+review is claimed. This is an infrastructure blocker, not a failing product
+test. The corrected Core/store checkpoint above remains valid: all 30 Core
+assertions pass, four freshly reevaluated and 26 reused. Milestone 1 user
+testing still cannot be accepted because its required two-family gate is
+incomplete.
+
+- Fresh `python3 -B Scripts/select_simulators.py --github-output <round-root>/simulators.txt`
+  exited 2: no available iOS runtime contains both an iPhone and an iPad.
+  `xcrun simctl list devices --json` returned `{"devices":{}}`;
+  `xcrun simctl list runtimes --json` returned `{"runtimes":[]}`; and
+  `xcrun simctl runtime list --json` returned `{}` (all three commands exit 0).
+  Xcode remains 26.3 (17C529), with iOS/Simulator 26.2 SDKs. Those SDKs do not
+  supply the missing bootable runtime. No usable local runtime image remained
+  in the inspected CoreSimulator image/profile/volume locations.
+- The preserved round-1 shared build passed a new bounded plist/Mach-O/source
+  compatibility check (`shared-build-check.json`, exit 0). Both complete scheme
+  test targets remain unskipped, there are no filters, all host/test arm64
+  executables exist, and relevant source/test/PBX/configuration/package inputs
+  are unchanged. This does not prove a test executed.
+- The coordinator attempted the official
+  `xcodebuild -downloadPlatform iOS -buildVersion 26.3.1 -architectureVariant arm64`.
+  It found the correct 23D8133 image (8.39 GB). At
+  `2026-11-18T00:23:26.438Z`, the host issued a new stop-writers directive at
+  85% capacity, 33.6 GB free. The owned download process tree was stopped with
+  SIGTERM; the automatic terminal event confirms that signal. Last retained
+  progress was 20.8%, 1.75 GB. `runtime-restore.log` is diagnostic-only, not an
+  installed runtime or a native test result.
+- No new native lane or agent was started after that directive. No unrelated
+  output, cache, user file or Simulator was deleted. No Simulator was created
+  or booted, and no browser, account, service or listening port was used.
+  Final process observation found no owned native writer. All six existing
+  protected-input hashes still matched.
+
+The mission report `flows/ipad-gate-r2-a932d4db.json` retains command outcomes
+and source tool-log bindings; `synthesis.json` reports an incomplete native
+gate without changing the preserved raw round-1 26/1/3 report or its iPhone
+attachments. The next coordinator needs an explicitly suitable host, a
+bootable runtime and dynamically selected iPad, then the complete unfiltered
+scheme with at least 6,000 seconds (planned 9,000), serial testing and serial
+`xcresulttool` operations, followed by actual attachment review. Neither the
+planned command nor historical iPad results count as execution. No app-media,
+Studio-controller, physical-device, performance or release approval is added.
