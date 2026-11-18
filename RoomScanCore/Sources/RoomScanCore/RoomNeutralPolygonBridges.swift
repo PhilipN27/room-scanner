@@ -24,7 +24,8 @@ struct RoomNeutralPolygonRing: Equatable {
 /// lies inside the footprint, crosses or touches no edge, and runs along no edge at either end. A
 /// bridge that runs along an edge leaves a flat corner, and a vertex that touches another edge would
 /// hide a vertex from ear clipping. A ring vertex may take more than one bridge. The bridge then
-/// attaches to the copy whose interior angle contains it.
+/// attaches to the copy whose interior angle contains it. Turns use the same flat-band predicate as
+/// the triangulator, so the planner and the clipper never disagree about a corner.
 enum RoomNeutralPolygonBridges {
     /// Returns the merged ring as global indices, with each hole spliced in after its bridge end. Holes
     /// join in the order of their leftmost vertex, so the result does not depend on declaration order.
@@ -119,7 +120,7 @@ private struct Planner {
                 if isOnLine(points[other], start, end) {
                     return nil
                 }
-            } else if RoomArchitecturalPlanGeometry.segmentsTouchOrCross(start, end, points[first], points[second]) {
+            } else if segmentsTouch(start, end, points[first], points[second]) {
                 return nil
             }
         }
@@ -158,26 +159,56 @@ private struct Planner {
         return turn(vertex, target, previous) < 0 || turn(vertex, next, target) < 0
     }
 
-    /// Twice the signed area of a, b, c in the plan. Negative for a counterclockwise turn at b.
+    /// Turn sign at `b`, the same predicate ear clipping uses. Negative for a counterclockwise turn.
     private func turn(
         _ a: RoomArchitecturalPlanPoint,
         _ b: RoomArchitecturalPlanPoint,
         _ c: RoomArchitecturalPlanPoint
-    ) -> Double {
-        (b.z - a.z) * (c.x - b.x) - (b.x - a.x) * (c.z - b.z)
+    ) -> Int {
+        -RoomNeutralPolygonTriangulator.turnSign(a, b, c)
     }
 
+    /// True when the closed segments `start`-`end` and `first`-`second` share any point. A touch at a
+    /// flat endpoint counts, because a vertex that touches an edge would hide it from ear clipping.
+    private func segmentsTouch(
+        _ start: RoomArchitecturalPlanPoint,
+        _ end: RoomArchitecturalPlanPoint,
+        _ first: RoomArchitecturalPlanPoint,
+        _ second: RoomArchitecturalPlanPoint
+    ) -> Bool {
+        let o1 = RoomNeutralPolygonTriangulator.turnSign(start, end, first)
+        let o2 = RoomNeutralPolygonTriangulator.turnSign(start, end, second)
+        let o3 = RoomNeutralPolygonTriangulator.turnSign(first, second, start)
+        let o4 = RoomNeutralPolygonTriangulator.turnSign(first, second, end)
+        if o1 * o2 < 0 && o3 * o4 < 0 {
+            return true
+        }
+        return (o1 == 0 && isWithinBox(first, start, end))
+            || (o2 == 0 && isWithinBox(second, start, end))
+            || (o3 == 0 && isWithinBox(start, first, second))
+            || (o4 == 0 && isWithinBox(end, first, second))
+    }
+
+    /// True when `point` lies within the bounding box of `start` and `end`, which for a flat point means on the segment.
+    private func isWithinBox(
+        _ point: RoomArchitecturalPlanPoint,
+        _ start: RoomArchitecturalPlanPoint,
+        _ end: RoomArchitecturalPlanPoint
+    ) -> Bool {
+        point.x >= min(start.x, end.x) && point.x <= max(start.x, end.x)
+            && point.z >= min(start.z, end.z) && point.z <= max(start.z, end.z)
+    }
+
+    /// True when `point` is flat on the line through `start` and `end`. A degenerate line counts as on it.
     private func isOnLine(
         _ point: RoomArchitecturalPlanPoint,
         _ start: RoomArchitecturalPlanPoint,
         _ end: RoomArchitecturalPlanPoint
     ) -> Bool {
-        let length = RoomArchitecturalPlanGeometry.distance(start, end)
-        guard length > 0 else {
+        guard start != end else {
             return true
         }
-        let offLine = abs(RoomArchitecturalPlanGeometry.cross(start, end, point)) / length
-        return offLine <= RoomArchitecturalPlanGeometry.lengthTolerance
+        return RoomNeutralPolygonTriangulator.turnSign(start, end, point) == 0
     }
 
     private func leftmost(_ ring: RoomNeutralPolygonRing) -> Int {

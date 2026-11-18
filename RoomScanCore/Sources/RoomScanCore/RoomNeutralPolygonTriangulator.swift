@@ -4,16 +4,39 @@ import Foundation
 ///
 /// `RoomNeutralPolygonBridges` chooses one bridge per hole. Each bridge splices its hole into the
 /// contour, so the result is one ring. The ring is then clipped one ear at a time. The clipping
-/// follows the public-domain earcut design without its spatial index. Every decision is a sign test
-/// on the input coordinates, so equal input always yields equal triangles. Clipping first treats areas
-/// within `areaTolerance` as flat, which absorbs rounding in nearly collinear corners. When that pass
-/// cannot finish, the exact-sign pass runs. Each result is checked before it is returned.
+/// follows the public-domain earcut design without its spatial index. Every decision is a sign from
+/// `turnSign`, which treats a turn flat to within `flatRelativeTolerance` as zero. Stored coordinates
+/// carry rounding, so two corners that were meant to be collinear must not leave a sliver triangle.
+/// Every sign test uses that one predicate, so equal input always yields equal triangles. Each result
+/// is checked before it is returned.
 enum RoomNeutralPolygonTriangulator {
+    /// A turn is flat when its doubled area is within this fraction of the product of its two edge
+    /// lengths. That is about a micrometer of deviation across a meter, far above double rounding.
+    static let flatRelativeTolerance = 1e-9
+
+    /// Sign of the turn `a`, `b`, `c`: +1 counterclockwise, -1 clockwise, and 0 when flat.
+    static func turnSign(
+        _ a: RoomArchitecturalPlanPoint,
+        _ b: RoomArchitecturalPlanPoint,
+        _ c: RoomArchitecturalPlanPoint
+    ) -> Int {
+        let ux = b.x - a.x
+        let uz = b.z - a.z
+        let vx = c.x - a.x
+        let vz = c.z - a.z
+        let doubled = ux * vz - uz * vx
+        let scale = (ux * ux + uz * uz).squareRoot() * (vx * vx + vz * vz).squareRoot()
+        if abs(doubled) <= flatRelativeTolerance * scale {
+            return 0
+        }
+        return doubled > 0 ? 1 : -1
+    }
+
     /// Triangles as global vertex indices, three per triangle, each counterclockwise in plan (x, z).
     /// Vertices number the contour first, then each hole in order. The contour must be
     /// counterclockwise and every hole clockwise. Every vertex appears, including corners that lie on
-    /// a straight edge. Returns nil when no admissible bridge exists, or when neither pass yields a
-    /// complete, counterclockwise triangulation covering the expected area.
+    /// a straight edge. Returns nil when no admissible bridge exists, or when clipping does not yield
+    /// a complete, counterclockwise triangulation covering the expected area.
     static func triangulate(
         outer: [RoomArchitecturalPlanPoint],
         holes: [[RoomArchitecturalPlanPoint]]
@@ -30,21 +53,20 @@ enum RoomNeutralPolygonTriangulator {
         }
         let expectedArea = RoomArchitecturalPlanGeometry.doubledSignedArea(outer) / 2
             + holes.reduce(0.0) { $0 + RoomArchitecturalPlanGeometry.doubledSignedArea($1) / 2 }
-        for flatTolerance in [RoomArchitecturalPlanGeometry.areaTolerance, 0.0] {
-            var clipper = EarClipper(flatTolerance: flatTolerance)
-            guard let start = clipper.link(sequence, points: points) else {
-                return nil
-            }
-            clipper.earcutLinked(start, pass: 0)
-            if let triangles = restoringUnusedVertices(clipper.triangles, points: points),
-               isComplete(triangles, points: points, expectedArea: expectedArea, holeCount: holes.count) {
-                return triangles
-            }
+        var clipper = EarClipper()
+        guard let start = clipper.link(sequence, points: points) else {
+            return nil
         }
-        return nil
+        clipper.earcutLinked(start, pass: 0)
+        guard let triangles = restoringUnusedVertices(clipper.triangles, points: points),
+              isComplete(triangles, points: points, expectedArea: expectedArea, holeCount: holes.count) else {
+            return nil
+        }
+        return triangles
     }
 
-    /// True when the triangles have the expected count, wind counterclockwise, and cover the expected area.
+    /// True when the triangles have the expected count, each turns counterclockwise, and they cover
+    /// the expected area.
     private static func isComplete(
         _ triangles: [Int],
         points: [RoomArchitecturalPlanPoint],
@@ -56,22 +78,20 @@ enum RoomNeutralPolygonTriangulator {
         }
         var covered = 0.0
         for t in stride(from: 0, to: triangles.count, by: 3) {
-            let doubled = RoomArchitecturalPlanGeometry.cross(
-                points[triangles[t]],
-                points[triangles[t + 1]],
-                points[triangles[t + 2]]
-            )
-            guard doubled > 0 else {
+            let a = points[triangles[t]]
+            let b = points[triangles[t + 1]]
+            let c = points[triangles[t + 2]]
+            guard turnSign(a, b, c) > 0 else {
                 return false
             }
-            covered += doubled / 2
+            covered += RoomArchitecturalPlanGeometry.cross(a, b, c) / 2
         }
         return abs(covered - expectedArea) <= 1e-9 * max(1, expectedArea)
     }
 
-    /// Earcut drops a vertex that lies exactly on the line through its neighbors, so no triangle
-    /// uses it. Its walls still need it, so each such vertex is spliced into the triangle edge that
-    /// spans it. Returns nil when a vertex lies on no triangle edge.
+    /// Earcut drops a vertex that lies on the line through its neighbors, so no triangle uses it. Its
+    /// walls still need it, so each such vertex is spliced into the triangle edge that spans it.
+    /// Returns nil when a vertex lies on no triangle edge.
     static func restoringUnusedVertices(
         _ triangles: [Int],
         points: [RoomArchitecturalPlanPoint]
@@ -108,23 +128,17 @@ enum RoomNeutralPolygonTriangulator {
         return result
     }
 
-    /// True when `point` lies on the open segment from `start` to `end`, within the length tolerance.
+    /// True when `point` is flat on the segment from `start` to `end` and lies strictly between them.
     private static func isStrictlyBetween(
         _ point: RoomArchitecturalPlanPoint,
         _ start: RoomArchitecturalPlanPoint,
         _ end: RoomArchitecturalPlanPoint
     ) -> Bool {
-        let length = RoomArchitecturalPlanGeometry.distance(start, end)
-        guard length > 0 else {
+        guard start != end, turnSign(start, end, point) == 0 else {
             return false
         }
-        let offLine = abs(RoomArchitecturalPlanGeometry.cross(start, end, point)) / length
-        guard offLine <= RoomArchitecturalPlanGeometry.lengthTolerance else {
-            return false
-        }
-        let along = ((point.x - start.x) * (end.x - start.x) + (point.z - start.z) * (end.z - start.z))
-            / (length * length)
-        return along > 0 && along < 1
+        let dot = (start.x - point.x) * (end.x - point.x) + (start.z - point.z) * (end.z - point.z)
+        return dot < 0
     }
 }
 
@@ -134,19 +148,13 @@ fileprivate struct EarClipper {
     struct Node {
         let index: Int
         let x: Double
-        let y: Double
+        let z: Double
         var previous: Int
         var next: Int
     }
 
     private(set) var nodes: [Node] = []
     private(set) var triangles: [Int] = []
-    /// Doubled area within which a corner counts as flat. Zero compares exactly.
-    private let flatTolerance: Double
-
-    init(flatTolerance: Double) {
-        self.flatTolerance = flatTolerance
-    }
 
     /// Links the vertices into one ring in the given order and returns one of its nodes. Returns nil
     /// for an empty sequence.
@@ -239,33 +247,24 @@ fileprivate struct EarClipper {
         let a = before(ear)
         let b = ear
         let c = after(ear)
-        if area(a, b, c) >= -flatTolerance {
+        guard area(a, b, c) < 0 else {
             return false
         }
-        let ax = nodes[a].x
-        let ay = nodes[a].y
-        let bx = nodes[b].x
-        let by = nodes[b].y
-        let cx = nodes[c].x
-        let cy = nodes[c].y
-        let minX = min(ax, bx, cx)
-        let maxX = max(ax, bx, cx)
-        let minY = min(ay, by, cy)
-        let maxY = max(ay, by, cy)
         var p = after(c)
         while p != a {
-            let px = nodes[p].x
-            let py = nodes[p].y
             // Any other vertex in the closed triangle blocks the ear, including a convex one on its diagonal.
             // A vertex at a corner's position is another copy of that corner, so it does not block.
-            if px >= minX && px <= maxX && py >= minY && py <= maxY
-                && pointInTriangle(ax, ay, bx, by, cx, cy, px, py)
-                && !([a, b, c].contains { equals($0, p) }) {
+            if containsClosed(a, b, c, p) && !([a, b, c].contains { equals($0, p) }) {
                 return false
             }
             p = after(p)
         }
         return true
+    }
+
+    /// True when node `p` lies in the closed counterclockwise triangle `a`, `b`, `c`.
+    private func containsClosed(_ a: Int, _ b: Int, _ c: Int, _ p: Int) -> Bool {
+        orientation(a, b, p) >= 0 && orientation(b, c, p) >= 0 && orientation(c, a, p) >= 0
     }
 
     private func isValidDiagonal(_ a: Int, _ b: Int) -> Bool {
@@ -298,10 +297,10 @@ fileprivate struct EarClipper {
     }
 
     private func intersects(_ p1: Int, _ q1: Int, _ p2: Int, _ q2: Int) -> Bool {
-        let o1 = orientationSign(area(p1, q1, p2))
-        let o2 = orientationSign(area(p1, q1, q2))
-        let o3 = orientationSign(area(p2, q2, p1))
-        let o4 = orientationSign(area(p2, q2, q1))
+        let o1 = area(p1, q1, p2)
+        let o2 = area(p1, q1, q2)
+        let o3 = area(p2, q2, p1)
+        let o4 = area(p2, q2, q1)
         if o1 != o2 && o3 != o4 {
             return true
         }
@@ -312,23 +311,27 @@ fileprivate struct EarClipper {
         return false
     }
 
+    /// True when node `q` lies within the bounding box of `p` and `r`. Only used for flat nodes.
     private func onSegment(_ p: Int, _ q: Int, _ r: Int) -> Bool {
         nodes[q].x <= max(nodes[p].x, nodes[r].x) && nodes[q].x >= min(nodes[p].x, nodes[r].x)
-            && nodes[q].y <= max(nodes[p].y, nodes[r].y) && nodes[q].y >= min(nodes[p].y, nodes[r].y)
+            && nodes[q].z <= max(nodes[p].z, nodes[r].z) && nodes[q].z >= min(nodes[p].z, nodes[r].z)
     }
 
     /// True when the ring crosses the segment from `a` to `b` at its midpoint an odd number of times.
+    /// The caller has already established that the segment does not touch the ring, so its midpoint
+    /// classifies the whole segment.
     private func middleInside(_ a: Int, _ b: Int) -> Bool {
         let px = (nodes[a].x + nodes[b].x) / 2
-        let py = (nodes[a].y + nodes[b].y) / 2
+        let py = (nodes[a].z + nodes[b].z) / 2
         var inside = false
         var p = a
         repeat {
             let n = after(p)
-            let y0 = nodes[p].y
-            let y1 = nodes[n].y
+            let y0 = nodes[p].z
+            let y1 = nodes[n].z
+            let x0 = nodes[p].x
             if (y0 > py) != (y1 > py) && y1 != y0
-                && px < (nodes[n].x - nodes[p].x) * (py - y0) / (y1 - y0) + nodes[p].x {
+                && px < (nodes[n].x - x0) * (py - y0) / (y1 - y0) + x0 {
                 inside.toggle()
             }
             p = n
@@ -367,7 +370,7 @@ fileprivate struct EarClipper {
         var again = false
         repeat {
             again = false
-            if equals(p, after(p)) || (abs(area(before(p), p, after(p))) <= flatTolerance && appearsOnce(p)) {
+            if equals(p, after(p)) || (area(before(p), p, after(p)) == 0 && appearsOnce(p)) {
                 remove(p)
                 p = before(p)
                 stop = p
@@ -384,16 +387,23 @@ fileprivate struct EarClipper {
 
     // MARK: Ring primitives
 
-    /// Orientation test used throughout. Negative for a convex counterclockwise turn at `b`.
-    private func area(_ p: Int, _ q: Int, _ r: Int) -> Double {
-        let a = nodes[p]
-        let b = nodes[q]
-        let c = nodes[r]
-        return (b.y - a.y) * (c.x - b.x) - (b.x - a.x) * (c.y - b.y)
+    /// Turn sign at `q`: negative for a convex counterclockwise turn, zero for a flat one, and positive
+    /// for a reflex turn. It is the negated orientation of `p`, `q`, `r`.
+    private func area(_ p: Int, _ q: Int, _ r: Int) -> Int {
+        -orientation(p, q, r)
+    }
+
+    /// Orientation sign of `(q - p) x (r - p)` over the stored nodes, positive when counterclockwise.
+    private func orientation(_ p: Int, _ q: Int, _ r: Int) -> Int {
+        RoomNeutralPolygonTriangulator.turnSign(plan(p), plan(q), plan(r))
+    }
+
+    private func plan(_ node: Int) -> RoomArchitecturalPlanPoint {
+        RoomArchitecturalPlanPoint(x: nodes[node].x, z: nodes[node].z)
     }
 
     private func equals(_ a: Int, _ b: Int) -> Bool {
-        nodes[a].x == nodes[b].x && nodes[a].y == nodes[b].y
+        nodes[a].x == nodes[b].x && nodes[a].z == nodes[b].z
     }
 
     private func before(_ node: Int) -> Int {
@@ -409,11 +419,11 @@ fileprivate struct EarClipper {
         let id = nodes.count
         if let last {
             let following = nodes[last].next
-            nodes.append(Node(index: index, x: point.x, y: point.z, previous: last, next: following))
+            nodes.append(Node(index: index, x: point.x, z: point.z, previous: last, next: following))
             nodes[following].previous = id
             nodes[last].next = id
         } else {
-            nodes.append(Node(index: index, x: point.x, y: point.z, previous: id, next: id))
+            nodes.append(Node(index: index, x: point.x, z: point.z, previous: id, next: id))
         }
         return id
     }
@@ -438,7 +448,7 @@ fileprivate struct EarClipper {
     private mutating func copyNode(of source: Int) -> Int {
         let id = nodes.count
         let node = nodes[source]
-        nodes.append(Node(index: node.index, x: node.x, y: node.y, previous: id, next: id))
+        nodes.append(Node(index: node.index, x: node.x, z: node.z, previous: id, next: id))
         return id
     }
 
@@ -449,19 +459,4 @@ fileprivate struct EarClipper {
         nodes[following].previous = previous
         nodes[previous].next = following
     }
-}
-
-fileprivate func pointInTriangle(
-    _ ax: Double, _ ay: Double,
-    _ bx: Double, _ by: Double,
-    _ cx: Double, _ cy: Double,
-    _ px: Double, _ py: Double
-) -> Bool {
-    (cx - px) * (ay - py) >= (ax - px) * (cy - py)
-        && (ax - px) * (by - py) >= (bx - px) * (ay - py)
-        && (bx - px) * (cy - py) >= (cx - px) * (by - py)
-}
-
-fileprivate func orientationSign(_ value: Double) -> Int {
-    value > 0 ? 1 : (value < 0 ? -1 : 0)
 }

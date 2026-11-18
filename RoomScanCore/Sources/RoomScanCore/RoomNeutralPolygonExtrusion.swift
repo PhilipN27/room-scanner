@@ -50,15 +50,13 @@ public enum RoomNeutralPolygonExtrusion {
             + holes.reduce(0.0) { $0 + RoomArchitecturalPlanGeometry.doubledSignedArea($1) / 2 }
         var coveredArea = 0.0
         for t in stride(from: 0, to: triangles.count, by: 3) {
-            let doubled = RoomArchitecturalPlanGeometry.cross(
-                plan[triangles[t]],
-                plan[triangles[t + 1]],
-                plan[triangles[t + 2]]
-            )
-            guard doubled > 0 else {
+            let a = plan[triangles[t]]
+            let b = plan[triangles[t + 1]]
+            let c = plan[triangles[t + 2]]
+            guard RoomNeutralPolygonTriangulator.turnSign(a, b, c) > 0 else {
                 throw RoomNeutralPolygonError.triangulationFailed(path: "footprint")
             }
-            coveredArea += doubled / 2
+            coveredArea += RoomArchitecturalPlanGeometry.cross(a, b, c) / 2
         }
         guard abs(coveredArea - expectedArea) <= 1e-9 * max(1, expectedArea) else {
             throw RoomNeutralPolygonError.triangulationFailed(path: "footprint")
