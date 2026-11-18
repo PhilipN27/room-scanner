@@ -1,0 +1,271 @@
+import Foundation
+
+/// Typed failures for neutral mesh generation. Generators throw these before any output is built,
+/// so a failed call never returns a partial mesh.
+public enum RoomNeutralMeshError: Error, Equatable, Sendable {
+    case degenerateGeometry(name: String)
+    case nonFiniteValue(name: String)
+    case invalidMesh(name: String, reason: String)
+}
+
+/// One contiguous index range bound to one material slot.
+public struct RoomNeutralSubmesh: Equatable, Sendable {
+    public let materialSlot: Int
+    public let indexStart: Int
+    public let indexCount: Int
+
+    public init(materialSlot: Int, indexStart: Int, indexCount: Int) {
+        self.materialSlot = materialSlot
+        self.indexStart = indexStart
+        self.indexCount = indexCount
+    }
+}
+
+/// Indexed triangle mesh with per-vertex normals, tangents (xyz plus handedness w), and physical
+/// UV0 in meters. Vertices are not shared across hard edges, so normals stay sharp.
+public struct RoomNeutralMesh: Equatable, Sendable {
+    public let name: String
+    public internal(set) var positions: [SIMD3<Double>]
+    public internal(set) var normals: [SIMD3<Double>]
+    public internal(set) var tangents: [SIMD4<Double>]
+    public internal(set) var uv0: [SIMD2<Double>]
+    public internal(set) var indices: [UInt32]
+    public internal(set) var submeshes: [RoomNeutralSubmesh]
+
+    public init(
+        name: String,
+        positions: [SIMD3<Double>],
+        normals: [SIMD3<Double>],
+        tangents: [SIMD4<Double>],
+        uv0: [SIMD2<Double>],
+        indices: [UInt32],
+        submeshes: [RoomNeutralSubmesh]
+    ) throws {
+        let vertexCount = positions.count
+        guard normals.count == vertexCount, tangents.count == vertexCount, uv0.count == vertexCount else {
+            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "attribute counts differ")
+        }
+        guard indices.count % 3 == 0 else {
+            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "index count is not a multiple of three")
+        }
+        let finite = positions.allSatisfy(isFinite3) && normals.allSatisfy(isFinite3)
+            && tangents.allSatisfy { isFinite3(SIMD3($0.x, $0.y, $0.z)) && $0.w.isFinite }
+            && uv0.allSatisfy { $0.x.isFinite && $0.y.isFinite }
+        guard finite else { throw RoomNeutralMeshError.nonFiniteValue(name: name) }
+        guard indices.allSatisfy({ Int($0) < vertexCount }) else {
+            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "index out of range")
+        }
+        var covered = 0
+        for submesh in submeshes {
+            guard submesh.indexStart >= 0, submesh.indexCount >= 0,
+                  submesh.indexStart + submesh.indexCount <= indices.count else {
+                throw RoomNeutralMeshError.invalidMesh(name: name, reason: "submesh range out of bounds")
+            }
+            covered += submesh.indexCount
+        }
+        guard covered == indices.count else {
+            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "submeshes do not cover all indices")
+        }
+        self.name = name
+        self.positions = positions
+        self.normals = normals
+        self.tangents = tangents
+        self.uv0 = uv0
+        self.indices = indices
+        self.submeshes = submeshes
+    }
+
+    public var triangleCount: Int { indices.count / 3 }
+
+    /// SHA-256 over the canonical little-endian bit patterns of every attribute, index, and submesh.
+    public var digest: String {
+        var bytes = Data()
+        func append(_ value: UInt64) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { bytes.append(contentsOf: $0) }
+        }
+        func append(_ value: Double) { append(value.bitPattern) }
+        append(UInt64(name.utf8.count))
+        bytes.append(contentsOf: Array(name.utf8))
+        for p in positions { append(p.x); append(p.y); append(p.z) }
+        for n in normals { append(n.x); append(n.y); append(n.z) }
+        for t in tangents { append(t.x); append(t.y); append(t.z); append(t.w) }
+        for uv in uv0 { append(uv.x); append(uv.y) }
+        for index in indices { append(UInt64(index)) }
+        for submesh in submeshes {
+            append(UInt64(bitPattern: Int64(submesh.materialSlot)))
+            append(UInt64(submesh.indexStart))
+            append(UInt64(submesh.indexCount))
+        }
+        return RoomSHA256.hexDigest(of: bytes)
+    }
+}
+
+/// Result of positional-weld closed-solid inspection.
+public struct RoomNeutralClosedSolidReport: Equatable, Sendable {
+    public let boundaryEdgeCount: Int
+    public let nonManifoldEdgeCount: Int
+    public let degenerateTriangleCount: Int
+    public let isOutwardOriented: Bool
+    public let signedVolume: Double
+
+    public var isClosedManifold: Bool {
+        boundaryEdgeCount == 0 && nonManifoldEdgeCount == 0 && degenerateTriangleCount == 0
+    }
+}
+
+public enum RoomNeutralMeshValidator {
+    private struct WeldKey: Hashable {
+        let x: Int64
+        let y: Int64
+        let z: Int64
+    }
+
+    private struct Edge: Hashable {
+        let low: Int
+        let high: Int
+    }
+
+    /// Welds vertices by exact position, then checks each undirected edge for two opposite-direction
+    /// incidences and sums the signed volume of the triangles.
+    public static func closedSolidReport(_ mesh: RoomNeutralMesh) -> RoomNeutralClosedSolidReport {
+        var weldIDs: [WeldKey: Int] = [:]
+        var welded: [Int] = []
+        welded.reserveCapacity(mesh.positions.count)
+        for p in mesh.positions {
+            let key = WeldKey(
+                x: Int64((p.x * 1e9).rounded()),
+                y: Int64((p.y * 1e9).rounded()),
+                z: Int64((p.z * 1e9).rounded())
+            )
+            if let id = weldIDs[key] {
+                welded.append(id)
+            } else {
+                let id = weldIDs.count
+                weldIDs[key] = id
+                welded.append(id)
+            }
+        }
+
+        var incidences: [Edge: [(from: Int, to: Int)]] = [:]
+        var degenerate = 0
+        var volume = 0.0
+        var triangle = 0
+        while triangle + 2 < mesh.indices.count {
+            let a = welded[Int(mesh.indices[triangle])]
+            let b = welded[Int(mesh.indices[triangle + 1])]
+            let c = welded[Int(mesh.indices[triangle + 2])]
+            triangle += 3
+            if a == b || b == c || c == a {
+                degenerate += 1
+                continue
+            }
+            let p0 = mesh.positions[Int(mesh.indices[triangle - 3])]
+            let p1 = mesh.positions[Int(mesh.indices[triangle - 2])]
+            let p2 = mesh.positions[Int(mesh.indices[triangle - 1])]
+            volume += dot3(p0, cross3(p1, p2)) / 6.0
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                let edge = Edge(low: min(from, to), high: max(from, to))
+                incidences[edge, default: []].append((from, to))
+            }
+        }
+
+        var boundary = 0
+        var nonManifold = 0
+        var consistent = true
+        for (_, uses) in incidences {
+            switch uses.count {
+            case 1:
+                boundary += 1
+            case 2:
+                if !(uses[0].from == uses[1].to && uses[0].to == uses[1].from) {
+                    consistent = false
+                }
+            default:
+                nonManifold += 1
+                consistent = false
+            }
+        }
+
+        return RoomNeutralClosedSolidReport(
+            boundaryEdgeCount: boundary,
+            nonManifoldEdgeCount: nonManifold,
+            degenerateTriangleCount: degenerate,
+            isOutwardOriented: consistent && volume > 0,
+            signedVolume: volume
+        )
+    }
+}
+
+/// Deterministic builders for neutral geometry. Each face is emitted with its own four vertices,
+/// so normals stay sharp at box edges.
+public enum RoomNeutralMeshBuilder {
+    public static func box(
+        name: String,
+        materialSlot: Int,
+        min lo: SIMD3<Double>,
+        max hi: SIMD3<Double>
+    ) throws -> RoomNeutralMesh {
+        let bounds = [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]
+        guard bounds.allSatisfy({ $0.isFinite }) else {
+            throw RoomNeutralMeshError.nonFiniteValue(name: name)
+        }
+        let size = hi - lo
+        guard size.x > 0, size.y > 0, size.z > 0 else {
+            throw RoomNeutralMeshError.degenerateGeometry(name: name)
+        }
+        let corners: [SIMD3<Double>] = [
+            SIMD3(lo.x, lo.y, lo.z), SIMD3(hi.x, lo.y, lo.z), SIMD3(hi.x, hi.y, lo.z), SIMD3(lo.x, hi.y, lo.z),
+            SIMD3(lo.x, lo.y, hi.z), SIMD3(hi.x, lo.y, hi.z), SIMD3(hi.x, hi.y, hi.z), SIMD3(lo.x, hi.y, hi.z)
+        ]
+        // Each quad is counter-clockwise when seen from outside, so the triangles wind outward.
+        let faces: [(quad: [Int], normal: SIMD3<Double>, tangent: SIMD3<Double>)] = [
+            ([0, 3, 2, 1], SIMD3(0, 0, -1), SIMD3(1, 0, 0)),
+            ([4, 5, 6, 7], SIMD3(0, 0, 1), SIMD3(1, 0, 0)),
+            ([0, 4, 7, 3], SIMD3(-1, 0, 0), SIMD3(0, 0, 1)),
+            ([1, 2, 6, 5], SIMD3(1, 0, 0), SIMD3(0, 0, 1)),
+            ([0, 1, 5, 4], SIMD3(0, -1, 0), SIMD3(1, 0, 0)),
+            ([3, 7, 6, 2], SIMD3(0, 1, 0), SIMD3(1, 0, 0))
+        ]
+        var positions: [SIMD3<Double>] = []
+        var normals: [SIMD3<Double>] = []
+        var tangents: [SIMD4<Double>] = []
+        var uvs: [SIMD2<Double>] = []
+        var indices: [UInt32] = []
+        for face in faces {
+            let base = UInt32(positions.count)
+            // Bitangent follows the glTF convention cross(normal, tangent) * w, so w is +1 here.
+            let bitangent = cross3(face.normal, face.tangent)
+            for corner in face.quad {
+                let p = corners[corner]
+                positions.append(p)
+                normals.append(face.normal)
+                tangents.append(SIMD4(face.tangent.x, face.tangent.y, face.tangent.z, 1))
+                // Physical UV0: coordinates in meters along the face tangent frame.
+                uvs.append(SIMD2(dot3(p, face.tangent), dot3(p, bitangent)))
+            }
+            indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
+        }
+        return try RoomNeutralMesh(
+            name: name,
+            positions: positions,
+            normals: normals,
+            tangents: tangents,
+            uv0: uvs,
+            indices: indices,
+            submeshes: [RoomNeutralSubmesh(materialSlot: materialSlot, indexStart: 0, indexCount: indices.count)]
+        )
+    }
+}
+
+private func isFinite3(_ v: SIMD3<Double>) -> Bool {
+    v.x.isFinite && v.y.isFinite && v.z.isFinite
+}
+
+private func dot3(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+    (a * b).sum()
+}
+
+private func cross3(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+    SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
