@@ -7385,3 +7385,72 @@ scheme with at least 6,000 seconds (planned 9,000), serial testing and serial
 `xcresulttool` operations, followed by actual attachment review. Neither the
 planned command nor historical iPad results count as execution. No app-media,
 Studio-controller, physical-device, performance or release approval is added.
+
+## 2026-11-18, Milestone 1 full iPad Simulator user-testing gate
+
+The missing runtime blocker recorded above is resolved for this run. The
+fresh, unfiltered `RoomScanStudio` scheme on the dynamically selected iPad
+(A16) passed: **412 total, 411 passed, zero failed, one accepted conditional
+skip** (`testTrashIncreaseContrastKeepsListOrderAndDetailLegible`, system
+Increase Contrast off). `RoomScanStudioTests` passed all 354 tests; the
+58-case `RoomScanStudioUITests` target had 57 passes and the one skip. The
+command exited 0 in 4,299.81 seconds with a 6,900-second lane limit. All
+412 case identifiers and outcomes match the retained full iPhone run.
+
+- Host: macOS 26.3.1 (a), Xcode 26.3 (17C529), iOS Simulator SDK 26.2,
+  bootable arm64 runtime iOS 26.3.1 (23D8133). The selector found both
+  mission-owned families; both began and ended Shutdown. The only device
+  used this round was the selected iPad.
+- The existing round-1 shared Simulator build was reused, not rebuilt.
+  Preflight checked for app, test, package and configuration input drift.
+  The retained unfiltered `.xctestrun` and all four arm64 app/test host and
+  bundle executable SHA-256 values matched before and after the run.
+- The user-approved capacity floors were 40 GB for macOS important use
+  (`NSURLVolumeAvailableCapacityForImportantUsageKey`) and 10 GiB of raw
+  `df` availability. Immediately before invocation both readings were
+  60.212 GB and 17.740 GiB. Minima during the monitored lane and teardown
+  were 53.625 GB and 10.802 GiB respectively (145 samples); all serial
+  result extraction readings also stayed above both floors.
+
+For the commands below, `EVIDENCE_ROOT` is the external directory
+`/Users/philipnora/room-scanner/room-scanner-archviz-readiness/user-testing-m1-r3-8baefba0`.
+`SHARED_DERIVED` is the retained round-1 `xcode-derived` under the same
+readiness parent in `user-testing-m1-r1-53efc3b5`. `ipad_destination` is the
+selector value from `simulators.txt`, not a hardcoded destination.
+
+```sh
+python3 -B Scripts/select_simulators.py --github-output "$EVIDENCE_ROOT/simulators.txt"
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination "$ipad_destination" -derivedDataPath "$SHARED_DERIVED" \
+  -resultBundlePath "$EVIDENCE_ROOT/ipad.xcresult" \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  -disableAutomaticPackageResolution -skipPackageUpdates \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test-without-building
+xcrun xcresulttool get test-results summary --path "$EVIDENCE_ROOT/ipad.xcresult"
+xcrun xcresulttool get test-results tests --path "$EVIDENCE_ROOT/ipad.xcresult"
+xcrun xcresulttool export attachments --path "$EVIDENCE_ROOT/ipad.xcresult" \
+  --output-path "$EVIDENCE_ROOT/ipad-attachments"
+```
+
+All three `xcresulttool` operations completed serially, exit 0. Retained
+evidence includes `ipad-test.log`, `ipad-summary.json`, `ipad-tests.json`,
+`ipad-execution.json`, `ipad-capacity.ndjson` and the raw result bundle and
+attachment manifest (285 exports from 78 test entries). The review in
+`ipad-attachment-review.json` binds ten actual PNGs and three actual hierarchy
+and frame texts to named XCTest attachments. At accessibility XXXL the Trash
+banner, Restore and Delete now appear in that order on iPad; the recorded
+Trash and fake-backup action and filter targets exceed 44 × 44 pt. The
+horizontal semantic picker is partly off-viewport, large coaching text
+extends under navigation, and the fake backup pending-deletion button is
+partly clipped at the bottom of the captured sheet. Hittability passes do not
+establish full simultaneous visibility, manual VoiceOver or measured
+contrast. No enabled Increase Contrast screenshot was produced.
+
+The Milestone 1 user-testing gate is complete. All 30 mapped Core assertions
+remain passed using existing evidence (26 unaffected round-1 passes and four
+corrected Core/store passes from round 2). The complete Core, non-device
+checks and the full iPhone run and attachment review were not rerun.
+`synthesis-round-1.json` (raw 26/1/3) and `synthesis-round-2.json` (iPad
+blocked) are preserved. This closes only the local Milestone 1 user-testing
+gate, not later Studio, regulatory, physical-device, live CloudKit, consumer
+sharing, performance or release gates. No app or test source changed.
