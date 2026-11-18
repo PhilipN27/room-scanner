@@ -551,7 +551,7 @@ enum RoomArchitecturalSceneValidation {
 
     /// A footprint contour and its holes. Holes must sit strictly inside the contour, touch no
     /// contour edge, and not overlap each other.
-    private static func validateFootprint(_ footprint: RoomArchitecturalFootprint, path: String) throws {
+    static func validateFootprint(_ footprint: RoomArchitecturalFootprint, path: String) throws {
         try validateRing(footprint.polygonCorners, path: "\(path).polygonCorners")
         guard footprint.holes.count <= RoomArchitecturalSceneLimits.maximumHolesPerFootprint else {
             throw RoomArchitecturalSceneError.limitExceeded(path: "\(path).holes")
