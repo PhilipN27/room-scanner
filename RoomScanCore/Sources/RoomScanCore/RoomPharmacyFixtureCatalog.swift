@@ -357,7 +357,7 @@ public enum RoomPharmacyFixtureCatalog {
         case .rxSink:
             return standard(
                 "Stainless Steel Double-Bowl Sink Bench",
-                components: [.doubleBowlSink, .sinkBenchTop, .gooseneckFaucet],
+                components: [.doubleBowlSink, .sinkBenchTop, .gooseneckFaucet, .eyeWashIndicator],
                 slots: [.bowl, .counterTop, .hardware],
                 width: .within(48...96, default: 60),
                 depth: .within(21...30, default: 24),

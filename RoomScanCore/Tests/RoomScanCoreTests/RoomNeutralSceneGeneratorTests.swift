@@ -261,6 +261,7 @@ final class RoomNeutralSceneGeneratorTests: XCTestCase {
         case .wall: return 0
         case .shell: return 1
         case .opening: return 2
+        case .fixture: return 3
         }
     }
 }

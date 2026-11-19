@@ -232,6 +232,7 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
             .walls: .wallVolumes(.solidVerificationFailed(wall: "injected.wall")),
             .shell: .shell(.limitExceeded(name: "injected.shell")),
             .openings: .openings(.limitExceeded(opening: "injected.opening", member: "transom")),
+            .fixtures: .fixtures(.unboundSlot(.handle)),
             .validation: .invalidOutput(name: "injected.mesh", reason: "injected validation failure")
         ]
         XCTAssertEqual(Set(faults.keys), Set(RoomNeutralSceneStage.allCases))

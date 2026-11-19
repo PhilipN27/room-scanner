@@ -10,6 +10,8 @@ public enum RoomNeutralSceneError: Error, Equatable, Sendable {
     case openings(RoomOpeningAssemblyError)
     /// An opening component has no declared scene material. The underlying error names the slot or mesh.
     case openingMaterial(RoomOpeningMaterialError)
+    /// A placed pharmacy fixture failed to generate. The underlying error names the fixture part or slot.
+    case fixtures(RoomPharmacyAssemblyError)
     /// A generated mesh failed output validation before anything was returned.
     case invalidOutput(name: String, reason: String)
 }
@@ -19,6 +21,7 @@ public enum RoomNeutralSceneStage: String, CaseIterable, Sendable, Equatable {
     case walls
     case shell
     case openings
+    case fixtures
     case validation
 }
 
@@ -27,6 +30,7 @@ public enum RoomNeutralSceneMeshKind: Equatable, Sendable {
     case wall
     case shell(RoomArchitecturalShellComponentKind)
     case opening(RoomOpeningComponentKind)
+    case fixture(RoomArchitecturalIdentifier, RoomPharmacySignatureComponent)
 }
 
 /// The placement of one node as a rigid transform. Generated geometry is already in scene meters, so
@@ -143,6 +147,23 @@ public enum RoomNeutralSceneGenerator {
             throw RoomNeutralSceneError.openings(error)
         } catch let error as RoomOpeningMaterialError {
             throw RoomNeutralSceneError.openingMaterial(error)
+        }
+
+        try stage(.fixtures, faults)
+        do {
+            for fixture in scene.fixtures {
+                for part in try RoomPharmacyFixtureAssembly.parts(for: fixture) {
+                    let materialIDs = try RoomPharmacyFixtureAssembly.submeshMaterialIDs(for: part, fixture: fixture)
+                    parts.append(RoomNeutralScenePart(
+                        kind: .fixture(fixture.id, part.component),
+                        mesh: part.mesh,
+                        submeshMaterialIDs: materialIDs.map { Optional($0) },
+                        isClosedSolid: true
+                    ))
+                }
+            }
+        } catch let error as RoomPharmacyAssemblyError {
+            throw RoomNeutralSceneError.fixtures(error)
         }
 
         return parts
@@ -279,13 +300,15 @@ struct RoomNeutralScenePart {
         case wall
         case shell(RoomArchitecturalShellComponentKind)
         case opening(RoomOpeningComponentKind)
+        case fixture(RoomArchitecturalIdentifier, RoomPharmacySignatureComponent)
 
-        /// Walls come first, then shell components, then opening components.
+        /// Walls come first, then shell components, then opening components, then placed fixtures.
         var rank: Int {
             switch self {
             case .wall: return 0
             case .shell: return 1
             case .opening: return 2
+            case .fixture: return 3
             }
         }
 
@@ -294,6 +317,7 @@ struct RoomNeutralScenePart {
             case .wall: return .wall
             case let .shell(kind): return .shell(kind)
             case let .opening(kind): return .opening(kind)
+            case let .fixture(identifier, component): return .fixture(identifier, component)
             }
         }
     }
