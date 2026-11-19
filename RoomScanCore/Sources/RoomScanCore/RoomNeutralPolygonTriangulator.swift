@@ -5,31 +5,23 @@ import Foundation
 /// `RoomNeutralPolygonBridges` chooses one bridge per hole. Each bridge splices its hole into the
 /// contour, so the result is one ring. The ring is then clipped one ear at a time. The clipping
 /// follows the public-domain earcut design without its spatial index. Every decision is a sign from
-/// `turnSign`, which treats a turn flat to within `flatRelativeTolerance` as zero. Stored coordinates
-/// carry rounding, so two corners that were meant to be collinear must not leave a sliver triangle.
-/// Every sign test uses that one predicate, so equal input always yields equal triangles. Each result
-/// is checked before it is returned.
+/// `turnSign`, which is exact: a turn is zero only when its three corners are exactly collinear. A
+/// shallow but nonzero turn is therefore a real turn, never a straight corner. Every sign test uses
+/// that one predicate, so equal input always yields equal triangles. Each result is checked before it
+/// is returned.
 enum RoomNeutralPolygonTriangulator {
-    /// A turn is flat when its doubled area is within this fraction of the product of its two edge
-    /// lengths. That is about a micrometer of deviation across a meter, far above double rounding.
-    static let flatRelativeTolerance = 1e-9
-
-    /// Sign of the turn `a`, `b`, `c`: +1 counterclockwise, -1 clockwise, and 0 when flat.
+    /// Exact sign of the turn `a`, `b`, `c`: +1 counterclockwise, -1 clockwise, and 0 only when the three
+    /// points are exactly collinear. Stored doubles are exact, so no tolerance decides a turn.
     static func turnSign(
         _ a: RoomArchitecturalPlanPoint,
         _ b: RoomArchitecturalPlanPoint,
         _ c: RoomArchitecturalPlanPoint
     ) -> Int {
-        let ux = b.x - a.x
-        let uz = b.z - a.z
-        let vx = c.x - a.x
-        let vz = c.z - a.z
-        let doubled = ux * vz - uz * vx
-        let scale = (ux * ux + uz * uz).squareRoot() * (vx * vx + vz * vz).squareRoot()
-        if abs(doubled) <= flatRelativeTolerance * scale {
-            return 0
-        }
-        return doubled > 0 ? 1 : -1
+        RoomClearanceExactPredicates.orientation(
+            RoomClearanceExactPoint(a),
+            RoomClearanceExactPoint(b),
+            RoomClearanceExactPoint(c)
+        )
     }
 
     /// Triangles as global vertex indices, three per triangle, each counterclockwise in plan (x, z).

@@ -24,8 +24,9 @@ struct RoomNeutralPolygonRing: Equatable {
 /// lies inside the footprint, crosses or touches no edge, and runs along no edge at either end. A
 /// bridge that runs along an edge leaves a flat corner, and a vertex that touches another edge would
 /// hide a vertex from ear clipping. A ring vertex may take more than one bridge. The bridge then
-/// attaches to the copy whose interior angle contains it. Turns use the same flat-band predicate as
-/// the triangulator, so the planner and the clipper never disagree about a corner.
+/// attaches to the copy whose interior angle contains it. Turns use the same exact predicate as
+/// the triangulator, so the planner and the clipper never disagree about a corner, and a short bevel is
+/// judged by its true direction rather than by its length.
 enum RoomNeutralPolygonBridges {
     /// Returns the merged ring as global indices, with each hole spliced in after its bridge end. Holes
     /// join in the order of their leftmost vertex, so the result does not depend on declaration order.
@@ -199,7 +200,7 @@ private struct Planner {
             && point.z >= min(start.z, end.z) && point.z <= max(start.z, end.z)
     }
 
-    /// True when `point` is flat on the line through `start` and `end`. A degenerate line counts as on it.
+    /// True when `point` lies exactly on the line through `start` and `end`. A degenerate line counts as on it.
     private func isOnLine(
         _ point: RoomArchitecturalPlanPoint,
         _ start: RoomArchitecturalPlanPoint,

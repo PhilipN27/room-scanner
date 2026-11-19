@@ -160,14 +160,15 @@ public enum RoomNeutralMeshValidator {
             let p0 = mesh.positions[Int(mesh.indices[triangle - 3])]
             let p1 = mesh.positions[Int(mesh.indices[triangle - 2])]
             let p2 = mesh.positions[Int(mesh.indices[triangle - 1])]
-            // Degenerate means welding repeats an index, or the triangle is a sliver whose edges are nearly
-            // parallel: the sine of the corner angle is at most 1e-9. The test is scale-invariant, so a
-            // micron-sized prism stays valid.
+            // Degenerate means welding repeats an index, or the triangle has exactly zero area. The double cross
+            // product is trusted only when its sine is clearly nonzero (above 1e-12, far beyond rounding). Anything
+            // flatter is decided in exact arithmetic, so a shallow nonzero face is never called degenerate.
             let edgeA = p1 - p0
             let edgeB = p2 - p0
             let doubledArea = cross3(edgeA, edgeB)
-            let sliver = dot3(doubledArea, doubledArea) <= 1e-18 * dot3(edgeA, edgeA) * dot3(edgeB, edgeB)
-            if a == b || b == c || c == a || sliver {
+            let nearlyFlat = dot3(doubledArea, doubledArea) <= 1e-24 * dot3(edgeA, edgeA) * dot3(edgeB, edgeB)
+            let degenerateFace = nearlyFlat && isExactlyFlat(p0, p1, p2)
+            if a == b || b == c || c == a || degenerateFace {
                 degenerate += 1
                 continue
             }
@@ -202,6 +203,27 @@ public enum RoomNeutralMeshValidator {
             isOutwardOriented: consistent && volume > 0,
             signedVolume: volume
         )
+    }
+
+    /// True when the three positions are collinear in exact arithmetic. Each coordinate difference, and each
+    /// product of differences, is an exact expansion, so the sign of every cross component is certified.
+    private static func isExactlyFlat(_ p0: SIMD3<Double>, _ p1: SIMD3<Double>, _ p2: SIMD3<Double>) -> Bool {
+        typealias Exact = RoomClearanceExactArithmetic
+        func exactDifference(_ a: Double, _ b: Double) -> Exact.Expansion {
+            Exact.difference(Exact.expansion(a), Exact.expansion(b))
+        }
+        let ax = exactDifference(p1.x, p0.x)
+        let ay = exactDifference(p1.y, p0.y)
+        let az = exactDifference(p1.z, p0.z)
+        let bx = exactDifference(p2.x, p0.x)
+        let by = exactDifference(p2.y, p0.y)
+        let bz = exactDifference(p2.z, p0.z)
+        let components = [
+            Exact.difference(Exact.product(ay, bz), Exact.product(az, by)),
+            Exact.difference(Exact.product(az, bx), Exact.product(ax, bz)),
+            Exact.difference(Exact.product(ax, by), Exact.product(ay, bx))
+        ]
+        return components.allSatisfy { Exact.sign($0) == 0 }
     }
 }
 

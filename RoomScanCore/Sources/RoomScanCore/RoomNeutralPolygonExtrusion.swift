@@ -214,8 +214,8 @@ public enum RoomNeutralPolygonExtrusion {
         }
     }
 
-    /// Drops corners that lie on the segment between their neighbors. They add no area, and a wall
-    /// could not match an edge that skips them.
+    /// Drops corners that lie exactly on the segment between their neighbors. They add no area, and a wall
+    /// could not match an edge that skips them. A corner with any nonzero turn is kept, however shallow.
     static func withoutStraightCorners(
         _ ring: [RoomArchitecturalPlanPoint]
     ) -> [RoomArchitecturalPlanPoint] {
@@ -229,11 +229,7 @@ public enum RoomNeutralPolygonExtrusion {
                 let before = current[(index + count - 1) % count]
                 let corner = current[index]
                 let after = current[(index + 1) % count]
-                let onLine = abs(RoomArchitecturalPlanGeometry.cross(corner, before, after))
-                    <= RoomArchitecturalPlanGeometry.areaTolerance
-                let straightThrough = (before.x - corner.x) * (after.x - corner.x)
-                    + (before.z - corner.z) * (after.z - corner.z) < 0
-                if onLine && straightThrough {
+                if isStraightCorner(before: before, corner: corner, after: after) {
                     changed = true
                 } else {
                     kept.append(corner)
@@ -246,6 +242,20 @@ public enum RoomNeutralPolygonExtrusion {
             }
         }
         return current
+    }
+
+    /// True when `corner` lies exactly on the segment from `before` to `after`, with its neighbors on opposite
+    /// sides. Exact predicates decide both tests, so no absolute area cutoff can erase a real bend.
+    private static func isStraightCorner(
+        before: RoomArchitecturalPlanPoint,
+        corner: RoomArchitecturalPlanPoint,
+        after: RoomArchitecturalPlanPoint
+    ) -> Bool {
+        let exactCorner = RoomClearanceExactPoint(corner)
+        let exactBefore = RoomClearanceExactPoint(before)
+        let exactAfter = RoomClearanceExactPoint(after)
+        return RoomClearanceExactPredicates.orientation(exactCorner, exactBefore, exactAfter) == 0
+            && RoomClearanceExactPredicates.dotSign(exactCorner, exactBefore, exactCorner, exactAfter) < 0
     }
 
     static func counterclockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
