@@ -13,6 +13,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from Scripts import verify_archviz_resources  # noqa: E402
+
 PROJECT = ROOT / "RoomScanStudio.xcodeproj" / "project.pbxproj"
 SCHEME = ROOT / "RoomScanStudio.xcodeproj" / "xcshareddata" / "xcschemes" / "RoomScanStudio.xcscheme"
 INFO_PLIST = ROOT / "RoomScanStudio" / "Resources" / "Info.plist"
@@ -5843,6 +5847,8 @@ def main() -> int:
         verify_memory_only_negative_controls(pbx, errors)
     if pbx:
         verify_slice7_release_configuration(pbx, errors)
+    if pbx:
+        errors.extend(verify_archviz_resources.archviz_resource_errors(pbx=pbx))
 
     errors.extend(active_entitlements_errors(ROOT))
     expect(

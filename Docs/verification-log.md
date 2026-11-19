@@ -7454,3 +7454,31 @@ checks and the full iPhone run and attachment review were not rerun.
 blocked) are preserved. This closes only the local Milestone 1 user-testing
 gate, not later Studio, regulatory, physical-device, live CloudKit, consumer
 sharing, performance or release gates. No app or test source changed.
+
+## 2026-11-18, ArchViz Milestone 2 CC0 resource library (`m2-cc0-resource-integration`)
+
+Scope: 55 bundled CC0 files under `RoomScanStudio/Resources/ArchViz/` (16 texture sets: 21 albedo, 16 normal, 16 roughness; and 5 daylight HDRIs). The manifest `ArchVizResourceManifest.json` lists 58 records (53 unique files plus 5 HDRI alias records), 20 named finishes, and the five HDRI presets. The app loads these through `ArchVizResourceCatalog`, which checks byte count and SHA-256 before decoding. RoomScanCore is unchanged.
+
+Commands and results (run from the worktree root; simulator chosen by `Scripts/select_simulators.py`, no UDID hardcoded):
+
+- `python3 -B Scripts/verify_archviz_resources.py`: exit 0, "ArchViz resource library passed".
+- `python3 -B -m unittest Scripts.test_verify_archviz_resources -v`: 29 tests, OK. Positive and negative controls cover missing or altered license, renamed epoxy/quartz proxy, exact-match claim, missing proxy label, UV mismatch, digest drift, missing, truncated, altered, or unreferenced files, missing PBX membership for resources, app source, or test source, unbundled Core reference, HDRI case drift, duplicate HDRI digest, network token in app catalog sources, dependency omission, and compiled-app inventory.
+- Decode matrix (`decode-matrix.json`, kept in the readiness directory): 58 of 58 records decoded, 0 failures, no unreferenced or missing files. Total record bytes 52,756,263; the alias records count the same files twice, so unique bytes are 49,629,295.
+- `swift test`: exit 0. Executed 1351 tests, 0 failures.
+- `xcodebuild ... -scheme RoomScanStudio -destination 'platform=iOS Simulator,id=<iPhone selected by Scripts/select_simulators.py, runtime iOS 26.3>' -only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests ... test`: first run exit 65, 9 of 9 failed with `manifestUnreadable`. The Swift `physicalScale` model required meter fields that HDRI environment records do not carry. The model now makes scale fields optional, and the tests check meters for surfaces and `kind == "environment"` for HDRIs. Rerun: exit 0, 9 of 9 passed. The cases cover manifest CC0 and byte checks, the 20-finish inventory and UV scale, Core-referenced IDs, decode of all 48 texture files at declared dimensions and channels, five distinct HDRIs matched against an independent Python RGBE oracle, and typed failures for an unknown ID, a missing file, a truncated file, and a same-size altered file.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, static structure passed.
+- Unsigned generic iOS build (`-sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`, external derived data): exit 0, BUILD SUCCEEDED, 0 `error:` lines.
+- Compiled bundle (`verify_archviz_resources.py --compiled-app <RoomScanStudio.app> --report compiled-inventory.json`): exit 0. 55 compiled files; every digest matches its reviewed file. Unique bytes 49,629,295 (47.33 MiB) against the approximate 97 MiB budget target. The target is not a threshold.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 149 tests, OK.
+- `git diff --check`: exit 0.
+
+Evidence tier: local source checks, decode, Simulator XCTest, unsigned build, and compiled-bundle inspection. No physical device, Quick Look, or on-device rendering was checked. Visual review used 256 px contact sheets only, not color-calibrated review.
+
+Limits:
+
+- All 20 finishes are proxies or procedural proxies. None is an exact product match. Clinical epoxy, quartz, and warm walnut LVP are labeled as proxies with match notes that say so.
+- Physical scales are curator-declared. ambientCG public metadata gave zero dimensions. The basis is recorded for each asset.
+- ambientCG CC0 status is a recorded claim. The public pages fetched did not show quotable license text, and the ambientCG API has no license field. Human confirmation is needed before a release claim. Poly Haven CC0 was confirmed from its license text, and its downloads were MD5-checked.
+- Albedo JPEGs carry no embedded ICC profile. The sRGB interpretation is declared by convention. Apple's sRGB profile was not embedded because its license terms were unclear.
+- Only the focused ArchViz XCTest class ran on Simulator. Full iPhone and iPad schemes were not run for this feature.
+- Core still imports CoreGraphics, ImageIO, and UniformTypeIdentifiers in the Slice 6 publication contract (`RoomPublishedSnapshotContracts.swift`, with a matching test import). `Scripts/verify_xcode_scaffold.py` allowlists those imports, but VAL-MESH-021 says Core must introduce none of them. This feature did not add those imports and did not change them.

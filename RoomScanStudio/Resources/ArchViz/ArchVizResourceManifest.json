@@ -1,0 +1,2455 @@
+{
+  "schemaVersion": 1,
+  "library": "RoomScanStudio ArchViz CC0 library",
+  "reviewedOn": "2026-11-18",
+  "licenseFile": "CC0-1.0.txt",
+  "budget": {
+    "approximateTargetMiB": 97,
+    "hardThreshold": false
+  },
+  "formatDecisions": [
+    "Albedo, normal, and roughness maps are 8-bit JPEG for offline iOS ImageIO decoding; ASTC/KTX2 conversion is deferred to the renderer milestone.",
+    "Normal maps are 1024 x 1024 JPEG (4:4:4) and are not renormalized after resizing.",
+    "Albedo maps are 2048 x 2048 JPEG quality 88 re-encoded from the provider JPEG or 2K JPG source.",
+    "Ambient-occlusion and displacement maps are intentionally not shipped; baking belongs to the rendering milestone.",
+    "HDRIs are 2048 x 1024 Radiance RGBE files copied byte-for-byte from Poly Haven 2K downloads."
+  ],
+  "resources": [
+    {
+      "id": "builtin.floor.lvp-light-oak",
+      "role": "albedo",
+      "file": "builtin-floor-lvp-light-oak.jpg",
+      "byteCount": 782244,
+      "sha256": "c3d7b2b3168f08131f343c55905e18f31da89045830ab20af1e8f54907a9db2d",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "WoodFloor051",
+        "pageURL": "https://ambientcg.com/a/WoodFloor051",
+        "downloadURL": "https://ambientcg.com/get?file=WoodFloor051_2K-JPG.zip",
+        "downloadSHA256": "eb7d1cee763bb17a59feb89b0fd16398d3673a071a76fed289111cf81013ac25",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "WoodFloor051_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft tile showing about 6-7 plank widths at nominal 7.5 in LVP width"
+      }
+    },
+    {
+      "id": "builtin.floor.lvp-light-oak.normal",
+      "role": "normal",
+      "file": "builtin-floor-lvp-light-oak-normal.jpg",
+      "byteCount": 168787,
+      "sha256": "2f7552191cd9028729d0cd909a54cbe06db616b455530691ec137e95db2bb6af",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "WoodFloor051",
+        "pageURL": "https://ambientcg.com/a/WoodFloor051",
+        "downloadURL": "https://ambientcg.com/get?file=WoodFloor051_2K-JPG.zip",
+        "downloadSHA256": "eb7d1cee763bb17a59feb89b0fd16398d3673a071a76fed289111cf81013ac25",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "WoodFloor051_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft tile showing about 6-7 plank widths at nominal 7.5 in LVP width"
+      }
+    },
+    {
+      "id": "builtin.floor.lvp-light-oak.roughness",
+      "role": "roughness",
+      "file": "builtin-floor-lvp-light-oak-roughness.jpg",
+      "byteCount": 180608,
+      "sha256": "555711bdb71042b363ec4d8c0e47f50c90b137121b718c2b9f520da55d61be34",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "WoodFloor051",
+        "pageURL": "https://ambientcg.com/a/WoodFloor051",
+        "downloadURL": "https://ambientcg.com/get?file=WoodFloor051_2K-JPG.zip",
+        "downloadSHA256": "eb7d1cee763bb17a59feb89b0fd16398d3673a071a76fed289111cf81013ac25",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "WoodFloor051_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft tile showing about 6-7 plank widths at nominal 7.5 in LVP width"
+      }
+    },
+    {
+      "id": "builtin.floor.lvp-walnut-tone",
+      "role": "albedo",
+      "file": "builtin-floor-lvp-walnut-tone.jpg",
+      "byteCount": 543308,
+      "sha256": "ded6b9724c34e8e4c245fb9652afd450a64943bb63ad58af0a700c4b2a6661e6",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "WoodFloor064",
+        "pageURL": "https://ambientcg.com/a/WoodFloor064",
+        "downloadURL": "https://ambientcg.com/get?file=WoodFloor064_2K-JPG.zip",
+        "downloadSHA256": "c14c4b90743232f245afe85abad470613680877dcf7197b80b550f27d9f62d8c",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "WoodFloor064_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft tile showing about 6-7 plank widths at nominal 7.5 in LVP width"
+      }
+    },
+    {
+      "id": "builtin.floor.lvp-walnut-tone.normal",
+      "role": "normal",
+      "file": "builtin-floor-lvp-walnut-tone-normal.jpg",
+      "byteCount": 84565,
+      "sha256": "ae3831f46cb9783e252f8dd2c552efe4fd8b8e65ebd870ac1e18cc49b3865ae1",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "WoodFloor064",
+        "pageURL": "https://ambientcg.com/a/WoodFloor064",
+        "downloadURL": "https://ambientcg.com/get?file=WoodFloor064_2K-JPG.zip",
+        "downloadSHA256": "c14c4b90743232f245afe85abad470613680877dcf7197b80b550f27d9f62d8c",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "WoodFloor064_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft tile showing about 6-7 plank widths at nominal 7.5 in LVP width"
+      }
+    },
+    {
+      "id": "builtin.floor.lvp-walnut-tone.roughness",
+      "role": "roughness",
+      "file": "builtin-floor-lvp-walnut-tone-roughness.jpg",
+      "byteCount": 127033,
+      "sha256": "0d1ef66689f854a57d09b15529aef254bd29666ee26e746e03ebf2b418b421a5",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "WoodFloor064",
+        "pageURL": "https://ambientcg.com/a/WoodFloor064",
+        "downloadURL": "https://ambientcg.com/get?file=WoodFloor064_2K-JPG.zip",
+        "downloadSHA256": "c14c4b90743232f245afe85abad470613680877dcf7197b80b550f27d9f62d8c",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "WoodFloor064_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft tile showing about 6-7 plank widths at nominal 7.5 in LVP width"
+      }
+    },
+    {
+      "id": "builtin.floor.porcelain-gray-24",
+      "role": "albedo",
+      "file": "builtin-floor-porcelain-gray-24.jpg",
+      "byteCount": 1339365,
+      "sha256": "a60d3eeb8a0a65bff48063b8c57ba718c3b8f3ccfff7b3ad069fe2c12a1b2d3e",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Tiles040",
+        "pageURL": "https://ambientcg.com/a/Tiles040",
+        "downloadURL": "https://ambientcg.com/get?file=Tiles040_2K-JPG.zip",
+        "downloadSHA256": "ecd585bf86cb1a12281b8ddc67cb068626b79abd35d163db5d8867a79ba8c0f7",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Tiles040_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.6096,
+        "heightMeters": 0.6096,
+        "basis": "nominal product size: one 24 in x 24 in tile per repeat; grout density not measured"
+      }
+    },
+    {
+      "id": "builtin.floor.porcelain-gray-24.normal",
+      "role": "normal",
+      "file": "builtin-floor-porcelain-gray-24-normal.jpg",
+      "byteCount": 317018,
+      "sha256": "7bd69534d33e1c9739b554eb72acd7676ff8fe99aad2f810598ced5f0593ac34",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Tiles040",
+        "pageURL": "https://ambientcg.com/a/Tiles040",
+        "downloadURL": "https://ambientcg.com/get?file=Tiles040_2K-JPG.zip",
+        "downloadSHA256": "ecd585bf86cb1a12281b8ddc67cb068626b79abd35d163db5d8867a79ba8c0f7",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Tiles040_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.6096,
+        "heightMeters": 0.6096,
+        "basis": "nominal product size: one 24 in x 24 in tile per repeat; grout density not measured"
+      }
+    },
+    {
+      "id": "builtin.floor.porcelain-gray-24.roughness",
+      "role": "roughness",
+      "file": "builtin-floor-porcelain-gray-24-roughness.jpg",
+      "byteCount": 243007,
+      "sha256": "6f43e8b9d6d68352068377c69d271fe3182a6bd1ab704741d92341f899a1e139",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Tiles040",
+        "pageURL": "https://ambientcg.com/a/Tiles040",
+        "downloadURL": "https://ambientcg.com/get?file=Tiles040_2K-JPG.zip",
+        "downloadSHA256": "ecd585bf86cb1a12281b8ddc67cb068626b79abd35d163db5d8867a79ba8c0f7",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Tiles040_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.6096,
+        "heightMeters": 0.6096,
+        "basis": "nominal product size: one 24 in x 24 in tile per repeat; grout density not measured"
+      }
+    },
+    {
+      "id": "builtin.floor.terrazzo",
+      "role": "albedo",
+      "file": "builtin-floor-terrazzo.jpg",
+      "byteCount": 665799,
+      "sha256": "ded498c291753a6392911502cda8ffe5ddbf00e267c13f8c91c897e8a3a77dcf",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Terrazzo013",
+        "pageURL": "https://ambientcg.com/a/Terrazzo013",
+        "downloadURL": "https://ambientcg.com/get?file=Terrazzo013_2K-JPG.zip",
+        "downloadSHA256": "ca07c61a667354d02e8da776cee2d766e7867d531ec1c5cadb9afd761eb19859",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Terrazzo013_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft terrazzo field"
+      }
+    },
+    {
+      "id": "builtin.floor.terrazzo.normal",
+      "role": "normal",
+      "file": "builtin-floor-terrazzo-normal.jpg",
+      "byteCount": 70282,
+      "sha256": "255588af178b866d97fe3fe713d5e7fde4c75fab0045b94fa14a6b571616625e",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Terrazzo013",
+        "pageURL": "https://ambientcg.com/a/Terrazzo013",
+        "downloadURL": "https://ambientcg.com/get?file=Terrazzo013_2K-JPG.zip",
+        "downloadSHA256": "ca07c61a667354d02e8da776cee2d766e7867d531ec1c5cadb9afd761eb19859",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Terrazzo013_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft terrazzo field"
+      }
+    },
+    {
+      "id": "builtin.floor.terrazzo.roughness",
+      "role": "roughness",
+      "file": "builtin-floor-terrazzo-roughness.jpg",
+      "byteCount": 173555,
+      "sha256": "52eb2947acdcc599cc15bb81ba7ac37593db53f442a7277e2232a71328dae269",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Terrazzo013",
+        "pageURL": "https://ambientcg.com/a/Terrazzo013",
+        "downloadURL": "https://ambientcg.com/get?file=Terrazzo013_2K-JPG.zip",
+        "downloadSHA256": "ca07c61a667354d02e8da776cee2d766e7867d531ec1c5cadb9afd761eb19859",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Terrazzo013_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft terrazzo field"
+      }
+    },
+    {
+      "id": "builtin.floor.epoxy-proxy-concrete",
+      "role": "albedo",
+      "file": "builtin-floor-epoxy-proxy-concrete.jpg",
+      "byteCount": 666108,
+      "sha256": "454666d849d5f3b287f9f1b4639773935c25e32b8ce5febe9965b59c323a0f5a",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Concrete034",
+        "pageURL": "https://ambientcg.com/a/Concrete034",
+        "downloadURL": "https://ambientcg.com/get?file=Concrete034_2K-JPG.zip",
+        "downloadSHA256": "fafd7cd3aee2b703abbb12b7810ef565ab76ac7ea3b1ea9a73b088e423e670b3",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Concrete034_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 2.4384,
+        "heightMeters": 2.4384,
+        "basis": "curator-declared repeat: 8 ft seamless floor field"
+      }
+    },
+    {
+      "id": "builtin.floor.epoxy-proxy-concrete.normal",
+      "role": "normal",
+      "file": "builtin-floor-epoxy-proxy-concrete-normal.jpg",
+      "byteCount": 497668,
+      "sha256": "5b4e5b989a3fd6a50f8ffa5b0b5eefc0198f27f1f1b4a778b77c85a7d39ca6b6",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Concrete034",
+        "pageURL": "https://ambientcg.com/a/Concrete034",
+        "downloadURL": "https://ambientcg.com/get?file=Concrete034_2K-JPG.zip",
+        "downloadSHA256": "fafd7cd3aee2b703abbb12b7810ef565ab76ac7ea3b1ea9a73b088e423e670b3",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Concrete034_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 2.4384,
+        "heightMeters": 2.4384,
+        "basis": "curator-declared repeat: 8 ft seamless floor field"
+      }
+    },
+    {
+      "id": "builtin.floor.epoxy-proxy-concrete.roughness",
+      "role": "roughness",
+      "file": "builtin-floor-epoxy-proxy-concrete-roughness.jpg",
+      "byteCount": 136808,
+      "sha256": "5ab20159001281300f50a62aa33bc8f293ee7a603ac3c9f8d7094bd0ba40f31b",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Concrete034",
+        "pageURL": "https://ambientcg.com/a/Concrete034",
+        "downloadURL": "https://ambientcg.com/get?file=Concrete034_2K-JPG.zip",
+        "downloadSHA256": "fafd7cd3aee2b703abbb12b7810ef565ab76ac7ea3b1ea9a73b088e423e670b3",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Concrete034_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 2.4384,
+        "heightMeters": 2.4384,
+        "basis": "curator-declared repeat: 8 ft seamless floor field"
+      }
+    },
+    {
+      "id": "builtin.floor.walkoff-mat",
+      "role": "albedo",
+      "file": "builtin-floor-walkoff-mat.jpg",
+      "byteCount": 1083045,
+      "sha256": "a5ebb61a01b05c2c8604f4cc61c23a633d73512b3db7b943522d1707b80bf834",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Rubber001",
+        "pageURL": "https://ambientcg.com/a/Rubber001",
+        "downloadURL": "https://ambientcg.com/get?file=Rubber001_2K-JPG.zip",
+        "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Rubber001_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.9144,
+        "heightMeters": 0.9144,
+        "basis": "nominal product size: 3 ft entrance mat repeat"
+      }
+    },
+    {
+      "id": "builtin.floor.walkoff-mat.normal",
+      "role": "normal",
+      "file": "builtin-floor-walkoff-mat-normal.jpg",
+      "byteCount": 1054786,
+      "sha256": "a94af0383d89805edbff4f73219c7edf72f5ffdd1131e34928f75b7cd0b0d1b2",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Rubber001",
+        "pageURL": "https://ambientcg.com/a/Rubber001",
+        "downloadURL": "https://ambientcg.com/get?file=Rubber001_2K-JPG.zip",
+        "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Rubber001_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.9144,
+        "heightMeters": 0.9144,
+        "basis": "nominal product size: 3 ft entrance mat repeat"
+      }
+    },
+    {
+      "id": "builtin.floor.walkoff-mat.roughness",
+      "role": "roughness",
+      "file": "builtin-floor-walkoff-mat-roughness.jpg",
+      "byteCount": 392491,
+      "sha256": "7ee8901d24ab4ecac3a67e74ba0ac7cc5c194f6f9a09f4952bdf64da52d118ea",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Rubber001",
+        "pageURL": "https://ambientcg.com/a/Rubber001",
+        "downloadURL": "https://ambientcg.com/get?file=Rubber001_2K-JPG.zip",
+        "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Rubber001_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.9144,
+        "heightMeters": 0.9144,
+        "basis": "nominal product size: 3 ft entrance mat repeat"
+      }
+    },
+    {
+      "id": "builtin.paint.white",
+      "role": "albedo",
+      "file": "builtin-paint-white.jpg",
+      "byteCount": 693390,
+      "sha256": "83696e805b0a3fdf113eb69b8fe46172d2cd1f73935bafc1f3c6f2a0403c952c",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "PaintedPlaster017",
+        "pageURL": "https://ambientcg.com/a/PaintedPlaster017",
+        "downloadURL": "https://ambientcg.com/get?file=PaintedPlaster017_2K-JPG.zip",
+        "downloadSHA256": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "PaintedPlaster017_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.white.normal",
+      "role": "normal",
+      "file": "builtin-paint-white-normal.jpg",
+      "byteCount": 1068140,
+      "sha256": "5d972c677f79f3b973f18b1c0bb07e514e22534f2a0d951ad2f90169b13bebbc",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "PaintedPlaster017",
+        "pageURL": "https://ambientcg.com/a/PaintedPlaster017",
+        "downloadURL": "https://ambientcg.com/get?file=PaintedPlaster017_2K-JPG.zip",
+        "downloadSHA256": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "PaintedPlaster017_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.white.roughness",
+      "role": "roughness",
+      "file": "builtin-paint-white-roughness.jpg",
+      "byteCount": 131589,
+      "sha256": "69855ec091ccd4f06742c7179e1c03b6e5affac832bc93492329ea65657ac81b",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "PaintedPlaster017",
+        "pageURL": "https://ambientcg.com/a/PaintedPlaster017",
+        "downloadURL": "https://ambientcg.com/get?file=PaintedPlaster017_2K-JPG.zip",
+        "downloadSHA256": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "PaintedPlaster017_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.greige",
+      "role": "albedo",
+      "file": "builtin-paint-greige.jpg",
+      "byteCount": 710480,
+      "sha256": "2a07908290398468dad669e672e91e97f4ae41be352552574a02c3d5c18c0164",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plaster001",
+        "pageURL": "https://ambientcg.com/a/Plaster001",
+        "downloadURL": "https://ambientcg.com/get?file=Plaster001_2K-JPG.zip",
+        "downloadSHA256": "9894765632cfa0feb3349b581825a9c224dee9efa1cebb8aba63bd1c7bc9fc3c",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plaster001_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.greige.normal",
+      "role": "normal",
+      "file": "builtin-paint-greige-normal.jpg",
+      "byteCount": 893846,
+      "sha256": "60f68df00fed581e3b2767ab5ca1ee0847d58d51cdd9142e7d60ecb119c9ade0",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plaster001",
+        "pageURL": "https://ambientcg.com/a/Plaster001",
+        "downloadURL": "https://ambientcg.com/get?file=Plaster001_2K-JPG.zip",
+        "downloadSHA256": "9894765632cfa0feb3349b581825a9c224dee9efa1cebb8aba63bd1c7bc9fc3c",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plaster001_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.greige.roughness",
+      "role": "roughness",
+      "file": "builtin-paint-greige-roughness.jpg",
+      "byteCount": 118242,
+      "sha256": "2086bf54324a14819a777581decda1237e93e95c28a35a3081916af37c749088",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plaster001",
+        "pageURL": "https://ambientcg.com/a/Plaster001",
+        "downloadURL": "https://ambientcg.com/get?file=Plaster001_2K-JPG.zip",
+        "downloadSHA256": "9894765632cfa0feb3349b581825a9c224dee9efa1cebb8aba63bd1c7bc9fc3c",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plaster001_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.sage-teal",
+      "role": "albedo",
+      "file": "builtin-paint-sage-teal.jpg",
+      "byteCount": 1036887,
+      "sha256": "ed6084665df80f51b0deabd2b3d1e88813c2185e694305570b18347aa5cbba09",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plaster002",
+        "pageURL": "https://ambientcg.com/a/Plaster002",
+        "downloadURL": "https://ambientcg.com/get?file=Plaster002_2K-JPG.zip",
+        "downloadSHA256": "c364e72a39ea894c6455cdb2c6b584f9b94f90cd48286578427acd1be0cd489f",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plaster002_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.sage-teal.normal",
+      "role": "normal",
+      "file": "builtin-paint-sage-teal-normal.jpg",
+      "byteCount": 787549,
+      "sha256": "bcdee9ea2ec9e90980f680349ba05f5eaf7674b73b400171fa58ca75c49e25e2",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plaster002",
+        "pageURL": "https://ambientcg.com/a/Plaster002",
+        "downloadURL": "https://ambientcg.com/get?file=Plaster002_2K-JPG.zip",
+        "downloadSHA256": "c364e72a39ea894c6455cdb2c6b584f9b94f90cd48286578427acd1be0cd489f",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plaster002_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.paint.sage-teal.roughness",
+      "role": "roughness",
+      "file": "builtin-paint-sage-teal-roughness.jpg",
+      "byteCount": 190546,
+      "sha256": "740d616e83d5ba43fab70cbaa756a314c3c40b8ebbaa59eb63c94b4547ec57ae",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plaster002",
+        "pageURL": "https://ambientcg.com/a/Plaster002",
+        "downloadURL": "https://ambientcg.com/get?file=Plaster002_2K-JPG.zip",
+        "downloadSHA256": "c364e72a39ea894c6455cdb2c6b584f9b94f90cd48286578427acd1be0cd489f",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plaster002_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft stochastic wall field"
+      }
+    },
+    {
+      "id": "builtin.ceiling.fissured-2x4",
+      "role": "albedo",
+      "file": "builtin-ceiling-fissured-2x4.jpg",
+      "byteCount": 151025,
+      "sha256": "a3c1dc08ce387812a3c65154ad984937b1d23c8fb18fe41f473dcecd5568a85c",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "OfficeCeiling001",
+        "pageURL": "https://ambientcg.com/a/OfficeCeiling001",
+        "downloadURL": "https://ambientcg.com/get?file=OfficeCeiling001_2K-JPG.zip",
+        "downloadSHA256": "c28085beb79758a5364a72a0b2e3270836eaaf73fc7ed60b7f1f1212eb5c2653",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "OfficeCeiling001_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.6096,
+        "heightMeters": 1.2192,
+        "basis": "nominal product size: one 2 ft x 4 ft ACT tile per repeat"
+      }
+    },
+    {
+      "id": "builtin.ceiling.fissured-2x4.normal",
+      "role": "normal",
+      "file": "builtin-ceiling-fissured-2x4-normal.jpg",
+      "byteCount": 739945,
+      "sha256": "49f8bf2e8f81217319524ad17d89fb0ffa7d5a2ece3a47fc238854aba243f771",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "OfficeCeiling001",
+        "pageURL": "https://ambientcg.com/a/OfficeCeiling001",
+        "downloadURL": "https://ambientcg.com/get?file=OfficeCeiling001_2K-JPG.zip",
+        "downloadSHA256": "c28085beb79758a5364a72a0b2e3270836eaaf73fc7ed60b7f1f1212eb5c2653",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "OfficeCeiling001_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.6096,
+        "heightMeters": 1.2192,
+        "basis": "nominal product size: one 2 ft x 4 ft ACT tile per repeat"
+      }
+    },
+    {
+      "id": "builtin.ceiling.fissured-2x4.roughness",
+      "role": "roughness",
+      "file": "builtin-ceiling-fissured-2x4-roughness.jpg",
+      "byteCount": 110606,
+      "sha256": "66afeb9fb42ae98aa26690ae944fd1e14d53ddb0ad47850ea2b6a34fde5fa691",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "OfficeCeiling001",
+        "pageURL": "https://ambientcg.com/a/OfficeCeiling001",
+        "downloadURL": "https://ambientcg.com/get?file=OfficeCeiling001_2K-JPG.zip",
+        "downloadSHA256": "c28085beb79758a5364a72a0b2e3270836eaaf73fc7ed60b7f1f1212eb5c2653",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "OfficeCeiling001_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.6096,
+        "heightMeters": 1.2192,
+        "basis": "nominal product size: one 2 ft x 4 ft ACT tile per repeat"
+      }
+    },
+    {
+      "id": "builtin.metal.frame",
+      "role": "albedo",
+      "file": "builtin-metal-frame.jpg",
+      "byteCount": 503573,
+      "sha256": "0cb68d6c9d6a0c7ffd1135a75c2cc8227265da2d402121468f3f53af48337dfe",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Metal011",
+        "pageURL": "https://ambientcg.com/a/Metal011",
+        "downloadURL": "https://ambientcg.com/get?file=Metal011_2K-JPG.zip",
+        "downloadSHA256": "9552afe275a74d32d7194ec931c95b810c6e0e824fe29311f77a9c06621b036d",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Metal011_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft brushed metal field"
+      }
+    },
+    {
+      "id": "builtin.metal.frame.normal",
+      "role": "normal",
+      "file": "builtin-metal-frame-normal.jpg",
+      "byteCount": 84371,
+      "sha256": "5aca8d738b07254d4ca590439a0b2cb47bafc49b0b3282c5a678245874919eb6",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Metal011",
+        "pageURL": "https://ambientcg.com/a/Metal011",
+        "downloadURL": "https://ambientcg.com/get?file=Metal011_2K-JPG.zip",
+        "downloadSHA256": "9552afe275a74d32d7194ec931c95b810c6e0e824fe29311f77a9c06621b036d",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Metal011_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft brushed metal field"
+      }
+    },
+    {
+      "id": "builtin.metal.frame.roughness",
+      "role": "roughness",
+      "file": "builtin-metal-frame-roughness.jpg",
+      "byteCount": 144321,
+      "sha256": "fe22865a0998bcdb96c857d3668ca0028a341ba14984d8a718afc8af2fd99079",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Metal011",
+        "pageURL": "https://ambientcg.com/a/Metal011",
+        "downloadURL": "https://ambientcg.com/get?file=Metal011_2K-JPG.zip",
+        "downloadSHA256": "9552afe275a74d32d7194ec931c95b810c6e0e824fe29311f77a9c06621b036d",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Metal011_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft brushed metal field"
+      }
+    },
+    {
+      "id": "builtin.metal.satin",
+      "role": "albedo",
+      "file": "builtin-metal-satin.jpg",
+      "byteCount": 565949,
+      "sha256": "8da16c8a68d64fd51258fd455e10be544681b5a8990812adf4ad1d47dcd0031d",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Metal009",
+        "pageURL": "https://ambientcg.com/a/Metal009",
+        "downloadURL": "https://ambientcg.com/get?file=Metal009_2K-JPG.zip",
+        "downloadSHA256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Metal009_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft brushed metal field"
+      }
+    },
+    {
+      "id": "builtin.metal.satin.normal",
+      "role": "normal",
+      "file": "builtin-metal-satin-normal.jpg",
+      "byteCount": 191185,
+      "sha256": "28c7e771ec4dc49970a3b9f5bd497cddec79eec3cc27696642647e5971459a6e",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Metal009",
+        "pageURL": "https://ambientcg.com/a/Metal009",
+        "downloadURL": "https://ambientcg.com/get?file=Metal009_2K-JPG.zip",
+        "downloadSHA256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Metal009_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft brushed metal field"
+      }
+    },
+    {
+      "id": "builtin.metal.satin.roughness",
+      "role": "roughness",
+      "file": "builtin-metal-satin-roughness.jpg",
+      "byteCount": 207830,
+      "sha256": "834d41aec2c1dd73b37d1acb8006953a3462d633f97c672918e5e8a40196a263",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Metal009",
+        "pageURL": "https://ambientcg.com/a/Metal009",
+        "downloadURL": "https://ambientcg.com/get?file=Metal009_2K-JPG.zip",
+        "downloadSHA256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Metal009_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft brushed metal field"
+      }
+    },
+    {
+      "id": "builtin.fixture.gondola-steel",
+      "role": "albedo",
+      "file": "builtin-fixture-gondola-steel.jpg",
+      "byteCount": 99593,
+      "sha256": "a73a84e28f2ea4e274365ad6e1ff0792cdc34a1c1d846d25ad0a164a4bfc0986",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic010",
+        "pageURL": "https://ambientcg.com/a/Plastic010",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic010_2K-JPG.zip",
+        "downloadSHA256": "81aebd803039a36f0c7b9c25d15f1a39a50758214d540df281eac0e13e3cd1a7",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic010_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth matte field"
+      }
+    },
+    {
+      "id": "builtin.fixture.gondola-steel.normal",
+      "role": "normal",
+      "file": "builtin-fixture-gondola-steel-normal.jpg",
+      "byteCount": 46993,
+      "sha256": "ac8311343e21784e03a184c07e2a9817b8586726f28db52370ed659fc7c33446",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic010",
+        "pageURL": "https://ambientcg.com/a/Plastic010",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic010_2K-JPG.zip",
+        "downloadSHA256": "81aebd803039a36f0c7b9c25d15f1a39a50758214d540df281eac0e13e3cd1a7",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic010_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth matte field"
+      }
+    },
+    {
+      "id": "builtin.fixture.gondola-steel.roughness",
+      "role": "roughness",
+      "file": "builtin-fixture-gondola-steel-roughness.jpg",
+      "byteCount": 182295,
+      "sha256": "a0412466abcfb96d09f43ae701bdc19237809930e46ae725fd654514b2d82e35",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic010",
+        "pageURL": "https://ambientcg.com/a/Plastic010",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic010_2K-JPG.zip",
+        "downloadSHA256": "81aebd803039a36f0c7b9c25d15f1a39a50758214d540df281eac0e13e3cd1a7",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic010_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth matte field"
+      }
+    },
+    {
+      "id": "builtin.laminate.counter",
+      "role": "albedo",
+      "file": "builtin-laminate-counter.jpg",
+      "byteCount": 624678,
+      "sha256": "6b338df25f420d8b423e1056c30f0301611a4c26a4e827ec74505213f71ca3dd",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic013A",
+        "pageURL": "https://ambientcg.com/a/Plastic013A",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic013A_2K-JPG.zip",
+        "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic013A_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth field"
+      }
+    },
+    {
+      "id": "builtin.laminate.counter.normal",
+      "role": "normal",
+      "file": "builtin-laminate-counter-normal.jpg",
+      "byteCount": 444652,
+      "sha256": "0b27b110d0b6d82ba0f1e93a7ee6838b81457c35bad6f587882faef1d3c03594",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic013A",
+        "pageURL": "https://ambientcg.com/a/Plastic013A",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic013A_2K-JPG.zip",
+        "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic013A_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth field"
+      }
+    },
+    {
+      "id": "builtin.laminate.counter.roughness",
+      "role": "roughness",
+      "file": "builtin-laminate-counter-roughness.jpg",
+      "byteCount": 262459,
+      "sha256": "50372a2a19ddfde52a0d022e9cd2dc53595d056b4d5808a6208e7201368f2843",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic013A",
+        "pageURL": "https://ambientcg.com/a/Plastic013A",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic013A_2K-JPG.zip",
+        "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic013A_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth field"
+      }
+    },
+    {
+      "id": "builtin.countertop.quartz-proxy-marble",
+      "role": "albedo",
+      "file": "builtin-countertop-quartz-proxy-marble.jpg",
+      "byteCount": 1402663,
+      "sha256": "d7159d1c2c5875d03cf7ebc3995d627840e7ff33692a9721a2d449c00db47904",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Marble012",
+        "pageURL": "https://ambientcg.com/a/Marble012",
+        "downloadURL": "https://ambientcg.com/get?file=Marble012_2K-JPG.zip",
+        "downloadSHA256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Marble012_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft slab field"
+      }
+    },
+    {
+      "id": "builtin.countertop.quartz-proxy-marble.normal",
+      "role": "normal",
+      "file": "builtin-countertop-quartz-proxy-marble-normal.jpg",
+      "byteCount": 29522,
+      "sha256": "e6baba656fcdc82c3346f7311d660a662518e5bf56147e5def41bdd3c916772f",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Marble012",
+        "pageURL": "https://ambientcg.com/a/Marble012",
+        "downloadURL": "https://ambientcg.com/get?file=Marble012_2K-JPG.zip",
+        "downloadSHA256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Marble012_2K-JPG_NormalGL.jpg",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft slab field"
+      }
+    },
+    {
+      "id": "builtin.countertop.quartz-proxy-marble.roughness",
+      "role": "roughness",
+      "file": "builtin-countertop-quartz-proxy-marble-roughness.jpg",
+      "byteCount": 202320,
+      "sha256": "537aabcbcd3f6216b2ee3d5fc57058df9e1b4fe928132fd83e869e1adc92300d",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Marble012",
+        "pageURL": "https://ambientcg.com/a/Marble012",
+        "downloadURL": "https://ambientcg.com/get?file=Marble012_2K-JPG.zip",
+        "downloadSHA256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Marble012_2K-JPG_Roughness.jpg",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft slab field"
+      }
+    },
+    {
+      "id": "builtin.wood.maple",
+      "role": "albedo",
+      "file": "builtin-wood-maple.jpg",
+      "byteCount": 447958,
+      "sha256": "f6b0287f2785d1eba0d3c2448ae0a22c99bcedb64b21eb925a78d1617fe68a70",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "white_maple_veneer",
+        "pageURL": "https://polyhaven.com/a/white_maple_veneer",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_maple_veneer/",
+        "sourceMember": "Diffuse 2k JPG",
+        "sourceMD5": "3a4572664bea18b46c801d04ff82f2b2",
+        "attribution": "Poly Haven, author(s): Jenelle van Heerden",
+        "derivation": "Diffuse 2K source re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft veneer panel field"
+      }
+    },
+    {
+      "id": "builtin.wood.maple.normal",
+      "role": "normal",
+      "file": "builtin-wood-maple-normal.jpg",
+      "byteCount": 86073,
+      "sha256": "20d527799ad55b6daf8383b3e22c7598e952c0442730cd25b731edeffed7b4b0",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "rgb8",
+        "colorInterpretation": "linear non-color (OpenGL tangent-space normal)"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "white_maple_veneer",
+        "pageURL": "https://polyhaven.com/a/white_maple_veneer",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_maple_veneer/",
+        "sourceMember": "nor_gl 2k JPG",
+        "sourceMD5": "a61302105f0631a55b5bf13b68ac7599",
+        "attribution": "Poly Haven, author(s): Jenelle van Heerden",
+        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft veneer panel field"
+      }
+    },
+    {
+      "id": "builtin.wood.maple.roughness",
+      "role": "roughness",
+      "file": "builtin-wood-maple-roughness.jpg",
+      "byteCount": 309490,
+      "sha256": "07d2f35ccd76b1008f3d1dbf1afaa45709841c3643b0468038f8e1afcb9fa3ea",
+      "format": {
+        "container": "jpeg",
+        "width": 1024,
+        "height": 1024,
+        "channels": "gray8",
+        "colorInterpretation": "linear non-color (roughness)"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "white_maple_veneer",
+        "pageURL": "https://polyhaven.com/a/white_maple_veneer",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_maple_veneer/",
+        "sourceMember": "Rough 2k JPG",
+        "sourceMD5": "7f25e842a72ddcf8658a0913ffcab7d4",
+        "attribution": "Poly Haven, author(s): Jenelle van Heerden",
+        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft veneer panel field"
+      }
+    },
+    {
+      "id": "builtin.vinyl.cove",
+      "role": "albedo",
+      "file": "builtin-floor-walkoff-mat.jpg",
+      "byteCount": 1083045,
+      "sha256": "a5ebb61a01b05c2c8604f4cc61c23a633d73512b3db7b943522d1707b80bf834",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Rubber001",
+        "pageURL": "https://ambientcg.com/a/Rubber001",
+        "downloadURL": "https://ambientcg.com/get?file=Rubber001_2K-JPG.zip",
+        "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Rubber001_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "aliasOf": "builtin.floor.walkoff-mat"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 0.9144,
+        "heightMeters": 0.9144,
+        "basis": "nominal product size: 3 ft entrance mat repeat"
+      }
+    },
+    {
+      "id": "builtin.wood.door",
+      "role": "albedo",
+      "file": "builtin-wood-maple.jpg",
+      "byteCount": 447958,
+      "sha256": "f6b0287f2785d1eba0d3c2448ae0a22c99bcedb64b21eb925a78d1617fe68a70",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "white_maple_veneer",
+        "pageURL": "https://polyhaven.com/a/white_maple_veneer",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_maple_veneer/",
+        "sourceMember": "Diffuse 2k JPG",
+        "sourceMD5": "3a4572664bea18b46c801d04ff82f2b2",
+        "attribution": "Poly Haven, author(s): Jenelle van Heerden",
+        "derivation": "Diffuse 2K source re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "aliasOf": "builtin.wood.maple"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft veneer panel field"
+      }
+    },
+    {
+      "id": "builtin.wood.trim",
+      "role": "albedo",
+      "file": "builtin-wood-maple.jpg",
+      "byteCount": 447958,
+      "sha256": "f6b0287f2785d1eba0d3c2448ae0a22c99bcedb64b21eb925a78d1617fe68a70",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "white_maple_veneer",
+        "pageURL": "https://polyhaven.com/a/white_maple_veneer",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_maple_veneer/",
+        "sourceMember": "Diffuse 2k JPG",
+        "sourceMD5": "3a4572664bea18b46c801d04ff82f2b2",
+        "attribution": "Poly Haven, author(s): Jenelle van Heerden",
+        "derivation": "Diffuse 2K source re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "aliasOf": "builtin.wood.maple"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft veneer panel field"
+      }
+    },
+    {
+      "id": "builtin.glass.clear",
+      "role": "albedo",
+      "file": "builtin-laminate-counter.jpg",
+      "byteCount": 624678,
+      "sha256": "6b338df25f420d8b423e1056c30f0301611a4c26a4e827ec74505213f71ca3dd",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic013A",
+        "pageURL": "https://ambientcg.com/a/Plastic013A",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic013A_2K-JPG.zip",
+        "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic013A_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "aliasOf": "builtin.laminate.counter"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth field"
+      }
+    },
+    {
+      "id": "builtin.glass.frosted",
+      "role": "albedo",
+      "file": "builtin-laminate-counter.jpg",
+      "byteCount": 624678,
+      "sha256": "6b338df25f420d8b423e1056c30f0301611a4c26a4e827ec74505213f71ca3dd",
+      "format": {
+        "container": "jpeg",
+        "width": 2048,
+        "height": 2048,
+        "channels": "rgb8",
+        "colorInterpretation": "sRGB"
+      },
+      "source": {
+        "provider": "ambientCG",
+        "assetID": "Plastic013A",
+        "pageURL": "https://ambientcg.com/a/Plastic013A",
+        "downloadURL": "https://ambientcg.com/get?file=Plastic013A_2K-JPG.zip",
+        "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
+        "attribution": "ambientCG asset (author not exposed by the public API response)",
+        "sourceMember": "Plastic013A_2K-JPG_Color.jpg",
+        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "aliasOf": "builtin.laminate.counter"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "widthMeters": 1.2192,
+        "heightMeters": 1.2192,
+        "basis": "curator-declared repeat: 4 ft smooth field"
+      }
+    },
+    {
+      "id": "builtin.hdri.morning",
+      "role": "hdri",
+      "file": "builtin-hdri-morning.hdr",
+      "byteCount": 6061484,
+      "sha256": "18dad5edbf4e663b14c61710893d250563b41b2412deb814833ca36dfa4d4311",
+      "format": {
+        "container": "radiance-rgbe",
+        "width": 2048,
+        "height": 1024,
+        "channels": "rgbe32 (shared exponent)",
+        "colorInterpretation": "linear HDR radiance"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "qwantani_morning",
+        "pageURL": "https://polyhaven.com/a/qwantani_morning",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_morning_2k.hdr",
+        "sourceMD5": "4992283fc6ea08dbdffec8472add47cd",
+        "sourceMember": "hdri 2k HDR (Radiance RGBE)",
+        "attribution": "Poly Haven, authors: Jarod Guest (All)",
+        "derivation": "byte-identical copy of the 2K Radiance HDR download"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "kind": "environment",
+        "equirectangularWidthPixels": 2048,
+        "equirectangularHeightPixels": 1024,
+        "horizontalDegrees": 360,
+        "verticalDegrees": 180,
+        "meterScale": "not applicable; environment map carries no physical size"
+      }
+    },
+    {
+      "id": "builtin.hdri.midday-clear",
+      "role": "hdri",
+      "file": "builtin-hdri-midday-clear.hdr",
+      "byteCount": 6141844,
+      "sha256": "46798c546452a3af86a3fa624eb01e34c325b31702383360600a35c617c908c5",
+      "format": {
+        "container": "radiance-rgbe",
+        "width": 2048,
+        "height": 1024,
+        "channels": "rgbe32 (shared exponent)",
+        "colorInterpretation": "linear HDR radiance"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "kloofendal_43d_clear",
+        "pageURL": "https://polyhaven.com/a/kloofendal_43d_clear",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_43d_clear_2k.hdr",
+        "sourceMD5": "08e66ed8cd27ea7e0d5b1f6ea63a6e8d",
+        "sourceMember": "hdri 2k HDR (Radiance RGBE)",
+        "attribution": "Poly Haven, authors: Greg Zaal (All)",
+        "derivation": "byte-identical copy of the 2K Radiance HDR download"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "kind": "environment",
+        "equirectangularWidthPixels": 2048,
+        "equirectangularHeightPixels": 1024,
+        "horizontalDegrees": 360,
+        "verticalDegrees": 180,
+        "meterScale": "not applicable; environment map carries no physical size"
+      }
+    },
+    {
+      "id": "builtin.hdri.overcast-soft",
+      "role": "hdri",
+      "file": "builtin-hdri-overcast-soft.hdr",
+      "byteCount": 4335717,
+      "sha256": "312b1b04b7f10057a4f1418abc59d1166c8933cc93fc72051502edaf8d6b2fcd",
+      "format": {
+        "container": "radiance-rgbe",
+        "width": 2048,
+        "height": 1024,
+        "channels": "rgbe32 (shared exponent)",
+        "colorInterpretation": "linear HDR radiance"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "kloofendal_overcast_puresky",
+        "pageURL": "https://polyhaven.com/a/kloofendal_overcast_puresky",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_overcast_puresky_2k.hdr",
+        "sourceMD5": "26462123fc5ce757a331553d05e4db37",
+        "sourceMember": "hdri 2k HDR (Radiance RGBE)",
+        "attribution": "Poly Haven, authors: Greg Zaal (All)",
+        "derivation": "byte-identical copy of the 2K Radiance HDR download"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "kind": "environment",
+        "equirectangularWidthPixels": 2048,
+        "equirectangularHeightPixels": 1024,
+        "horizontalDegrees": 360,
+        "verticalDegrees": 180,
+        "meterScale": "not applicable; environment map carries no physical size"
+      }
+    },
+    {
+      "id": "builtin.hdri.golden-hour",
+      "role": "hdri",
+      "file": "builtin-hdri-golden-hour.hdr",
+      "byteCount": 6283260,
+      "sha256": "b065f1046196c884d76d851d9d33b7a20176f7509721d98cea779cbfb39f245a",
+      "format": {
+        "container": "radiance-rgbe",
+        "width": 2048,
+        "height": 1024,
+        "channels": "rgbe32 (shared exponent)",
+        "colorInterpretation": "linear HDR radiance"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "belfast_sunset",
+        "pageURL": "https://polyhaven.com/a/belfast_sunset",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/belfast_sunset_2k.hdr",
+        "sourceMD5": "b8783d611851fd25e9fd2d80b4976296",
+        "sourceMember": "hdri 2k HDR (Radiance RGBE)",
+        "attribution": "Poly Haven, authors: Greg Zaal (Processing), Dimitrios Savva (Photography)",
+        "derivation": "byte-identical copy of the 2K Radiance HDR download"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "kind": "environment",
+        "equirectangularWidthPixels": 2048,
+        "equirectangularHeightPixels": 1024,
+        "horizontalDegrees": 360,
+        "verticalDegrees": 180,
+        "meterScale": "not applicable; environment map carries no physical size"
+      }
+    },
+    {
+      "id": "builtin.hdri.evening-interior-showcase",
+      "role": "hdri",
+      "file": "builtin-hdri-evening-interior-showcase.hdr",
+      "byteCount": 5710994,
+      "sha256": "115fdee7807078798e72277357d40df9671eb65e7667d79ece813f4e06b5d92a",
+      "format": {
+        "container": "radiance-rgbe",
+        "width": 2048,
+        "height": 1024,
+        "channels": "rgbe32 (shared exponent)",
+        "colorInterpretation": "linear HDR radiance"
+      },
+      "source": {
+        "provider": "Poly Haven",
+        "assetID": "warm_restaurant_night",
+        "pageURL": "https://polyhaven.com/a/warm_restaurant_night",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/warm_restaurant_night_2k.hdr",
+        "sourceMD5": "204912b76d7756ccbfb87719fd540aa5",
+        "sourceMember": "hdri 2k HDR (Radiance RGBE)",
+        "attribution": "Poly Haven, authors: Greg Zaal (Photography), Jarod Guest (Processing)",
+        "derivation": "byte-identical copy of the 2K Radiance HDR download"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "physicalScale": {
+        "kind": "environment",
+        "equirectangularWidthPixels": 2048,
+        "equirectangularHeightPixels": 1024,
+        "horizontalDegrees": 360,
+        "verticalDegrees": 180,
+        "meterScale": "not applicable; environment map carries no physical size"
+      }
+    }
+  ],
+  "finishes": [
+    {
+      "finishID": "finish.floor.lvp-commercial-light-oak",
+      "displayName": "Commercial Light Oak LVP (proxy: CC0 light oak plank floor)",
+      "category": "flooring",
+      "matchKind": "proxy",
+      "matchNote": "CC0 light oak plank floor standing in for the design LVP; not a specific LVP product.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: light oak planks, consistent with the light-oak intent.",
+      "albedoResourceID": "builtin.floor.lvp-light-oak",
+      "normalResourceID": "builtin.floor.lvp-light-oak.normal",
+      "roughnessResourceID": "builtin.floor.lvp-light-oak.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.floor.warm-walnut-lvp",
+      "displayName": "Warm Walnut LVP (proxy: CC0 dark brown plank floor, not an exact walnut LVP)",
+      "category": "flooring",
+      "matchKind": "proxy",
+      "matchNote": "CC0 brown plank floor is a walnut-tone stand-in; it is not a walnut LVP product match.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: medium-dark brown planks; tone is warmer and lighter than a true walnut LVP.",
+      "albedoResourceID": "builtin.floor.lvp-walnut-tone",
+      "normalResourceID": "builtin.floor.lvp-walnut-tone.normal",
+      "roughnessResourceID": "builtin.floor.lvp-walnut-tone.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.floor.matte-gray-24-porcelain",
+      "displayName": "Matte Gray 24x24 Porcelain Tile (proxy: CC0 light gray tile)",
+      "category": "flooring",
+      "matchKind": "proxy",
+      "matchNote": "CC0 light gray tile with grout lines stands in for the 24-inch matte gray porcelain; lighter than the design gray.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: light gray 24 in grid, grout visible; accepted as proxy only.",
+      "albedoResourceID": "builtin.floor.porcelain-gray-24",
+      "normalResourceID": "builtin.floor.porcelain-gray-24.normal",
+      "roughnessResourceID": "builtin.floor.porcelain-gray-24.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 0.6096,
+        "height": 0.6096
+      }
+    },
+    {
+      "finishID": "finish.floor.terrazzo",
+      "displayName": "Terrazzo (CC0 Terrazzo 013 pattern)",
+      "category": "flooring",
+      "matchKind": "type-match",
+      "matchNote": "Same material type; the chip pattern is the CC0 sample, not a specific supplier product.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: white terrazzo with multicolor chips.",
+      "albedoResourceID": "builtin.floor.terrazzo",
+      "normalResourceID": "builtin.floor.terrazzo.normal",
+      "roughnessResourceID": "builtin.floor.terrazzo.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.floor.seamless-clinical-epoxy",
+      "displayName": "Seamless Clinical Epoxy (proxy: CC0 smooth concrete, not an epoxy product)",
+      "category": "flooring",
+      "matchKind": "proxy",
+      "matchNote": "Smooth CC0 concrete stands in for seamless epoxy; no epoxy product match exists in the library.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth gray mottled concrete; labeled proxy only.",
+      "albedoResourceID": "builtin.floor.epoxy-proxy-concrete",
+      "normalResourceID": "builtin.floor.epoxy-proxy-concrete.normal",
+      "roughnessResourceID": "builtin.floor.epoxy-proxy-concrete.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 2.4384,
+        "height": 2.4384
+      }
+    },
+    {
+      "finishID": "finish.floor.charcoal-walk-off-mat",
+      "displayName": "Charcoal Entrance Walk-Off Mat (proxy: CC0 black rubber, tinted dark gray)",
+      "category": "flooring",
+      "matchKind": "proxy",
+      "matchNote": "Black CC0 rubber with a declared dark-gray tint stands in for a woven entrance mat; not a mat product.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: black speckled rubber; accepted as proxy only.",
+      "albedoResourceID": "builtin.floor.walkoff-mat",
+      "normalResourceID": "builtin.floor.walkoff-mat.normal",
+      "roughnessResourceID": "builtin.floor.walkoff-mat.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        0.75,
+        0.75,
+        0.76
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 0.9144,
+        "height": 0.9144
+      }
+    },
+    {
+      "finishID": "finish.base.dark-gray-vinyl-cove",
+      "displayName": "Dark Gray Vinyl Cove Base (proxy: CC0 black rubber)",
+      "category": "base",
+      "matchKind": "proxy",
+      "matchNote": "Black CC0 rubber stands in for vinyl cove base; the cove base uses albedo only with a declared roughness factor.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: dark speckled rubber; accepted as proxy only.",
+      "albedoResourceID": "builtin.vinyl.cove",
+      "normalResourceID": null,
+      "roughnessResourceID": null,
+      "roughnessFactor": 0.8,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 0.9144,
+        "height": 0.9144
+      }
+    },
+    {
+      "finishID": "finish.wall.matte-pure-white-lrv85",
+      "displayName": "Matte Pure White, LRV 85 (proxy: CC0 painted plaster)",
+      "category": "wall",
+      "matchKind": "proxy",
+      "matchNote": "LRV 85 is the design target; the proxy reflectance was not measured and no LRV claim is made for the texture.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: white painted plaster with subtle texture.",
+      "albedoResourceID": "builtin.paint.white",
+      "normalResourceID": "builtin.paint.white.normal",
+      "roughnessResourceID": "builtin.paint.white.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.wall.warm-greige-eggshell",
+      "displayName": "Warm Greige Eggshell (proxy: CC0 plaster, declared warm tint)",
+      "category": "wall",
+      "matchKind": "procedural-proxy",
+      "matchNote": "CC0 off-white plaster with a declared warm greige tint; the tint is a procedural parameter, not a measured paint.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth off-white plaster; tint applied in the material record.",
+      "albedoResourceID": "builtin.paint.greige",
+      "normalResourceID": "builtin.paint.greige.normal",
+      "roughnessResourceID": "builtin.paint.greige.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        0.9,
+        0.86,
+        0.8
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.wall.clinical-sage-teal-accent",
+      "displayName": "Clinical Sage/Teal Accent Paint (proxy: CC0 plaster, declared sage-teal tint)",
+      "category": "wall",
+      "matchKind": "procedural-proxy",
+      "matchNote": "CC0 plaster with a declared sage-teal tint; the tint is a procedural parameter, not a measured paint.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: light plaster texture; tint applied in the material record.",
+      "albedoResourceID": "builtin.paint.sage-teal",
+      "normalResourceID": "builtin.paint.sage-teal.normal",
+      "roughnessResourceID": "builtin.paint.sage-teal.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        0.6,
+        0.76,
+        0.7
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.ceiling.fissured-2x4-act-tile",
+      "displayName": "Fissured 2x4 ACT Ceiling Tile (proxy: CC0 office ceiling tile)",
+      "category": "ceiling",
+      "matchKind": "proxy",
+      "matchNote": "CC0 office ceiling tile stands in for a fissured 2x4 ACT tile; the source is not a fissured-tile product.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: perforated-looking off-white tile panels on a grid; accepted as proxy only.",
+      "albedoResourceID": "builtin.ceiling.fissured-2x4",
+      "normalResourceID": "builtin.ceiling.fissured-2x4.normal",
+      "roughnessResourceID": "builtin.ceiling.fissured-2x4.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 0.6096,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.metal.brushed-aluminum-grid",
+      "displayName": "Brushed Aluminum Grid (proxy: CC0 brushed aluminum)",
+      "category": "metal",
+      "matchKind": "proxy",
+      "matchNote": "CC0 brushed aluminum stands in for the grid finish; metallic response is a declared factor of 1.0.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: brushed silver metal with fine scratches.",
+      "albedoResourceID": "builtin.metal.frame",
+      "normalResourceID": "builtin.metal.frame.normal",
+      "roughnessResourceID": "builtin.metal.frame.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 1.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.laminate.white-hpl",
+      "displayName": "White High-Pressure Laminate (proxy: CC0 smooth white plastic)",
+      "category": "millwork",
+      "matchKind": "proxy",
+      "matchNote": "CC0 smooth white plastic stands in for white HPL; it is not a laminate product match.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth white surface with soft shading; accepted as proxy only.",
+      "albedoResourceID": "builtin.laminate.counter",
+      "normalResourceID": "builtin.laminate.counter.normal",
+      "roughnessResourceID": "builtin.laminate.counter.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.millwork.natural-maple",
+      "displayName": "Natural Maple Millwork (proxy: CC0 white maple veneer)",
+      "category": "millwork",
+      "matchKind": "proxy",
+      "matchNote": "CC0 white maple veneer stands in for natural maple millwork; the veneer is paler than a natural maple stain.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: pale maple veneer with straight grain; accepted as proxy only.",
+      "albedoResourceID": "builtin.wood.maple",
+      "normalResourceID": "builtin.wood.maple.normal",
+      "roughnessResourceID": "builtin.wood.maple.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.countertop.quartz-solid-surface",
+      "displayName": "Quartz Solid-Surface Countertop (proxy: CC0 gray marble, not quartz)",
+      "category": "countertop",
+      "matchKind": "proxy",
+      "matchNote": "CC0 gray marble is a stone proxy and is not a quartz solid-surface product; it is never labeled as quartz.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: gray marble veining; proxy only.",
+      "albedoResourceID": "builtin.countertop.quartz-proxy-marble",
+      "normalResourceID": "builtin.countertop.quartz-proxy-marble.normal",
+      "roughnessResourceID": "builtin.countertop.quartz-proxy-marble.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.metal.brushed-304-stainless",
+      "displayName": "Brushed 304 Stainless Steel (proxy: CC0 brushed steel)",
+      "category": "metal",
+      "matchKind": "proxy",
+      "matchNote": "CC0 brushed steel stands in for brushed 304 stainless; metallic response is a declared factor of 1.0.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: brushed steel with directional scratches.",
+      "albedoResourceID": "builtin.metal.satin",
+      "normalResourceID": "builtin.metal.satin.normal",
+      "roughnessResourceID": "builtin.metal.satin.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 1.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.fixture.gondola-steel-alabaster-white",
+      "displayName": "Powder-Coated Gondola Steel, Alabaster White (proxy: CC0 smooth matte plastic, declared tint)",
+      "category": "fixture",
+      "matchKind": "procedural-proxy",
+      "matchNote": "CC0 smooth matte plastic with a declared alabaster tint stands in for powder coat; no coating measurement exists.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth matte gray-blue surface; tint applied in the material record.",
+      "albedoResourceID": "builtin.fixture.gondola-steel",
+      "normalResourceID": "builtin.fixture.gondola-steel.normal",
+      "roughnessResourceID": "builtin.fixture.gondola-steel.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        0.94,
+        0.93,
+        0.9
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.fixture.gondola-steel-matte-charcoal",
+      "displayName": "Powder-Coated Gondola Steel, Matte Charcoal (proxy: CC0 smooth matte plastic, declared tint)",
+      "category": "fixture",
+      "matchKind": "procedural-proxy",
+      "matchNote": "CC0 smooth matte plastic with a declared charcoal tint stands in for powder coat; no coating measurement exists.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth matte surface; tint applied in the material record.",
+      "albedoResourceID": "builtin.fixture.gondola-steel",
+      "normalResourceID": "builtin.fixture.gondola-steel.normal",
+      "roughnessResourceID": "builtin.fixture.gondola-steel.roughness",
+      "roughnessFactor": 1.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        0.17,
+        0.18,
+        0.19
+      ],
+      "transmission": null,
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.glass.clear-tempered",
+      "displayName": "Clear Tempered Glass (proxy: CC0 neutral albedo carrier; optics procedural)",
+      "category": "glass",
+      "matchKind": "procedural-proxy",
+      "matchNote": "Transmission (IOR 1.52, smooth) is procedural; the CC0 smooth plastic is only a neutral albedo carrier and is not a glass photo.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth white surface used as carrier only; optics are procedural.",
+      "albedoResourceID": "builtin.glass.clear",
+      "normalResourceID": null,
+      "roughnessResourceID": null,
+      "roughnessFactor": 0.0,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmission": {
+        "indexOfRefraction": 1.52,
+        "amount": 1.0,
+        "roughness": 0.0
+      },
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    },
+    {
+      "finishID": "finish.glass.frosted-tempered",
+      "displayName": "Frosted Tempered Glass (proxy: CC0 neutral albedo carrier; optics procedural)",
+      "category": "glass",
+      "matchKind": "procedural-proxy",
+      "matchNote": "Frosted transmission (IOR 1.52, roughness 0.35) is procedural; the CC0 smooth plastic is only a neutral albedo carrier.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: smooth white surface used as carrier only; optics are procedural.",
+      "albedoResourceID": "builtin.glass.frosted",
+      "normalResourceID": null,
+      "roughnessResourceID": null,
+      "roughnessFactor": 0.35,
+      "metallicFactor": 0.0,
+      "baseColorTint": [
+        0.96,
+        0.97,
+        0.98
+      ],
+      "transmission": {
+        "indexOfRefraction": 1.52,
+        "amount": 1.0,
+        "roughness": 0.35
+      },
+      "uvScaleMeters": {
+        "width": 1.2192,
+        "height": 1.2192
+      }
+    }
+  ],
+  "hdris": [
+    {
+      "hdri": "morning",
+      "label": "Morning",
+      "resourceID": "builtin.hdri.morning",
+      "file": "builtin-hdri-morning.hdr"
+    },
+    {
+      "hdri": "midday-clear",
+      "label": "Midday Clear",
+      "resourceID": "builtin.hdri.midday-clear",
+      "file": "builtin-hdri-midday-clear.hdr"
+    },
+    {
+      "hdri": "overcast-soft",
+      "label": "Overcast Soft",
+      "resourceID": "builtin.hdri.overcast-soft",
+      "file": "builtin-hdri-overcast-soft.hdr"
+    },
+    {
+      "hdri": "golden-hour",
+      "label": "Golden Hour",
+      "resourceID": "builtin.hdri.golden-hour",
+      "file": "builtin-hdri-golden-hour.hdr"
+    },
+    {
+      "hdri": "evening-interior-showcase",
+      "label": "Evening Interior Showcase",
+      "resourceID": "builtin.hdri.evening-interior-showcase",
+      "file": "builtin-hdri-evening-interior-showcase.hdr"
+    }
+  ]
+}

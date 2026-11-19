@@ -144,6 +144,64 @@
 		5A50000000000000000000007 /* ProfessionalProjectRecoveryCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A51000000000000000000007 /* ProfessionalProjectRecoveryCoordinator.swift */; };
 		5A50000000000000000000008 /* ProfessionalRawArchiveMaterializer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A51000000000000000000008 /* ProfessionalRawArchiveMaterializer.swift */; };
 		5A50000000000000000000009 /* ProfessionalProjectSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A51000000000000000000009 /* ProfessionalProjectSyncView.swift */; };
+		AC4000000000000000000001 /* ArchVizResourceManifest.json in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000001 /* ArchVizResourceManifest.json */; };
+		AC4000000000000000000002 /* CC0-1.0.txt in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000002 /* CC0-1.0.txt */; };
+		AC4000000000000000000003 /* builtin-ceiling-fissured-2x4-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000003 /* builtin-ceiling-fissured-2x4-normal.jpg */; };
+		AC4000000000000000000004 /* builtin-ceiling-fissured-2x4-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000004 /* builtin-ceiling-fissured-2x4-roughness.jpg */; };
+		AC4000000000000000000005 /* builtin-ceiling-fissured-2x4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000005 /* builtin-ceiling-fissured-2x4.jpg */; };
+		AC4000000000000000000006 /* builtin-countertop-quartz-proxy-marble-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000006 /* builtin-countertop-quartz-proxy-marble-normal.jpg */; };
+		AC4000000000000000000007 /* builtin-countertop-quartz-proxy-marble-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000007 /* builtin-countertop-quartz-proxy-marble-roughness.jpg */; };
+		AC4000000000000000000008 /* builtin-countertop-quartz-proxy-marble.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000008 /* builtin-countertop-quartz-proxy-marble.jpg */; };
+		AC4000000000000000000009 /* builtin-fixture-gondola-steel-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000009 /* builtin-fixture-gondola-steel-normal.jpg */; };
+		AC400000000000000000000A /* builtin-fixture-gondola-steel-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000000A /* builtin-fixture-gondola-steel-roughness.jpg */; };
+		AC400000000000000000000B /* builtin-fixture-gondola-steel.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000000B /* builtin-fixture-gondola-steel.jpg */; };
+		AC400000000000000000000C /* builtin-floor-epoxy-proxy-concrete-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000000C /* builtin-floor-epoxy-proxy-concrete-normal.jpg */; };
+		AC400000000000000000000D /* builtin-floor-epoxy-proxy-concrete-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000000D /* builtin-floor-epoxy-proxy-concrete-roughness.jpg */; };
+		AC400000000000000000000E /* builtin-floor-epoxy-proxy-concrete.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000000E /* builtin-floor-epoxy-proxy-concrete.jpg */; };
+		AC400000000000000000000F /* builtin-floor-lvp-light-oak-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000000F /* builtin-floor-lvp-light-oak-normal.jpg */; };
+		AC4000000000000000000010 /* builtin-floor-lvp-light-oak-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000010 /* builtin-floor-lvp-light-oak-roughness.jpg */; };
+		AC4000000000000000000011 /* builtin-floor-lvp-light-oak.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000011 /* builtin-floor-lvp-light-oak.jpg */; };
+		AC4000000000000000000012 /* builtin-floor-lvp-walnut-tone-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000012 /* builtin-floor-lvp-walnut-tone-normal.jpg */; };
+		AC4000000000000000000013 /* builtin-floor-lvp-walnut-tone-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000013 /* builtin-floor-lvp-walnut-tone-roughness.jpg */; };
+		AC4000000000000000000014 /* builtin-floor-lvp-walnut-tone.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000014 /* builtin-floor-lvp-walnut-tone.jpg */; };
+		AC4000000000000000000015 /* builtin-floor-porcelain-gray-24-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000015 /* builtin-floor-porcelain-gray-24-normal.jpg */; };
+		AC4000000000000000000016 /* builtin-floor-porcelain-gray-24-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000016 /* builtin-floor-porcelain-gray-24-roughness.jpg */; };
+		AC4000000000000000000017 /* builtin-floor-porcelain-gray-24.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000017 /* builtin-floor-porcelain-gray-24.jpg */; };
+		AC4000000000000000000018 /* builtin-floor-terrazzo-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000018 /* builtin-floor-terrazzo-normal.jpg */; };
+		AC4000000000000000000019 /* builtin-floor-terrazzo-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000019 /* builtin-floor-terrazzo-roughness.jpg */; };
+		AC400000000000000000001A /* builtin-floor-terrazzo.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000001A /* builtin-floor-terrazzo.jpg */; };
+		AC400000000000000000001B /* builtin-floor-walkoff-mat-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000001B /* builtin-floor-walkoff-mat-normal.jpg */; };
+		AC400000000000000000001C /* builtin-floor-walkoff-mat-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000001C /* builtin-floor-walkoff-mat-roughness.jpg */; };
+		AC400000000000000000001D /* builtin-floor-walkoff-mat.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000001D /* builtin-floor-walkoff-mat.jpg */; };
+		AC400000000000000000001E /* builtin-hdri-evening-interior-showcase.hdr in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000001E /* builtin-hdri-evening-interior-showcase.hdr */; };
+		AC400000000000000000001F /* builtin-hdri-golden-hour.hdr in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000001F /* builtin-hdri-golden-hour.hdr */; };
+		AC4000000000000000000020 /* builtin-hdri-midday-clear.hdr in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000020 /* builtin-hdri-midday-clear.hdr */; };
+		AC4000000000000000000021 /* builtin-hdri-morning.hdr in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000021 /* builtin-hdri-morning.hdr */; };
+		AC4000000000000000000022 /* builtin-hdri-overcast-soft.hdr in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000022 /* builtin-hdri-overcast-soft.hdr */; };
+		AC4000000000000000000023 /* builtin-laminate-counter-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000023 /* builtin-laminate-counter-normal.jpg */; };
+		AC4000000000000000000024 /* builtin-laminate-counter-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000024 /* builtin-laminate-counter-roughness.jpg */; };
+		AC4000000000000000000025 /* builtin-laminate-counter.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000025 /* builtin-laminate-counter.jpg */; };
+		AC4000000000000000000026 /* builtin-metal-frame-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000026 /* builtin-metal-frame-normal.jpg */; };
+		AC4000000000000000000027 /* builtin-metal-frame-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000027 /* builtin-metal-frame-roughness.jpg */; };
+		AC4000000000000000000028 /* builtin-metal-frame.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000028 /* builtin-metal-frame.jpg */; };
+		AC4000000000000000000029 /* builtin-metal-satin-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000029 /* builtin-metal-satin-normal.jpg */; };
+		AC400000000000000000002A /* builtin-metal-satin-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000002A /* builtin-metal-satin-roughness.jpg */; };
+		AC400000000000000000002B /* builtin-metal-satin.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000002B /* builtin-metal-satin.jpg */; };
+		AC400000000000000000002C /* builtin-paint-greige-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000002C /* builtin-paint-greige-normal.jpg */; };
+		AC400000000000000000002D /* builtin-paint-greige-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000002D /* builtin-paint-greige-roughness.jpg */; };
+		AC400000000000000000002E /* builtin-paint-greige.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000002E /* builtin-paint-greige.jpg */; };
+		AC400000000000000000002F /* builtin-paint-sage-teal-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000002F /* builtin-paint-sage-teal-normal.jpg */; };
+		AC4000000000000000000030 /* builtin-paint-sage-teal-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000030 /* builtin-paint-sage-teal-roughness.jpg */; };
+		AC4000000000000000000031 /* builtin-paint-sage-teal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000031 /* builtin-paint-sage-teal.jpg */; };
+		AC4000000000000000000032 /* builtin-paint-white-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000032 /* builtin-paint-white-normal.jpg */; };
+		AC4000000000000000000033 /* builtin-paint-white-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000033 /* builtin-paint-white-roughness.jpg */; };
+		AC4000000000000000000034 /* builtin-paint-white.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000034 /* builtin-paint-white.jpg */; };
+		AC4000000000000000000035 /* builtin-wood-maple-normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000035 /* builtin-wood-maple-normal.jpg */; };
+		AC4000000000000000000036 /* builtin-wood-maple-roughness.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000036 /* builtin-wood-maple-roughness.jpg */; };
+		AC4000000000000000000037 /* builtin-wood-maple.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000037 /* builtin-wood-maple.jpg */; };
+		AC4000000000000000000038 /* ArchVizResourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000038 /* ArchVizResourceCatalog.swift */; };
+		AC4000000000000000000039 /* ArchVizRadianceDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */; };
+		AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -293,6 +351,64 @@
 		5A51000000000000000000007 /* ProfessionalProjectRecoveryCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfessionalProjectRecoveryCoordinator.swift; sourceTree = "<group>"; };
 		5A51000000000000000000008 /* ProfessionalRawArchiveMaterializer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfessionalRawArchiveMaterializer.swift; sourceTree = "<group>"; };
 		5A51000000000000000000009 /* ProfessionalProjectSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfessionalProjectSyncView.swift; sourceTree = "<group>"; };
+		AC2000000000000000000001 /* ArchVizResourceManifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ArchVizResourceManifest.json; sourceTree = "<group>"; };
+		AC2000000000000000000002 /* CC0-1.0.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = CC0-1.0.txt; sourceTree = "<group>"; };
+		AC2000000000000000000003 /* builtin-ceiling-fissured-2x4-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-ceiling-fissured-2x4-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000004 /* builtin-ceiling-fissured-2x4-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-ceiling-fissured-2x4-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000005 /* builtin-ceiling-fissured-2x4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-ceiling-fissured-2x4.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000006 /* builtin-countertop-quartz-proxy-marble-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-countertop-quartz-proxy-marble-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000007 /* builtin-countertop-quartz-proxy-marble-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-countertop-quartz-proxy-marble-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000008 /* builtin-countertop-quartz-proxy-marble.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-countertop-quartz-proxy-marble.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000009 /* builtin-fixture-gondola-steel-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-fixture-gondola-steel-normal.jpg; sourceTree = "<group>"; };
+		AC200000000000000000000A /* builtin-fixture-gondola-steel-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-fixture-gondola-steel-roughness.jpg; sourceTree = "<group>"; };
+		AC200000000000000000000B /* builtin-fixture-gondola-steel.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-fixture-gondola-steel.jpg; sourceTree = "<group>"; };
+		AC200000000000000000000C /* builtin-floor-epoxy-proxy-concrete-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-epoxy-proxy-concrete-normal.jpg; sourceTree = "<group>"; };
+		AC200000000000000000000D /* builtin-floor-epoxy-proxy-concrete-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-epoxy-proxy-concrete-roughness.jpg; sourceTree = "<group>"; };
+		AC200000000000000000000E /* builtin-floor-epoxy-proxy-concrete.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-epoxy-proxy-concrete.jpg; sourceTree = "<group>"; };
+		AC200000000000000000000F /* builtin-floor-lvp-light-oak-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-lvp-light-oak-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000010 /* builtin-floor-lvp-light-oak-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-lvp-light-oak-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000011 /* builtin-floor-lvp-light-oak.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-lvp-light-oak.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000012 /* builtin-floor-lvp-walnut-tone-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-lvp-walnut-tone-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000013 /* builtin-floor-lvp-walnut-tone-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-lvp-walnut-tone-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000014 /* builtin-floor-lvp-walnut-tone.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-lvp-walnut-tone.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000015 /* builtin-floor-porcelain-gray-24-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-porcelain-gray-24-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000016 /* builtin-floor-porcelain-gray-24-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-porcelain-gray-24-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000017 /* builtin-floor-porcelain-gray-24.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-porcelain-gray-24.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000018 /* builtin-floor-terrazzo-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-terrazzo-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000019 /* builtin-floor-terrazzo-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-terrazzo-roughness.jpg; sourceTree = "<group>"; };
+		AC200000000000000000001A /* builtin-floor-terrazzo.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-terrazzo.jpg; sourceTree = "<group>"; };
+		AC200000000000000000001B /* builtin-floor-walkoff-mat-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-walkoff-mat-normal.jpg; sourceTree = "<group>"; };
+		AC200000000000000000001C /* builtin-floor-walkoff-mat-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-walkoff-mat-roughness.jpg; sourceTree = "<group>"; };
+		AC200000000000000000001D /* builtin-floor-walkoff-mat.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-floor-walkoff-mat.jpg; sourceTree = "<group>"; };
+		AC200000000000000000001E /* builtin-hdri-evening-interior-showcase.hdr */ = {isa = PBXFileReference; lastKnownFileType = file; path = builtin-hdri-evening-interior-showcase.hdr; sourceTree = "<group>"; };
+		AC200000000000000000001F /* builtin-hdri-golden-hour.hdr */ = {isa = PBXFileReference; lastKnownFileType = file; path = builtin-hdri-golden-hour.hdr; sourceTree = "<group>"; };
+		AC2000000000000000000020 /* builtin-hdri-midday-clear.hdr */ = {isa = PBXFileReference; lastKnownFileType = file; path = builtin-hdri-midday-clear.hdr; sourceTree = "<group>"; };
+		AC2000000000000000000021 /* builtin-hdri-morning.hdr */ = {isa = PBXFileReference; lastKnownFileType = file; path = builtin-hdri-morning.hdr; sourceTree = "<group>"; };
+		AC2000000000000000000022 /* builtin-hdri-overcast-soft.hdr */ = {isa = PBXFileReference; lastKnownFileType = file; path = builtin-hdri-overcast-soft.hdr; sourceTree = "<group>"; };
+		AC2000000000000000000023 /* builtin-laminate-counter-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-laminate-counter-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000024 /* builtin-laminate-counter-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-laminate-counter-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000025 /* builtin-laminate-counter.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-laminate-counter.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000026 /* builtin-metal-frame-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-metal-frame-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000027 /* builtin-metal-frame-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-metal-frame-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000028 /* builtin-metal-frame.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-metal-frame.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000029 /* builtin-metal-satin-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-metal-satin-normal.jpg; sourceTree = "<group>"; };
+		AC200000000000000000002A /* builtin-metal-satin-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-metal-satin-roughness.jpg; sourceTree = "<group>"; };
+		AC200000000000000000002B /* builtin-metal-satin.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-metal-satin.jpg; sourceTree = "<group>"; };
+		AC200000000000000000002C /* builtin-paint-greige-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-greige-normal.jpg; sourceTree = "<group>"; };
+		AC200000000000000000002D /* builtin-paint-greige-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-greige-roughness.jpg; sourceTree = "<group>"; };
+		AC200000000000000000002E /* builtin-paint-greige.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-greige.jpg; sourceTree = "<group>"; };
+		AC200000000000000000002F /* builtin-paint-sage-teal-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-sage-teal-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000030 /* builtin-paint-sage-teal-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-sage-teal-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000031 /* builtin-paint-sage-teal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-sage-teal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000032 /* builtin-paint-white-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-white-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000033 /* builtin-paint-white-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-white-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000034 /* builtin-paint-white.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-paint-white.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000035 /* builtin-wood-maple-normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-wood-maple-normal.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000036 /* builtin-wood-maple-roughness.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-wood-maple-roughness.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000037 /* builtin-wood-maple.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = builtin-wood-maple.jpg; sourceTree = "<group>"; };
+		AC2000000000000000000038 /* ArchVizResourceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizResourceCatalog.swift; sourceTree = "<group>"; };
+		AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizRadianceDecoder.swift; sourceTree = "<group>"; };
+		AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizResourceLibraryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -414,6 +530,7 @@
 				A20000000000000000000007 /* Info.plist */,
 				A20000000000000000000008 /* PrivacyInfo.xcprivacy */,
 				A20000000000000000000009 /* Assets.xcassets */,
+				AC3000000000000000000001 /* ArchViz */,
 			);
 			path = RoomScanStudio/Resources;
 			sourceTree = "<group>";
@@ -487,6 +604,7 @@
 				540000000000000000000017 /* MagicLinkCompletionTests.swift */,
 				5A51000000000000000000001 /* ProfessionalProjectSyncTests.swift */,
 				5A51000000000000000000002 /* ProfessionalProjectRecoveryTests.swift */,
+				AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */,
 			);
 			path = RoomScanStudio/RoomScanStudioTests;
 			sourceTree = "<group>";
@@ -545,6 +663,7 @@
 				540000000000000000000102 /* DeviceAuthentication */,
 				5A52000000000000000000001 /* ProfessionalSync */,
 				610000000000000000000102 /* Publication */,
+				AC3000000000000000000002 /* ArchViz */,
 			);
 			path = RoomScanStudio/Infrastructure;
 			sourceTree = "<group>";
@@ -733,6 +852,77 @@
 			path = CloudBackup;
 			sourceTree = "<group>";
 		};
+		AC3000000000000000000001 /* ArchViz */ = {
+			isa = PBXGroup;
+			children = (
+				AC2000000000000000000001 /* ArchVizResourceManifest.json */,
+				AC2000000000000000000002 /* CC0-1.0.txt */,
+				AC2000000000000000000003 /* builtin-ceiling-fissured-2x4-normal.jpg */,
+				AC2000000000000000000004 /* builtin-ceiling-fissured-2x4-roughness.jpg */,
+				AC2000000000000000000005 /* builtin-ceiling-fissured-2x4.jpg */,
+				AC2000000000000000000006 /* builtin-countertop-quartz-proxy-marble-normal.jpg */,
+				AC2000000000000000000007 /* builtin-countertop-quartz-proxy-marble-roughness.jpg */,
+				AC2000000000000000000008 /* builtin-countertop-quartz-proxy-marble.jpg */,
+				AC2000000000000000000009 /* builtin-fixture-gondola-steel-normal.jpg */,
+				AC200000000000000000000A /* builtin-fixture-gondola-steel-roughness.jpg */,
+				AC200000000000000000000B /* builtin-fixture-gondola-steel.jpg */,
+				AC200000000000000000000C /* builtin-floor-epoxy-proxy-concrete-normal.jpg */,
+				AC200000000000000000000D /* builtin-floor-epoxy-proxy-concrete-roughness.jpg */,
+				AC200000000000000000000E /* builtin-floor-epoxy-proxy-concrete.jpg */,
+				AC200000000000000000000F /* builtin-floor-lvp-light-oak-normal.jpg */,
+				AC2000000000000000000010 /* builtin-floor-lvp-light-oak-roughness.jpg */,
+				AC2000000000000000000011 /* builtin-floor-lvp-light-oak.jpg */,
+				AC2000000000000000000012 /* builtin-floor-lvp-walnut-tone-normal.jpg */,
+				AC2000000000000000000013 /* builtin-floor-lvp-walnut-tone-roughness.jpg */,
+				AC2000000000000000000014 /* builtin-floor-lvp-walnut-tone.jpg */,
+				AC2000000000000000000015 /* builtin-floor-porcelain-gray-24-normal.jpg */,
+				AC2000000000000000000016 /* builtin-floor-porcelain-gray-24-roughness.jpg */,
+				AC2000000000000000000017 /* builtin-floor-porcelain-gray-24.jpg */,
+				AC2000000000000000000018 /* builtin-floor-terrazzo-normal.jpg */,
+				AC2000000000000000000019 /* builtin-floor-terrazzo-roughness.jpg */,
+				AC200000000000000000001A /* builtin-floor-terrazzo.jpg */,
+				AC200000000000000000001B /* builtin-floor-walkoff-mat-normal.jpg */,
+				AC200000000000000000001C /* builtin-floor-walkoff-mat-roughness.jpg */,
+				AC200000000000000000001D /* builtin-floor-walkoff-mat.jpg */,
+				AC200000000000000000001E /* builtin-hdri-evening-interior-showcase.hdr */,
+				AC200000000000000000001F /* builtin-hdri-golden-hour.hdr */,
+				AC2000000000000000000020 /* builtin-hdri-midday-clear.hdr */,
+				AC2000000000000000000021 /* builtin-hdri-morning.hdr */,
+				AC2000000000000000000022 /* builtin-hdri-overcast-soft.hdr */,
+				AC2000000000000000000023 /* builtin-laminate-counter-normal.jpg */,
+				AC2000000000000000000024 /* builtin-laminate-counter-roughness.jpg */,
+				AC2000000000000000000025 /* builtin-laminate-counter.jpg */,
+				AC2000000000000000000026 /* builtin-metal-frame-normal.jpg */,
+				AC2000000000000000000027 /* builtin-metal-frame-roughness.jpg */,
+				AC2000000000000000000028 /* builtin-metal-frame.jpg */,
+				AC2000000000000000000029 /* builtin-metal-satin-normal.jpg */,
+				AC200000000000000000002A /* builtin-metal-satin-roughness.jpg */,
+				AC200000000000000000002B /* builtin-metal-satin.jpg */,
+				AC200000000000000000002C /* builtin-paint-greige-normal.jpg */,
+				AC200000000000000000002D /* builtin-paint-greige-roughness.jpg */,
+				AC200000000000000000002E /* builtin-paint-greige.jpg */,
+				AC200000000000000000002F /* builtin-paint-sage-teal-normal.jpg */,
+				AC2000000000000000000030 /* builtin-paint-sage-teal-roughness.jpg */,
+				AC2000000000000000000031 /* builtin-paint-sage-teal.jpg */,
+				AC2000000000000000000032 /* builtin-paint-white-normal.jpg */,
+				AC2000000000000000000033 /* builtin-paint-white-roughness.jpg */,
+				AC2000000000000000000034 /* builtin-paint-white.jpg */,
+				AC2000000000000000000035 /* builtin-wood-maple-normal.jpg */,
+				AC2000000000000000000036 /* builtin-wood-maple-roughness.jpg */,
+				AC2000000000000000000037 /* builtin-wood-maple.jpg */,
+			);
+			path = ArchViz;
+			sourceTree = "<group>";
+		};
+		AC3000000000000000000002 /* ArchViz */ = {
+			isa = PBXGroup;
+			children = (
+				AC2000000000000000000038 /* ArchVizResourceCatalog.swift */,
+				AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */,
+			);
+			path = ArchViz;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -858,6 +1048,61 @@
 				B40000000000000000000009 /* photos.json in Resources */,
 				C40000000000000000000001 /* thumbnail.png in Resources */,
 				C40000000000000000000003 /* rescan-fixture-v1.json in Resources */,
+				AC4000000000000000000001 /* ArchVizResourceManifest.json in Resources */,
+				AC4000000000000000000002 /* CC0-1.0.txt in Resources */,
+				AC4000000000000000000003 /* builtin-ceiling-fissured-2x4-normal.jpg in Resources */,
+				AC4000000000000000000004 /* builtin-ceiling-fissured-2x4-roughness.jpg in Resources */,
+				AC4000000000000000000005 /* builtin-ceiling-fissured-2x4.jpg in Resources */,
+				AC4000000000000000000006 /* builtin-countertop-quartz-proxy-marble-normal.jpg in Resources */,
+				AC4000000000000000000007 /* builtin-countertop-quartz-proxy-marble-roughness.jpg in Resources */,
+				AC4000000000000000000008 /* builtin-countertop-quartz-proxy-marble.jpg in Resources */,
+				AC4000000000000000000009 /* builtin-fixture-gondola-steel-normal.jpg in Resources */,
+				AC400000000000000000000A /* builtin-fixture-gondola-steel-roughness.jpg in Resources */,
+				AC400000000000000000000B /* builtin-fixture-gondola-steel.jpg in Resources */,
+				AC400000000000000000000C /* builtin-floor-epoxy-proxy-concrete-normal.jpg in Resources */,
+				AC400000000000000000000D /* builtin-floor-epoxy-proxy-concrete-roughness.jpg in Resources */,
+				AC400000000000000000000E /* builtin-floor-epoxy-proxy-concrete.jpg in Resources */,
+				AC400000000000000000000F /* builtin-floor-lvp-light-oak-normal.jpg in Resources */,
+				AC4000000000000000000010 /* builtin-floor-lvp-light-oak-roughness.jpg in Resources */,
+				AC4000000000000000000011 /* builtin-floor-lvp-light-oak.jpg in Resources */,
+				AC4000000000000000000012 /* builtin-floor-lvp-walnut-tone-normal.jpg in Resources */,
+				AC4000000000000000000013 /* builtin-floor-lvp-walnut-tone-roughness.jpg in Resources */,
+				AC4000000000000000000014 /* builtin-floor-lvp-walnut-tone.jpg in Resources */,
+				AC4000000000000000000015 /* builtin-floor-porcelain-gray-24-normal.jpg in Resources */,
+				AC4000000000000000000016 /* builtin-floor-porcelain-gray-24-roughness.jpg in Resources */,
+				AC4000000000000000000017 /* builtin-floor-porcelain-gray-24.jpg in Resources */,
+				AC4000000000000000000018 /* builtin-floor-terrazzo-normal.jpg in Resources */,
+				AC4000000000000000000019 /* builtin-floor-terrazzo-roughness.jpg in Resources */,
+				AC400000000000000000001A /* builtin-floor-terrazzo.jpg in Resources */,
+				AC400000000000000000001B /* builtin-floor-walkoff-mat-normal.jpg in Resources */,
+				AC400000000000000000001C /* builtin-floor-walkoff-mat-roughness.jpg in Resources */,
+				AC400000000000000000001D /* builtin-floor-walkoff-mat.jpg in Resources */,
+				AC400000000000000000001E /* builtin-hdri-evening-interior-showcase.hdr in Resources */,
+				AC400000000000000000001F /* builtin-hdri-golden-hour.hdr in Resources */,
+				AC4000000000000000000020 /* builtin-hdri-midday-clear.hdr in Resources */,
+				AC4000000000000000000021 /* builtin-hdri-morning.hdr in Resources */,
+				AC4000000000000000000022 /* builtin-hdri-overcast-soft.hdr in Resources */,
+				AC4000000000000000000023 /* builtin-laminate-counter-normal.jpg in Resources */,
+				AC4000000000000000000024 /* builtin-laminate-counter-roughness.jpg in Resources */,
+				AC4000000000000000000025 /* builtin-laminate-counter.jpg in Resources */,
+				AC4000000000000000000026 /* builtin-metal-frame-normal.jpg in Resources */,
+				AC4000000000000000000027 /* builtin-metal-frame-roughness.jpg in Resources */,
+				AC4000000000000000000028 /* builtin-metal-frame.jpg in Resources */,
+				AC4000000000000000000029 /* builtin-metal-satin-normal.jpg in Resources */,
+				AC400000000000000000002A /* builtin-metal-satin-roughness.jpg in Resources */,
+				AC400000000000000000002B /* builtin-metal-satin.jpg in Resources */,
+				AC400000000000000000002C /* builtin-paint-greige-normal.jpg in Resources */,
+				AC400000000000000000002D /* builtin-paint-greige-roughness.jpg in Resources */,
+				AC400000000000000000002E /* builtin-paint-greige.jpg in Resources */,
+				AC400000000000000000002F /* builtin-paint-sage-teal-normal.jpg in Resources */,
+				AC4000000000000000000030 /* builtin-paint-sage-teal-roughness.jpg in Resources */,
+				AC4000000000000000000031 /* builtin-paint-sage-teal.jpg in Resources */,
+				AC4000000000000000000032 /* builtin-paint-white-normal.jpg in Resources */,
+				AC4000000000000000000033 /* builtin-paint-white-roughness.jpg in Resources */,
+				AC4000000000000000000034 /* builtin-paint-white.jpg in Resources */,
+				AC4000000000000000000035 /* builtin-wood-maple-normal.jpg in Resources */,
+				AC4000000000000000000036 /* builtin-wood-maple-roughness.jpg in Resources */,
+				AC4000000000000000000037 /* builtin-wood-maple.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -964,6 +1209,8 @@
 				610100000000000000000006 /* RoomPublicationTransport.swift in Sources */,
 				610100000000000000000007 /* PublicationSourceIdentityResolver.swift in Sources */,
 				610100000000000000000008 /* PublicationOperationJournal.swift in Sources */,
+				AC4000000000000000000038 /* ArchVizResourceCatalog.swift in Sources */,
+				AC4000000000000000000039 /* ArchVizRadianceDecoder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -997,6 +1244,7 @@
 				54000000000000000000000A /* MagicLinkCompletionTests.swift in Sources */,
 				5A50000000000000000000001 /* ProfessionalProjectSyncTests.swift in Sources */,
 				5A50000000000000000000002 /* ProfessionalProjectRecoveryTests.swift in Sources */,
+				AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

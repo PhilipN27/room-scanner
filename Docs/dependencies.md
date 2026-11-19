@@ -100,3 +100,113 @@ Its current 128-file artifact manifest passed the secret scan and has SHA-256
 `42b2679d33b239185d73ed096302bd0e33f319f22361858acd26e6cf1789a878`.
 No external dependency service was contacted and no price was researched or
 recorded.
+
+## ArchViz CC0 resource library
+
+Reviewed 2026-11-18 for the ArchViz mission feature `m2-cc0-resource-integration`.
+The files live in `RoomScanStudio/Resources/ArchViz/`, are listed one by one in the app
+target's Resources build phase, and are copied flat into the app bundle. The reviewed record
+for each file is `ArchVizResourceManifest.json`: resource ID, role, byte count, SHA-256
+digest, format class, source identity, CC0-1.0 license record, and physical scale. The license
+text is `CC0-1.0.txt`. The app reads these files only from its bundle. It does not download them
+at run time, and it never substitutes a placeholder for a missing or corrupt file.
+
+### Sources and licenses
+
+| Provider | Assets used | License recorded per file |
+| --- | --- | --- |
+| ambientCG (https://ambientcg.com) | Concrete034, Marble012, Metal009, Metal011, OfficeCeiling001, PaintedPlaster017, Plaster001, Plaster002, Plastic010, Plastic013A, Rubber001, Terrazzo013, Tiles040, WoodFloor051, WoodFloor064 | CC0-1.0 |
+| Poly Haven (https://polyhaven.com) | belfast_sunset, kloofendal_43d_clear, kloofendal_overcast_puresky, qwantani_morning, warm_restaurant_night, white_maple_veneer | CC0-1.0 |
+
+Poly Haven material is CC0-1.0 under its published license. The five HDRIs and the maple veneer
+are byte-identical copies of the 2K downloads, and their MD5 digests are recorded in the manifest.
+For ambientCG, the curator could not quote a license statement from the public pages fetched on
+2026-11-18. The CC0-1.0 record for those assets is therefore a recorded claim that a human reviewer
+must confirm before any release claim. It is not a verified quotation.
+
+### Finish inventory (proxy labels)
+
+No finish is an exact product match. Each row names what the bundled CC0 texture stands in for.
+The epoxy, quartz, and walnut rows are proxies, and their names say so.
+
+| Finish ID | Display name | Match kind | Albedo resource | Source asset | Physical size (m) |
+| --- | --- | --- | --- | --- | --- |
+| finish.floor.lvp-commercial-light-oak | Commercial Light Oak LVP (proxy: CC0 light oak plank floor) | proxy | builtin.floor.lvp-light-oak | WoodFloor051 | 1.2192 x 1.2192 |
+| finish.floor.warm-walnut-lvp | Warm Walnut LVP (proxy: CC0 dark brown plank floor, not an exact walnut LVP) | proxy | builtin.floor.lvp-walnut-tone | WoodFloor064 | 1.2192 x 1.2192 |
+| finish.floor.matte-gray-24-porcelain | Matte Gray 24x24 Porcelain Tile (proxy: CC0 light gray tile) | proxy | builtin.floor.porcelain-gray-24 | Tiles040 | 0.6096 x 0.6096 |
+| finish.floor.terrazzo | Terrazzo (CC0 Terrazzo 013 pattern) | type-match | builtin.floor.terrazzo | Terrazzo013 | 1.2192 x 1.2192 |
+| finish.floor.seamless-clinical-epoxy | Seamless Clinical Epoxy (proxy: CC0 smooth concrete, not an epoxy product) | proxy | builtin.floor.epoxy-proxy-concrete | Concrete034 | 2.4384 x 2.4384 |
+| finish.floor.charcoal-walk-off-mat | Charcoal Entrance Walk-Off Mat (proxy: CC0 black rubber, tinted dark gray) | proxy | builtin.floor.walkoff-mat | Rubber001 | 0.9144 x 0.9144 |
+| finish.base.dark-gray-vinyl-cove | Dark Gray Vinyl Cove Base (proxy: CC0 black rubber) | proxy | builtin.vinyl.cove | Rubber001 | 0.9144 x 0.9144 |
+| finish.wall.matte-pure-white-lrv85 | Matte Pure White, LRV 85 (proxy: CC0 painted plaster) | proxy | builtin.paint.white | PaintedPlaster017 | 1.2192 x 1.2192 |
+| finish.wall.warm-greige-eggshell | Warm Greige Eggshell (proxy: CC0 plaster, declared warm tint) | procedural-proxy | builtin.paint.greige | Plaster001 | 1.2192 x 1.2192 |
+| finish.wall.clinical-sage-teal-accent | Clinical Sage/Teal Accent Paint (proxy: CC0 plaster, declared sage-teal tint) | procedural-proxy | builtin.paint.sage-teal | Plaster002 | 1.2192 x 1.2192 |
+| finish.ceiling.fissured-2x4-act-tile | Fissured 2x4 ACT Ceiling Tile (proxy: CC0 office ceiling tile) | proxy | builtin.ceiling.fissured-2x4 | OfficeCeiling001 | 0.6096 x 1.2192 |
+| finish.metal.brushed-aluminum-grid | Brushed Aluminum Grid (proxy: CC0 brushed aluminum) | proxy | builtin.metal.frame | Metal011 | 1.2192 x 1.2192 |
+| finish.laminate.white-hpl | White High-Pressure Laminate (proxy: CC0 smooth white plastic) | proxy | builtin.laminate.counter | Plastic013A | 1.2192 x 1.2192 |
+| finish.millwork.natural-maple | Natural Maple Millwork (proxy: CC0 white maple veneer) | proxy | builtin.wood.maple | white_maple_veneer | 1.2192 x 1.2192 |
+| finish.countertop.quartz-solid-surface | Quartz Solid-Surface Countertop (proxy: CC0 gray marble, not quartz) | proxy | builtin.countertop.quartz-proxy-marble | Marble012 | 1.2192 x 1.2192 |
+| finish.metal.brushed-304-stainless | Brushed 304 Stainless Steel (proxy: CC0 brushed steel) | proxy | builtin.metal.satin | Metal009 | 1.2192 x 1.2192 |
+| finish.fixture.gondola-steel-alabaster-white | Powder-Coated Gondola Steel, Alabaster White (proxy: CC0 smooth matte plastic, declared tint) | procedural-proxy | builtin.fixture.gondola-steel | Plastic010 | 1.2192 x 1.2192 |
+| finish.fixture.gondola-steel-matte-charcoal | Powder-Coated Gondola Steel, Matte Charcoal (proxy: CC0 smooth matte plastic, declared tint) | procedural-proxy | builtin.fixture.gondola-steel | Plastic010 | 1.2192 x 1.2192 |
+| finish.glass.clear-tempered | Clear Tempered Glass (proxy: CC0 neutral albedo carrier; optics procedural) | procedural-proxy | builtin.glass.clear | Plastic013A | 1.2192 x 1.2192 |
+| finish.glass.frosted-tempered | Frosted Tempered Glass (proxy: CC0 neutral albedo carrier; optics procedural) | procedural-proxy | builtin.glass.frosted | Plastic013A | 1.2192 x 1.2192 |
+
+Match notes:
+
+- `finish.floor.lvp-commercial-light-oak`: CC0 light oak plank floor standing in for the design LVP; not a specific LVP product.
+- `finish.floor.warm-walnut-lvp`: CC0 brown plank floor is a walnut-tone stand-in; it is not a walnut LVP product match.
+- `finish.floor.matte-gray-24-porcelain`: CC0 light gray tile with grout lines stands in for the 24-inch matte gray porcelain; lighter than the design gray.
+- `finish.floor.terrazzo`: Same material type; the chip pattern is the CC0 sample, not a specific supplier product.
+- `finish.floor.seamless-clinical-epoxy`: Smooth CC0 concrete stands in for seamless epoxy; no epoxy product match exists in the library.
+- `finish.floor.charcoal-walk-off-mat`: Black CC0 rubber with a declared dark-gray tint stands in for a woven entrance mat; not a mat product.
+- `finish.base.dark-gray-vinyl-cove`: Black CC0 rubber stands in for vinyl cove base; the cove base uses albedo only with a declared roughness factor.
+- `finish.wall.matte-pure-white-lrv85`: LRV 85 is the design target; the proxy reflectance was not measured and no LRV claim is made for the texture.
+- `finish.wall.warm-greige-eggshell`: CC0 off-white plaster with a declared warm greige tint; the tint is a procedural parameter, not a measured paint.
+- `finish.wall.clinical-sage-teal-accent`: CC0 plaster with a declared sage-teal tint; the tint is a procedural parameter, not a measured paint.
+- `finish.ceiling.fissured-2x4-act-tile`: CC0 office ceiling tile stands in for a fissured 2x4 ACT tile; the source is not a fissured-tile product.
+- `finish.metal.brushed-aluminum-grid`: CC0 brushed aluminum stands in for the grid finish; metallic response is a declared factor of 1.0.
+- `finish.laminate.white-hpl`: CC0 smooth white plastic stands in for white HPL; it is not a laminate product match.
+- `finish.millwork.natural-maple`: CC0 white maple veneer stands in for natural maple millwork; the veneer is paler than a natural maple stain.
+- `finish.countertop.quartz-solid-surface`: CC0 gray marble is a stone proxy and is not a quartz solid-surface product; it is never labeled as quartz.
+- `finish.metal.brushed-304-stainless`: CC0 brushed steel stands in for brushed 304 stainless; metallic response is a declared factor of 1.0.
+- `finish.fixture.gondola-steel-alabaster-white`: CC0 smooth matte plastic with a declared alabaster tint stands in for powder coat; no coating measurement exists.
+- `finish.fixture.gondola-steel-matte-charcoal`: CC0 smooth matte plastic with a declared charcoal tint stands in for powder coat; no coating measurement exists.
+- `finish.glass.clear-tempered`: Transmission (IOR 1.52, smooth) is procedural; the CC0 smooth plastic is only a neutral albedo carrier and is not a glass photo.
+- `finish.glass.frosted-tempered`: Frosted transmission (IOR 1.52, roughness 0.35) is procedural; the CC0 smooth plastic is only a neutral albedo carrier.
+
+### Daylight HDRIs
+
+| Core case | Label | Resource ID | Poly Haven asset | Geometry |
+| --- | --- | --- | --- | --- |
+| `morning` | Morning | `builtin.hdri.morning` | qwantani_morning | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+| `midday-clear` | Midday Clear | `builtin.hdri.midday-clear` | kloofendal_43d_clear | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+| `overcast-soft` | Overcast Soft | `builtin.hdri.overcast-soft` | kloofendal_overcast_puresky | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+| `golden-hour` | Golden Hour | `builtin.hdri.golden-hour` | belfast_sunset | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+| `evening-interior-showcase` | Evening Interior Showcase | `builtin.hdri.evening-interior-showcase` | warm_restaurant_night | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+
+### Scale, color, and budget
+
+- Texture physical sizes are curator-declared repeat sizes. ambientCG's public metadata gave zero
+  dimensions for these assets, so each size and its basis are written per file in the manifest.
+  Each finish's UV scale equals its albedo file's physical size.
+- Albedo JPEGs are 2048 x 2048 at quality 88, re-encoded once from the provider JPEG, with 4:2:0
+  chroma subsampling. They carry no embedded ICC profile, so their declared sRGB interpretation is by
+  convention. The renderer must treat them as sRGB. Normal and roughness maps are declared non-color
+  data and carry no profile.
+- Normal maps are 1024 x 1024 JPEG at 4:4:4 and are not renormalized after resizing. Roughness maps
+  are 1024 x 1024 single-channel JPEG.
+- No ambient-occlusion or displacement maps ship. Baking belongs to the rendering milestone.
+- The approximate 97 MiB budget is a target, not a pass/fail threshold. The measured compiled
+  inventory is recorded in `Docs/verification-log.md`.
+
+### Verification boundaries
+
+- `Scripts/verify_archviz_resources.py` checks the manifest, files, digests, JPEG and Radiance
+  geometry, PBX membership, proxy labels, UV scale, Core references, HDRI identity, this inventory,
+  and (with `--compiled-app`) the compiled bundle. It does not decode pixels.
+- The app XCTest `ArchVizResourceLibraryTests` decodes every texture with ImageIO and every HDRI
+  with the app's RGBE decoder. It also covers typed failures for unknown, missing, truncated, and
+  altered files. Simulator results do not establish physical-device behavior.
+- Visual review covers the 256-pixel contact sheets only. It is not a color-accurate or production
+  sign-off.

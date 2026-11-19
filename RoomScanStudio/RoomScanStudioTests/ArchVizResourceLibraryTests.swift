@@ -1,0 +1,202 @@
+import Foundation
+import RoomScanCore
+import XCTest
+@testable import RoomScanStudio
+
+/// Bundled ArchViz CC0 library checks: finish inventory, HDRI identity, and the local decode matrix.
+/// Every check reads only the app bundle or temporary copies of it. No test uses the network.
+final class ArchVizResourceLibraryTests: XCTestCase {
+    private static let expectedFinishIDs = [
+        "finish.floor.lvp-commercial-light-oak",
+        "finish.floor.warm-walnut-lvp",
+        "finish.floor.matte-gray-24-porcelain",
+        "finish.floor.terrazzo",
+        "finish.floor.seamless-clinical-epoxy",
+        "finish.floor.charcoal-walk-off-mat",
+        "finish.base.dark-gray-vinyl-cove",
+        "finish.wall.matte-pure-white-lrv85",
+        "finish.wall.warm-greige-eggshell",
+        "finish.wall.clinical-sage-teal-accent",
+        "finish.ceiling.fissured-2x4-act-tile",
+        "finish.metal.brushed-aluminum-grid",
+        "finish.laminate.white-hpl",
+        "finish.millwork.natural-maple",
+        "finish.countertop.quartz-solid-surface",
+        "finish.metal.brushed-304-stainless",
+        "finish.fixture.gondola-steel-alabaster-white",
+        "finish.fixture.gondola-steel-matte-charcoal",
+        "finish.glass.clear-tempered",
+        "finish.glass.frosted-tempered",
+    ]
+
+    /// Resource IDs that RoomScanCore's architectural material factories reference by name.
+    private static let coreReferencedResourceIDs = [
+        "builtin.paint.white",
+        "builtin.metal.satin",
+        "builtin.vinyl.cove",
+        "builtin.metal.frame",
+        "builtin.wood.door",
+        "builtin.wood.trim",
+        "builtin.glass.clear",
+        "builtin.laminate.counter",
+    ]
+
+    /// Oracle values from an independent Python/numpy RGBE decoder over the same files.
+    private static let hdriOracle: [(id: String, maximum: Float, meanLuminance: Double)] = [
+        ("builtin.hdri.morning", 164352.0, 0.7032729660708108),
+        ("builtin.hdri.midday-clear", 114432.0, 0.7177460201812691),
+        ("builtin.hdri.overcast-soft", 6.703125, 0.8600150270765647),
+        ("builtin.hdri.golden-hour", 51.625, 0.6381627445083685),
+        ("builtin.hdri.evening-interior-showcase", 18112.0, 0.5186490573869843),
+    ]
+
+    private func makeCatalog() throws -> ArchVizResourceCatalog {
+        try ArchVizResourceCatalog(bundle: Bundle(for: ArchVizResourceCatalog.self))
+    }
+
+    private func bundledResourceURL(_ file: String) throws -> URL {
+        try XCTUnwrap(Bundle(for: ArchVizResourceCatalog.self).resourceURL?.appendingPathComponent(file))
+    }
+
+    /// Creates a temporary directory that holds only a copy of the reviewed manifest.
+    private func makeFixtureDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "ArchVizResourceLibrary-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.copyItem(
+            at: bundledResourceURL(ArchVizResourceCatalog.manifestFileName),
+            to: directory.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        )
+        return directory
+    }
+
+    func testManifestListsEveryRecordWithCC0LicenseAndVerifiedBytes() throws {
+        let catalog = try makeCatalog()
+        XCTAssertEqual(catalog.manifest.schemaVersion, 1)
+        XCTAssertEqual(catalog.manifest.licenseFile, "CC0-1.0.txt")
+        XCTAssertEqual(catalog.manifest.resources.count, 58)
+        XCTAssertNoThrow(try bundledResourceURL(catalog.manifest.licenseFile))
+        for record in catalog.manifest.resources {
+            XCTAssertEqual(record.license.spdx, "CC0-1.0", record.id)
+            XCTAssertEqual(record.license.url, "https://creativecommons.org/publicdomain/zero/1.0/", record.id)
+            if record.role == "hdri" {
+                XCTAssertEqual(record.physicalScale.kind, "environment", record.id)
+            } else {
+                XCTAssertGreaterThan(record.physicalScale.widthMeters ?? 0, 0, record.id)
+                XCTAssertGreaterThan(record.physicalScale.heightMeters ?? 0, 0, record.id)
+            }
+            XCTAssertNoThrow(try catalog.verifiedData(for: record.id), record.id)
+        }
+    }
+
+    func testEveryNamedFinishResolvesToBundledChannelsAndPhysicalScale() throws {
+        let catalog = try makeCatalog()
+        XCTAssertEqual(catalog.manifest.finishes.map(\.finishID), Self.expectedFinishIDs)
+        for finish in catalog.manifest.finishes {
+            XCTAssertNotEqual(finish.matchKind, "exact", finish.finishID)
+            XCTAssertFalse(finish.matchNote.isEmpty, finish.finishID)
+            let albedo = try catalog.record(for: finish.albedoResourceID)
+            XCTAssertEqual(albedo.role, "albedo", finish.finishID)
+            let widthMeters = try XCTUnwrap(albedo.physicalScale.widthMeters, finish.finishID)
+            let heightMeters = try XCTUnwrap(albedo.physicalScale.heightMeters, finish.finishID)
+            XCTAssertEqual(widthMeters, finish.uvScaleMeters.width, accuracy: 1e-9, finish.finishID)
+            XCTAssertEqual(heightMeters, finish.uvScaleMeters.height, accuracy: 1e-9, finish.finishID)
+            if let normalID = finish.normalResourceID {
+                XCTAssertEqual(try catalog.record(for: normalID).role, "normal", finish.finishID)
+            }
+            if let roughnessID = finish.roughnessResourceID {
+                XCTAssertEqual(try catalog.record(for: roughnessID).role, "roughness", finish.finishID)
+            }
+        }
+    }
+
+    func testCoreReferencedMaterialIDsResolveToBundledRecords() throws {
+        let catalog = try makeCatalog()
+        for id in Self.coreReferencedResourceIDs {
+            XCTAssertNoThrow(try catalog.decodeTexture(for: id), id)
+        }
+    }
+
+    func testEveryTextureDecodesLocallyAtDeclaredDimensionsAndChannels() throws {
+        let catalog = try makeCatalog()
+        var decodedFiles = Set<String>()
+        for record in catalog.manifest.resources where record.role != "hdri" {
+            let texture = try catalog.decodeTexture(for: record.id)
+            XCTAssertEqual(texture.width, record.format.width, record.id)
+            XCTAssertEqual(texture.height, record.format.height, record.id)
+            XCTAssertEqual(texture.channelCount, record.format.channels == "gray8" ? 1 : 3, record.id)
+            decodedFiles.insert(record.file)
+        }
+        XCTAssertEqual(decodedFiles.count, 48, "16 texture sets of albedo, normal, and roughness files")
+    }
+
+    func testFiveDaylightHDRIsMatchCoreCasesWithDistinctDigestsAndDecode() throws {
+        let catalog = try makeCatalog()
+        XCTAssertEqual(catalog.manifest.hdris.map(\.hdri), RoomHDRI.allCases.map(\.rawValue))
+        var digests = Set<String>()
+        for (hdri, expected) in zip(catalog.manifest.hdris, Self.hdriOracle) {
+            XCTAssertEqual(hdri.resourceID, expected.id)
+            XCTAssertEqual(hdri.resourceID, "builtin.hdri.\(hdri.hdri)")
+            digests.insert(try catalog.record(for: hdri.resourceID).sha256)
+            let image = try catalog.decodeEnvironment(for: hdri.resourceID)
+            XCTAssertEqual(image.width, 2048, hdri.resourceID)
+            XCTAssertEqual(image.height, 1024, hdri.resourceID)
+            XCTAssertEqual(image.pixels.count, 2048 * 1024 * 3, hdri.resourceID)
+            XCTAssertEqual(Double(image.maximumChannel), Double(expected.maximum), accuracy: Double(expected.maximum) * 1e-6)
+            XCTAssertEqual(image.meanLuminance, expected.meanLuminance, accuracy: expected.meanLuminance * 1e-6)
+        }
+        XCTAssertEqual(digests.count, 5, "each daylight HDRI must be a distinct file")
+    }
+
+    func testUnknownResourceFailsWithTypedErrorAndNoPlaceholder() throws {
+        let catalog = try makeCatalog()
+        XCTAssertThrowsError(try catalog.decodeTexture(for: "builtin.floor.unbundled")) { error in
+            XCTAssertEqual(error as? ArchVizResourceError, ArchVizResourceError.unknownResource(id: "builtin.floor.unbundled"))
+        }
+    }
+
+    func testMissingBundleFileFailsWithoutPlaceholder() throws {
+        let fixture = try makeFixtureDirectory()
+        let catalog = try ArchVizResourceCatalog(
+            manifestURL: fixture.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        )
+        XCTAssertThrowsError(try catalog.decodeTexture(for: "builtin.floor.lvp-light-oak")) { error in
+            XCTAssertEqual(error as? ArchVizResourceError, ArchVizResourceError.missingFile(id: "builtin.floor.lvp-light-oak"))
+        }
+    }
+
+    func testTruncatedBundleFileFailsWithByteCountError() throws {
+        let catalog = try makeCatalog()
+        let record = try catalog.record(for: "builtin.floor.lvp-light-oak")
+        let fixture = try makeFixtureDirectory()
+        let original = try Data(contentsOf: bundledResourceURL(record.file))
+        try original.prefix(original.count / 2).write(to: fixture.appendingPathComponent(record.file))
+        let damaged = try ArchVizResourceCatalog(
+            manifestURL: fixture.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        )
+        XCTAssertThrowsError(try damaged.decodeTexture(for: record.id)) { error in
+            XCTAssertEqual(
+                error as? ArchVizResourceError,
+                ArchVizResourceError.byteCountMismatch(id: record.id, expected: record.byteCount, actual: original.count / 2)
+            )
+        }
+    }
+
+    func testAlteredSameSizeBundleFileFailsDigestCheck() throws {
+        let catalog = try makeCatalog()
+        let record = try catalog.record(for: "builtin.floor.terrazzo")
+        let fixture = try makeFixtureDirectory()
+        var altered = try Data(contentsOf: bundledResourceURL(record.file))
+        altered[altered.count / 2] ^= 0xFF
+        try altered.write(to: fixture.appendingPathComponent(record.file))
+        let damaged = try ArchVizResourceCatalog(
+            manifestURL: fixture.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        )
+        XCTAssertThrowsError(try damaged.decodeTexture(for: record.id)) { error in
+            XCTAssertEqual(error as? ArchVizResourceError, ArchVizResourceError.digestMismatch(id: record.id))
+        }
+    }
+}

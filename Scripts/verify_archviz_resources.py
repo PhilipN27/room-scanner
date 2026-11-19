@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Structural oracle for the bundled ArchViz CC0 resource library.
+
+Standard library only. Checks the reviewed manifest against the files on disk,
+explicit app target membership in the Xcode project, proxy labels and scale
+calibration, Core resource references, HDRI identity, the provenance inventory in
+Docs/dependencies.md, and (with --compiled-app) the bytes inside a built app.
+Pixel decoding is performed by the app XCTest, not here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCHVIZ_DIRECTORY = ROOT / "RoomScanStudio" / "Resources" / "ArchViz"
+PROJECT = ROOT / "RoomScanStudio.xcodeproj" / "project.pbxproj"
+CORE_SOURCES = ROOT / "RoomScanCore" / "Sources" / "RoomScanCore"
+HDRI_SOURCE = CORE_SOURCES / "RoomArchitecturalLighting.swift"
+APP_ARCHVIZ_SOURCES = ROOT / "RoomScanStudio" / "Infrastructure" / "ArchViz"
+DEPENDENCIES_DOC = ROOT / "Docs" / "dependencies.md"
+
+MANIFEST_NAME = "ArchVizResourceManifest.json"
+LICENSE_NAME = "CC0-1.0.txt"
+LICENSE_SHA256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
+APPROXIMATE_BUDGET_MIB = 97
+
+APP_SOURCES_PHASE = "A80000000000000000000001"
+APP_RESOURCES_PHASE = "A80000000000000000000002"
+TEST_SOURCES_PHASE = "A80000000000000000000004"
+APP_SWIFT_SOURCES = ("ArchVizResourceCatalog.swift", "ArchVizRadianceDecoder.swift")
+TEST_SWIFT_SOURCES = ("ArchVizResourceLibraryTests.swift",)
+
+DOCS_HEADING = "## ArchViz CC0 resource library"
+EXPECTED_RESOURCE_RECORDS = 58
+EXPECTED_TEXTURE_FILES = 48
+EXPECTED_FINISH_IDS = (
+    "finish.floor.lvp-commercial-light-oak",
+    "finish.floor.warm-walnut-lvp",
+    "finish.floor.matte-gray-24-porcelain",
+    "finish.floor.terrazzo",
+    "finish.floor.seamless-clinical-epoxy",
+    "finish.floor.charcoal-walk-off-mat",
+    "finish.base.dark-gray-vinyl-cove",
+    "finish.wall.matte-pure-white-lrv85",
+    "finish.wall.warm-greige-eggshell",
+    "finish.wall.clinical-sage-teal-accent",
+    "finish.ceiling.fissured-2x4-act-tile",
+    "finish.metal.brushed-aluminum-grid",
+    "finish.laminate.white-hpl",
+    "finish.millwork.natural-maple",
+    "finish.countertop.quartz-solid-surface",
+    "finish.metal.brushed-304-stainless",
+    "finish.fixture.gondola-steel-alabaster-white",
+    "finish.fixture.gondola-steel-matte-charcoal",
+    "finish.glass.clear-tempered",
+    "finish.glass.frosted-tempered",
+)
+EXPECTED_HDRI_KEYS = ("morning", "midday-clear", "overcast-soft", "golden-hour", "evening-interior-showcase")
+ALLOWED_MATCH_KINDS = ("proxy", "type-match", "procedural-proxy")
+PROXY_MATCH_KINDS = ("proxy", "procedural-proxy")
+NON_EXACT_WORDS = ("epoxy", "quartz", "walnut")
+ROLE_FORMATS = {
+    "albedo": ("jpeg", "rgb8"),
+    "normal": ("jpeg", "rgb8"),
+    "roughness": ("jpeg", "gray8"),
+    "hdri": ("radiance-rgbe", "rgbe32 (shared exponent)"),
+}
+CHANNEL_COMPONENTS = {"rgb8": 3, "gray8": 1}
+JPEG_FRAME_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+CORE_BUILTIN_LITERAL = re.compile(r'"(builtin\.[A-Za-z0-9_.\-]+)"')
+FORBIDDEN_CATALOG_TOKENS = ("URLSession", "URLRequest", "URLSessionTask", "URL(string:", "http://", "https://")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def jpeg_geometry(data: bytes) -> tuple[int, int, int] | str:
+    """Returns (width, height, components) from the JPEG frame header, or a fault string."""
+    if data[:2] != b"\xff\xd8" or data[-2:] != b"\xff\xd9":
+        return "JPEG start or end marker is missing"
+    index = 2
+    while index + 4 <= len(data):
+        if data[index] != 0xFF:
+            return "JPEG marker synchronization is lost"
+        marker = data[index + 1]
+        if marker == 0xFF:
+            index += 1
+            continue
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            index += 2
+            continue
+        if marker == 0xDA:
+            return "JPEG scan starts before a frame header"
+        length = struct.unpack(">H", data[index + 2 : index + 4])[0]
+        if marker in JPEG_FRAME_MARKERS:
+            if index + 10 > len(data):
+                return "JPEG frame header is truncated"
+            height, width = struct.unpack(">HH", data[index + 5 : index + 9])
+            return width, height, data[index + 9]
+        index += 2 + length
+    return "JPEG frame header is missing"
+
+
+def radiance_geometry(data: bytes) -> tuple[int, int] | str:
+    """Returns (width, height) from a flat-header RGBE file, or a fault string."""
+    lines: list[str] = []
+    position = 0
+    while True:
+        end = data.find(b"\n", position)
+        if end < 0:
+            return "Radiance header is unterminated"
+        line = data[position:end].decode("ascii", "replace")
+        position = end + 1
+        if line == "":
+            break
+        lines.append(line)
+    if not lines or not (lines[0].startswith("#?RADIANCE") or lines[0].startswith("#?RGBE")):
+        return "missing Radiance magic"
+    if [line for line in lines if line.startswith("FORMAT=")] != ["FORMAT=32-bit_rle_rgbe"]:
+        return "unsupported Radiance FORMAT"
+    end = data.find(b"\n", position)
+    if end < 0:
+        return "Radiance resolution line is missing"
+    parts = data[position:end].decode("ascii", "replace").split()
+    if len(parts) != 4 or parts[0] != "-Y" or parts[2] != "+X":
+        return "unsupported Radiance resolution line"
+    try:
+        height, width = int(parts[1]), int(parts[3])
+    except ValueError:
+        return "non-integer Radiance resolution"
+    if height <= 0 or width < 8 or width > 32767:
+        return "Radiance resolution is out of range"
+    return width, height
+
+
+def object_body(pbx: str, identifier: str) -> str | None:
+    match = re.search(
+        r"\n\t\t" + re.escape(identifier) + r" /\*[^\n]*?\*/ = \{\n(.*?)\n\t\t\};",
+        pbx,
+        re.S,
+    )
+    return match.group(1) if match else None
+
+
+def phase_member_paths(pbx: str, phase_id: str) -> set[str]:
+    """Returns the file names that a build phase copies or compiles, resolved through PBX references."""
+    body = object_body(pbx, phase_id)
+    if body is None:
+        return set()
+    members: set[str] = set()
+    for build_id in re.findall(r"^\s*([0-9A-F]{24}) /\*", body, re.M):
+        build = re.search(
+            r"^\t\t" + build_id + r" /\*[^\n]*?\*/ = \{isa = PBXBuildFile; fileRef = ([0-9A-F]{24})",
+            pbx,
+            re.M,
+        )
+        if build is None:
+            continue
+        reference = re.search(
+            r"^\t\t" + build.group(1) + r" /\*[^\n]*?\*/ = \{isa = PBXFileReference;[^\n]*?path = ([^;\n]+);",
+            pbx,
+            re.M,
+        )
+        if reference is not None:
+            members.add(reference.group(1).strip().strip('"'))
+    return members
+
+
+def core_hdri_raw_values(source: str) -> list[str]:
+    enum = re.search(r"public enum RoomHDRI\b[^{]*\{(.*?)\n\}", source, re.S)
+    if enum is None:
+        return []
+    values = []
+    for match in re.finditer(r'^\s*case\s+(\w+)(?:\s*=\s*"([^"]+)")?\s*$', enum.group(1), re.M):
+        values.append(match.group(2) or match.group(1))
+    return values
+
+
+def core_builtin_ids(core_sources: Path) -> set[str]:
+    ids: set[str] = set()
+    for path in sorted(core_sources.rglob("*.swift")):
+        ids.update(CORE_BUILTIN_LITERAL.findall(path.read_text(encoding="utf-8")))
+    return ids
+
+
+def manifest_structure_errors(manifest: object) -> list[str]:
+    errors: list[str] = []
+    if not isinstance(manifest, dict):
+        return ["manifest root must be an object"]
+    if manifest.get("schemaVersion") != 1:
+        errors.append("manifest schemaVersion must be 1")
+    if manifest.get("budget") != {"approximateTargetMiB": APPROXIMATE_BUDGET_MIB, "hardThreshold": False}:
+        errors.append("manifest budget must be an approximate 97 MiB target that is not a hard threshold")
+    if manifest.get("licenseFile") != LICENSE_NAME:
+        errors.append(f"manifest licenseFile must be {LICENSE_NAME}")
+    resources = manifest.get("resources")
+    if not isinstance(resources, list) or len(resources) != EXPECTED_RESOURCE_RECORDS:
+        errors.append(f"manifest must list {EXPECTED_RESOURCE_RECORDS} resource records")
+        return errors
+    identities = [record.get("id") for record in resources if isinstance(record, dict)]
+    if len(identities) != len(set(identities)):
+        errors.append("manifest resource identities must be unique")
+    for record in resources:
+        if not isinstance(record, dict):
+            errors.append("manifest resource records must be objects")
+            continue
+        identity = record.get("id", "<missing id>")
+        role = record.get("role")
+        if role not in ROLE_FORMATS:
+            errors.append(f"{identity} has an unsupported role {role!r}")
+            continue
+        for key in ("file", "byteCount", "sha256", "format", "source", "license", "physicalScale"):
+            if key not in record:
+                errors.append(f"{identity} is missing {key}")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(record.get("sha256", ""))):
+            errors.append(f"{identity} has a malformed sha256")
+        license_record = record.get("license", {})
+        if license_record.get("spdx") != "CC0-1.0" or license_record.get("url") != CC0_URL:
+            errors.append(f"{identity} must declare CC0-1.0 with the Creative Commons URL")
+        source = record.get("source", {})
+        if source.get("provider") not in ("ambientCG", "Poly Haven"):
+            errors.append(f"{identity} has an unapproved provider {source.get('provider')!r}")
+        if not str(source.get("pageURL", "")).startswith("https://") or not source.get("assetID"):
+            errors.append(f"{identity} must cite an https page and an asset identity")
+        scale = record.get("physicalScale", {})
+        fmt = record.get("format", {})
+        if role == "hdri":
+            if (
+                scale.get("kind") != "environment"
+                or scale.get("equirectangularWidthPixels") != fmt.get("width")
+                or scale.get("equirectangularHeightPixels") != fmt.get("height")
+                or scale.get("horizontalDegrees") != 360
+                or scale.get("verticalDegrees") != 180
+                or not str(scale.get("meterScale", "")).strip()
+            ):
+                errors.append(f"{identity} must declare environment geometry matching its equirectangular format")
+        else:
+            if not all(isinstance(scale.get(key), (int, float)) and scale.get(key) > 0 for key in ("widthMeters", "heightMeters")):
+                errors.append(f"{identity} must declare positive physical width and height in meters")
+            if not str(scale.get("basis", "")).strip():
+                errors.append(f"{identity} must state the physical-scale basis")
+        container, channels = ROLE_FORMATS[role]
+        if fmt.get("container") != container or fmt.get("channels") != channels:
+            errors.append(f"{identity} must use {container}/{channels} for role {role}")
+    return errors
+
+
+def license_errors(directory: Path) -> list[str]:
+    path = directory / LICENSE_NAME
+    if not path.is_file():
+        return [f"missing license text {LICENSE_NAME}"]
+    data = path.read_bytes()
+    errors = []
+    if sha256_bytes(data) != LICENSE_SHA256:
+        errors.append(f"{LICENSE_NAME} digest differs from the reviewed CC0-1.0 legal code")
+    if b"CC0 1.0 Universal" not in data or b"Creative Commons Legal Code" not in data:
+        errors.append(f"{LICENSE_NAME} is not the CC0 1.0 Universal legal code")
+    return errors
+
+
+def resource_file_errors(manifest: dict, directory: Path) -> list[str]:
+    errors: list[str] = []
+    checked: dict[str, object] = {}
+    for record in manifest.get("resources", []):
+        identity = record.get("id")
+        name = record.get("file")
+        path = directory / str(name)
+        if not path.is_file():
+            errors.append(f"{identity} references a missing file {name}")
+            continue
+        if name not in checked:
+            data = path.read_bytes()
+            fault = None
+            if len(data) != record.get("byteCount"):
+                fault = f"{name} has {len(data)} bytes, manifest declares {record.get('byteCount')}"
+            elif sha256_bytes(data) != record.get("sha256"):
+                fault = f"{name} digest differs from the manifest"
+            elif record["format"]["container"] == "jpeg":
+                geometry = jpeg_geometry(data)
+                if isinstance(geometry, str):
+                    fault = f"{name}: {geometry}"
+                else:
+                    width, height, components = geometry
+                    expected = CHANNEL_COMPONENTS[record["format"]["channels"]]
+                    if (width, height) != (record["format"]["width"], record["format"]["height"]):
+                        fault = f"{name} decodes to {width}x{height}, manifest declares {record['format']['width']}x{record['format']['height']}"
+                    elif components != expected:
+                        fault = f"{name} has {components} components, manifest declares {expected}"
+            else:
+                geometry = radiance_geometry(data)
+                if isinstance(geometry, str):
+                    fault = f"{name}: {geometry}"
+                elif geometry != (record["format"]["width"], record["format"]["height"]):
+                    fault = f"{name} is {geometry[0]}x{geometry[1]}, manifest declares {record['format']['width']}x{record['format']['height']}"
+            checked[name] = fault
+        if checked[name]:
+            errors.append(f"{identity}: {checked[name]}")
+    return errors
+
+
+def inventory_errors(manifest: dict, directory: Path) -> list[str]:
+    referenced = {record.get("file") for record in manifest.get("resources", [])}
+    referenced.update({MANIFEST_NAME, LICENSE_NAME})
+    on_disk = {entry.name for entry in directory.iterdir() if entry.is_file()} if directory.is_dir() else set()
+    errors = [f"unreferenced file on disk: {name}" for name in sorted(on_disk - referenced)]
+    errors.extend(f"referenced file absent from disk: {name}" for name in sorted(referenced - on_disk))
+    return errors
+
+
+def membership_errors(manifest: dict, pbx: str) -> list[str]:
+    errors: list[str] = []
+    resource_members = phase_member_paths(pbx, APP_RESOURCES_PHASE)
+    required_resources = {record.get("file") for record in manifest.get("resources", [])}
+    required_resources.update({MANIFEST_NAME, LICENSE_NAME})
+    for name in sorted(required_resources - resource_members):
+        errors.append(f"missing explicit app Resources membership for {name}")
+    app_members = phase_member_paths(pbx, APP_SOURCES_PHASE)
+    for name in APP_SWIFT_SOURCES:
+        if name not in app_members:
+            errors.append(f"missing explicit app Sources membership for {name}")
+    test_members = phase_member_paths(pbx, TEST_SOURCES_PHASE)
+    for name in TEST_SWIFT_SOURCES:
+        if name not in test_members:
+            errors.append(f"missing explicit test Sources membership for {name}")
+    return errors
+
+
+def finish_errors(manifest: dict) -> list[str]:
+    errors: list[str] = []
+    finishes = manifest.get("finishes", [])
+    identities = tuple(finish.get("finishID") for finish in finishes)
+    if identities != EXPECTED_FINISH_IDS:
+        errors.append("finish inventory must list the 20 design-specified finishes in order")
+    resources = {record.get("id"): record for record in manifest.get("resources", [])}
+    for finish in finishes:
+        identity = finish.get("finishID", "<missing finishID>")
+        display = str(finish.get("displayName", ""))
+        kind = finish.get("matchKind")
+        if kind not in ALLOWED_MATCH_KINDS:
+            errors.append(f"{identity} has matchKind {kind!r}; exact or unknown matches are not permitted")
+        if not str(finish.get("matchNote", "")).strip():
+            errors.append(f"{identity} must state its match note")
+        if kind in PROXY_MATCH_KINDS and "proxy" not in display.lower():
+            errors.append(f"{identity} is a {kind} and must be labeled proxy in its display name")
+        if any(word in display.lower() or word in identity for word in NON_EXACT_WORDS) and "proxy" not in display.lower():
+            errors.append(f"{identity} names an epoxy, quartz, or walnut finish without a proxy label")
+        albedo = resources.get(finish.get("albedoResourceID"))
+        if albedo is None or albedo.get("role") != "albedo":
+            errors.append(f"{identity} must resolve an albedo resource")
+            continue
+        for key, role in (("normalResourceID", "normal"), ("roughnessResourceID", "roughness")):
+            reference = finish.get(key)
+            if reference is None:
+                continue
+            resource = resources.get(reference)
+            if resource is None or resource.get("role") != role:
+                errors.append(f"{identity} {key} must resolve a {role} resource")
+        uv = finish.get("uvScaleMeters", {})
+        scale = albedo.get("physicalScale", {})
+        if abs(uv.get("width", -1) - scale.get("widthMeters", -2)) > 1e-9 or abs(uv.get("height", -1) - scale.get("heightMeters", -2)) > 1e-9:
+            errors.append(f"{identity} UV scale does not match the albedo physical scale")
+    return errors
+
+
+def core_reference_errors(manifest: dict, core_sources: Path) -> list[str]:
+    known = {record.get("id") for record in manifest.get("resources", [])}
+    return [f"Core references unbundled resource {identity}" for identity in sorted(core_builtin_ids(core_sources) - known)]
+
+
+def hdri_errors(manifest: dict, core_sources: Path) -> list[str]:
+    errors: list[str] = []
+    hdri_source = core_sources / HDRI_SOURCE.name
+    if not hdri_source.is_file():
+        return ["RoomArchitecturalLighting.swift is missing"]
+    core_values = core_hdri_raw_values(hdri_source.read_text(encoding="utf-8"))
+    if tuple(core_values) != EXPECTED_HDRI_KEYS:
+        errors.append(f"Core RoomHDRI cases {core_values} must match the five approved keys")
+    hdris = manifest.get("hdris", [])
+    if tuple(entry.get("hdri") for entry in hdris) != EXPECTED_HDRI_KEYS:
+        errors.append("manifest hdris must list the five approved keys in specification order")
+    resources = {record.get("id"): record for record in manifest.get("resources", [])}
+    digests = set()
+    for entry in hdris:
+        key = entry.get("hdri")
+        if entry.get("resourceID") != f"builtin.hdri.{key}":
+            errors.append(f"HDRI {key} must resolve builtin.hdri.{key}")
+        resource = resources.get(entry.get("resourceID"))
+        if resource is None or resource.get("role") != "hdri" or resource.get("file") != entry.get("file"):
+            errors.append(f"HDRI {key} resource record does not match its file")
+            continue
+        digests.add(resource.get("sha256"))
+    if len(digests) != len(hdris):
+        errors.append("the five daylight HDRIs must have distinct digests")
+    return errors
+
+
+def catalog_source_errors(paths: list[Path]) -> list[str]:
+    errors: list[str] = []
+    for path in paths:
+        if not path.is_file():
+            errors.append(f"missing app ArchViz source {path.name}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        for token in FORBIDDEN_CATALOG_TOKENS:
+            if token in text:
+                errors.append(f"{path.name} contains network token {token}; the library must read only bundled files")
+    return errors
+
+
+def dependency_doc_errors(manifest: dict, text: str) -> list[str]:
+    errors: list[str] = []
+    if DOCS_HEADING not in text:
+        errors.append(f"Docs/dependencies.md lacks the '{DOCS_HEADING}' inventory")
+        return errors
+    section = text[text.index(DOCS_HEADING):]
+    for finish in manifest.get("finishes", []):
+        if finish.get("finishID") not in section:
+            errors.append(f"Docs/dependencies.md omits finish {finish.get('finishID')}")
+    asset_ids = {record.get("source", {}).get("assetID") for record in manifest.get("resources", [])}
+    for asset in sorted(item for item in asset_ids if item):
+        if asset not in section:
+            errors.append(f"Docs/dependencies.md omits source asset {asset}")
+    return errors
+
+
+def archviz_resource_errors(
+    *,
+    pbx: str,
+    directory: Path = ARCHVIZ_DIRECTORY,
+    manifest_text: str | None = None,
+    core_sources: Path = CORE_SOURCES,
+    catalog_sources: list[Path] | None = None,
+    dependencies_text: str | None = None,
+) -> list[str]:
+    manifest_path = directory / MANIFEST_NAME
+    if manifest_text is None:
+        if not manifest_path.is_file():
+            return [f"missing ArchViz manifest {MANIFEST_NAME}"]
+        manifest_text = manifest_path.read_text(encoding="utf-8")
+    try:
+        manifest = json.loads(manifest_text)
+    except json.JSONDecodeError as error:
+        return [f"ArchViz manifest is not JSON: {error}"]
+    if dependencies_text is None:
+        dependencies_text = DEPENDENCIES_DOC.read_text(encoding="utf-8") if DEPENDENCIES_DOC.is_file() else ""
+    if catalog_sources is None:
+        catalog_sources = [APP_ARCHVIZ_SOURCES / name for name in APP_SWIFT_SOURCES]
+    errors: list[str] = []
+    errors.extend(manifest_structure_errors(manifest))
+    if not isinstance(manifest, dict) or "resources" not in manifest:
+        return errors
+    errors.extend(license_errors(directory))
+    errors.extend(resource_file_errors(manifest, directory))
+    errors.extend(inventory_errors(manifest, directory))
+    errors.extend(membership_errors(manifest, pbx))
+    errors.extend(finish_errors(manifest))
+    errors.extend(core_reference_errors(manifest, core_sources))
+    errors.extend(hdri_errors(manifest, core_sources))
+    errors.extend(catalog_source_errors(catalog_sources))
+    errors.extend(dependency_doc_errors(manifest, dependencies_text))
+    texture_files = {
+        record.get("file") for record in manifest.get("resources", []) if record.get("role") != "hdri"
+    }
+    if len(texture_files) != EXPECTED_TEXTURE_FILES:
+        errors.append(f"expected {EXPECTED_TEXTURE_FILES} unique texture files, found {len(texture_files)}")
+    return errors
+
+
+def compiled_app_report(app: Path, directory: Path = ARCHVIZ_DIRECTORY) -> tuple[list[str], dict]:
+    """Checks that a built app contains every reviewed file with the manifest bytes and digests."""
+    manifest = json.loads((directory / MANIFEST_NAME).read_text(encoding="utf-8"))
+    owners: dict[str, list[str]] = {}
+    for record in manifest["resources"]:
+        owners.setdefault(record["file"], []).append(record["id"])
+    owners.setdefault(MANIFEST_NAME, []).append("manifest")
+    owners.setdefault(LICENSE_NAME, []).append("license")
+    errors: list[str] = []
+    rows = []
+    total = 0
+    for name in sorted(owners):
+        path = app / name
+        if not path.is_file():
+            errors.append(f"compiled app is missing {name}")
+            continue
+        data = path.read_bytes()
+        digest = sha256_bytes(data)
+        expected = directory / name
+        if digest != sha256_bytes(expected.read_bytes()):
+            errors.append(f"compiled {name} digest differs from the reviewed file")
+        total += len(data)
+        rows.append({"file": name, "bytes": len(data), "sha256": digest, "resourceIDs": owners[name]})
+    mebibytes = total / (1024 * 1024)
+    summary = {
+        "compiledFiles": len(rows),
+        "compiledUniqueBytes": total,
+        "compiledMiB": round(mebibytes, 2),
+        "approximateBudgetMiB": APPROXIMATE_BUDGET_MIB,
+        "withinApproximateBudget": mebibytes <= APPROXIMATE_BUDGET_MIB,
+        "hardThreshold": False,
+        "files": rows,
+    }
+    return errors, summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--compiled-app", type=Path, help="Inspect a built .app bundle instead of the source tree.")
+    parser.add_argument("--report", type=Path, help="Write the compiled-app inventory as JSON.")
+    arguments = parser.parse_args(argv)
+    if arguments.compiled_app is not None:
+        errors, summary = compiled_app_report(arguments.compiled_app)
+        if arguments.report is not None:
+            arguments.report.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+        print(f"compiled ArchViz files: {summary['compiledFiles']}; unique bytes: {summary['compiledUniqueBytes']} ({summary['compiledMiB']} MiB; approximate target {APPROXIMATE_BUDGET_MIB} MiB, not a threshold)")
+    else:
+        errors = archviz_resource_errors(pbx=PROJECT.read_text(encoding="utf-8"))
+    if errors:
+        print("ArchViz resource library failed")
+        for error in errors:
+            print(f"- {error}")
+        return 1
+    print("ArchViz resource library passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
