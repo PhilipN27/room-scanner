@@ -14,12 +14,13 @@ public enum RoomArchitecturalRoomFactory {
         public static let metalMaterialID = "mat.room.metal"
         public static let coveMaterialID = "mat.room.cove"
 
+        /// The room finishes, followed by the canonical opening materials that opening components draw.
         public static func materials() throws -> [RoomPBRMaterial] {
-            [
-                try material(paintMaterialID, displayName: "Interior paint", resource: "builtin.paint.white"),
-                try material(metalMaterialID, displayName: "Painted metal", resource: "builtin.metal.satin"),
-                try material(coveMaterialID, displayName: "Vinyl cove base", resource: "builtin.vinyl.cove"),
-            ]
+            try [
+                material(paintMaterialID, displayName: "Interior paint", resource: "builtin.paint.white"),
+                material(metalMaterialID, displayName: "Painted metal", resource: "builtin.metal.satin"),
+                material(coveMaterialID, displayName: "Vinyl cove base", resource: "builtin.vinyl.cove"),
+            ] + RoomOpeningMaterialBindings.canonicalMaterials()
         }
 
         private static func material(_ id: String, displayName: String, resource: String) throws -> RoomPBRMaterial {

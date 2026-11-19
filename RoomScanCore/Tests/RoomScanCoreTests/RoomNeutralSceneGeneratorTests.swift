@@ -106,16 +106,25 @@ final class RoomNeutralSceneGeneratorTests: XCTestCase {
         }
     }
 
+    /// Every opening submesh carries a non-nil material that the scene declares. The opening count keeps
+    /// the check from passing vacuously when no opening submesh is visited.
     func testMaterialReferencesResolveToSceneMaterials() throws {
         let scene = try pharmacy()
         let known = Set(scene.materials.map(\.id))
+        var openingSubmeshes = 0
         for entry in try RoomNeutralSceneGenerator.generate(scene).meshes {
-            for id in entry.submeshMaterialIDs {
-                if let id {
-                    XCTAssertTrue(known.contains(id), "\(id.rawValue) in \(entry.mesh.name)")
+            var isOpening = false
+            if case .opening = entry.kind { isOpening = true }
+            for binding in entry.submeshMaterialIDs {
+                if isOpening { openingSubmeshes += 1 }
+                guard let id = binding else {
+                    if isOpening { XCTFail("opening submesh in \(entry.mesh.name) has no material") }
+                    continue
                 }
+                XCTAssertTrue(known.contains(id), "\(id.rawValue) in \(entry.mesh.name)")
             }
         }
+        XCTAssertGreaterThan(openingSubmeshes, 0, "the pharmacy bay has opening submeshes to check")
     }
 
     // MARK: VAL-MESH-002

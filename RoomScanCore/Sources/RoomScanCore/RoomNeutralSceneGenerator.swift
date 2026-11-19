@@ -8,6 +8,8 @@ public enum RoomNeutralSceneError: Error, Equatable, Sendable {
     case shell(RoomNeutralMeshError)
     /// An opening assembly failed. The underlying error names the opening.
     case openings(RoomOpeningAssemblyError)
+    /// An opening component has no declared scene material. The underlying error names the slot or mesh.
+    case openingMaterial(RoomOpeningMaterialError)
     /// A generated mesh failed output validation before anything was returned.
     case invalidOutput(name: String, reason: String)
 }
@@ -46,7 +48,7 @@ public struct RoomNeutralTransform: Equatable, Sendable {
 public struct RoomNeutralSceneMesh: Equatable, Sendable {
     public let kind: RoomNeutralSceneMeshKind
     public let mesh: RoomNeutralMesh
-    /// The schema material of each submesh, in submesh order. Nil where the schema declares none.
+    /// The scene material of each submesh, in submesh order. Validation rejects a nil opening submesh.
     public let submeshMaterialIDs: [RoomArchitecturalIdentifier?]
     /// True when the mesh must pass the closed-solid rules. An open surface, such as an exposed plenum, does not.
     public let isClosedSolid: Bool
@@ -74,13 +76,15 @@ public struct RoomNeutralSceneOutput: Equatable, Sendable {
 /// stage succeeds, so a failed call returns no partial mesh, node, or digest. Output order depends only
 /// on element family and identifier, never on input order or dictionary iteration.
 public enum RoomNeutralSceneGenerator {
-    /// Generates the scene. `faults` may return a typed error to stop a stage before it runs, which
-    /// lets tests inject failures at each stage.
+    /// Generates the scene. `openingMaterials` binds each opening slot to a declared scene material, and
+    /// defaults to the canonical table. `faults` may return a typed error to stop a stage before it runs,
+    /// which lets tests inject failures at each stage.
     public static func generate(
         _ scene: RoomArchitecturalScene,
+        openingMaterials: RoomOpeningMaterialBindings = .canonical,
         faults: (RoomNeutralSceneStage) -> RoomNeutralSceneError? = { _ in nil }
     ) throws -> RoomNeutralSceneOutput {
-        let parts = try collectParts(scene, faults: faults)
+        let parts = try collectParts(scene, openingMaterials: openingMaterials, faults: faults)
         try stage(.validation, faults)
         return try assemble(parts, materialIDs: Set(scene.materials.map(\.id)))
     }
@@ -88,6 +92,7 @@ public enum RoomNeutralSceneGenerator {
     /// Builds every family's parts for the scene in build order, before ordering and validation.
     static func collectParts(
         _ scene: RoomArchitecturalScene,
+        openingMaterials: RoomOpeningMaterialBindings = .canonical,
         faults: (RoomNeutralSceneStage) -> RoomNeutralSceneError?
     ) throws -> [RoomNeutralScenePart] {
         var parts: [RoomNeutralScenePart] = []
@@ -121,19 +126,23 @@ public enum RoomNeutralSceneGenerator {
         }
 
         try stage(.openings, faults)
+        let declared = Set(scene.materials.map(\.id))
         do {
             for assembly in try RoomOpeningAssemblies.assemblies(for: scene) {
                 for component in assembly.components {
+                    let materialID = try openingMaterials.materialID(for: component.materialSlot, declared: declared)
                     parts.append(RoomNeutralScenePart(
                         kind: .opening(component.kind),
                         mesh: component.mesh,
-                        submeshMaterialIDs: Array(repeating: nil, count: component.mesh.submeshes.count),
+                        submeshMaterialIDs: Array(repeating: materialID, count: component.mesh.submeshes.count),
                         isClosedSolid: true
                     ))
                 }
             }
         } catch let error as RoomOpeningAssemblyError {
             throw RoomNeutralSceneError.openings(error)
+        } catch let error as RoomOpeningMaterialError {
+            throw RoomNeutralSceneError.openingMaterial(error)
         }
 
         return parts
@@ -220,6 +229,9 @@ public enum RoomNeutralSceneGenerator {
         }
         guard part.submeshMaterialIDs.count == mesh.submeshes.count else {
             throw invalid("material count differs from submesh count")
+        }
+        if case .opening = part.kind, part.submeshMaterialIDs.contains(where: { $0 == nil }) {
+            throw RoomNeutralSceneError.openingMaterial(.unboundSubmesh(mesh: mesh.name))
         }
         for id in part.submeshMaterialIDs {
             if let id, !materialIDs.contains(id) {

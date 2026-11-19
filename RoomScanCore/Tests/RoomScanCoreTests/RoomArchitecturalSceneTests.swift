@@ -17,7 +17,7 @@ final class RoomArchitecturalSceneTests: XCTestCase {
         XCTAssertEqual(decoded.schemaVersion, "roomscan-arch-scene-v1")
         XCTAssertEqual(decoded.coordinateSystem, .yUpRightHandedMeters)
         XCTAssertEqual(decoded.planning.disclaimer, RoomArchitecturalSceneSchema.planningDisclaimer)
-        XCTAssertEqual(decoded.materials.count, 7)
+        XCTAssertEqual(decoded.materials.count, 12, "seven bay finishes and five canonical opening materials")
         XCTAssertEqual(decoded.floorNodes.count, 6)
         XCTAssertEqual(decoded.walls.count, 7)
         XCTAssertEqual(decoded.wallOpenings.count, 5)

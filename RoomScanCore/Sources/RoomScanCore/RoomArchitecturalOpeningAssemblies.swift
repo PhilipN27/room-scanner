@@ -11,7 +11,7 @@ public enum RoomOpeningAssemblyFamily: String, CaseIterable, Sendable, Equatable
 }
 
 /// The material slot that a component draws. Every submesh of a component carries `rawValue` as its
-/// material slot, so no index refers to an undeclared slot. The app maps each slot to a material.
+/// material slot, so no index refers to an undeclared slot. `RoomOpeningMaterialBindings` maps each slot to a scene material.
 public enum RoomOpeningMaterialSlot: Int, CaseIterable, Sendable, Equatable {
     /// Jambs, headers, sills, mullions, and transoms.
     case frame = 0

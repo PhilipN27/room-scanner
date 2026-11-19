@@ -215,7 +215,7 @@ enum RoomArchitecturalSceneFixtures {
             material(act, resource: "cc0.ceiling.act-tile"),
             material(drywall, resource: "cc0.ceiling.drywall"),
             material(steel, resource: "cc0.metal.painted-steel")
-        ]
+        ] + RoomOpeningMaterialBindings.canonicalMaterials()
 
         let nodes = try [
             node("node.nw", 0, 0),

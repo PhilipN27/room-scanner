@@ -12,9 +12,11 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
         try Fixtures.pharmacyBay()
     }
 
-    /// A single 96-inch wall from `node.a` to `node.b`, carrying the supplied openings.
+    /// A single 96-inch wall from `node.a` to `node.b`, carrying the supplied openings. The scene declares
+    /// the canonical opening materials, because every opening component binds to one of them.
     private func wallScene(openings: [RoomWallOpening] = []) throws -> RoomArchitecturalScene {
         try Fixtures.makeScene(
+            materials: Fixtures.standardMaterials() + RoomOpeningMaterialBindings.canonicalMaterials(),
             floorNodes: [try Fixtures.node("node.a", 0, 0), try Fixtures.node("node.b", 96, 0)],
             walls: [try Fixtures.wall("wall.ab", from: "node.a", to: "node.b")],
             wallOpenings: openings
