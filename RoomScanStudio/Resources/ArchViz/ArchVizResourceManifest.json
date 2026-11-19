@@ -1,28 +1,29 @@
 {
   "schemaVersion": 1,
   "library": "RoomScanStudio ArchViz CC0 library",
-  "reviewedOn": "2026-11-18",
+  "reviewedOn": "2026-11-19",
   "licenseFile": "CC0-1.0.txt",
   "budget": {
     "approximateTargetMiB": 97,
     "hardThreshold": false
   },
   "formatDecisions": [
-    "Albedo, normal, and roughness maps are 8-bit JPEG for offline iOS ImageIO decoding; ASTC/KTX2 conversion is deferred to the renderer milestone.",
-    "Normal maps are 1024 x 1024 JPEG (4:4:4) and are not renormalized after resizing.",
-    "Albedo maps are 2048 x 2048 JPEG quality 88 re-encoded from the provider JPEG or 2K JPG source.",
-    "Ambient-occlusion and displacement maps are intentionally not shipped; baking belongs to the rendering milestone.",
+    "Albedo, normal, and roughness maps are lossless 8-bit PNG files encoded directly from the original CC0 provider downloads (ambientCG 2K-JPG archives and Poly Haven 2K downloads); the interim JPEG library is not transcoded. ASTC or KTX2 conversion is deferred to the renderer milestone.",
+    "Albedo maps are 8-bit RGB PNG tagged with an sRGB chunk. Ambient-occlusion and displacement maps are intentionally not shipped; baking belongs to the rendering milestone.",
+    "Albedo sources of 2048 x 2048 are encoded without resampling. The 2048 x 1024 ambientCG sources (Concrete034 and PaintedPlaster017) are stretched non-uniformly to the square manifest dimensions with Lanczos, as in the reviewed JPEG derivation; the stretch is a recorded geometry limitation, not a physical-scale claim.",
+    "Normal maps are 1024 x 1024 8-bit RGB PNG with gAMA 1.0 (linear), resampled with Lanczos, and are not renormalized after resizing.",
+    "Roughness maps are 1024 x 1024 8-bit grayscale PNG with gAMA 1.0 (linear).",
     "HDRIs are 2048 x 1024 Radiance RGBE files copied byte-for-byte from Poly Haven 2K downloads."
   ],
   "resources": [
     {
       "id": "builtin.floor.lvp-light-oak",
       "role": "albedo",
-      "file": "builtin-floor-lvp-light-oak.jpg",
-      "byteCount": 782244,
-      "sha256": "c3d7b2b3168f08131f343c55905e18f31da89045830ab20af1e8f54907a9db2d",
+      "file": "builtin-floor-lvp-light-oak.png",
+      "byteCount": 5154278,
+      "sha256": "b864488599f74ac32d9f41541a402918d06ddf23a88eb57ef34a069c96d52987",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -36,7 +37,7 @@
         "downloadSHA256": "eb7d1cee763bb17a59feb89b0fd16398d3673a071a76fed289111cf81013ac25",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "WoodFloor051_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG WoodFloor051 2K-JPG archive WoodFloor051_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -51,11 +52,11 @@
     {
       "id": "builtin.floor.lvp-light-oak.normal",
       "role": "normal",
-      "file": "builtin-floor-lvp-light-oak-normal.jpg",
-      "byteCount": 168787,
-      "sha256": "2f7552191cd9028729d0cd909a54cbe06db616b455530691ec137e95db2bb6af",
+      "file": "builtin-floor-lvp-light-oak-normal.png",
+      "byteCount": 866163,
+      "sha256": "16fb9b656845c36c8ef06bd7335a5991e1c133326ebdccb83be2c8a847e5e785",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -69,7 +70,7 @@
         "downloadSHA256": "eb7d1cee763bb17a59feb89b0fd16398d3673a071a76fed289111cf81013ac25",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "WoodFloor051_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG WoodFloor051 2K-JPG archive WoodFloor051_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -84,11 +85,11 @@
     {
       "id": "builtin.floor.lvp-light-oak.roughness",
       "role": "roughness",
-      "file": "builtin-floor-lvp-light-oak-roughness.jpg",
-      "byteCount": 180608,
-      "sha256": "555711bdb71042b363ec4d8c0e47f50c90b137121b718c2b9f520da55d61be34",
+      "file": "builtin-floor-lvp-light-oak-roughness.png",
+      "byteCount": 425836,
+      "sha256": "f9bf5175cbfab27d5e594919b2fc18e257c44371a3072fb8308e278dfd82cab3",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -102,7 +103,7 @@
         "downloadSHA256": "eb7d1cee763bb17a59feb89b0fd16398d3673a071a76fed289111cf81013ac25",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "WoodFloor051_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG WoodFloor051 2K-JPG archive WoodFloor051_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -117,11 +118,11 @@
     {
       "id": "builtin.floor.lvp-walnut-tone",
       "role": "albedo",
-      "file": "builtin-floor-lvp-walnut-tone.jpg",
-      "byteCount": 543308,
-      "sha256": "ded6b9724c34e8e4c245fb9652afd450a64943bb63ad58af0a700c4b2a6661e6",
+      "file": "builtin-floor-lvp-walnut-tone.png",
+      "byteCount": 4034747,
+      "sha256": "515947de5caf899db4fd28d63b09d1a8f7e4153138840d16f1172ad8b4c8294f",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -135,7 +136,7 @@
         "downloadSHA256": "c14c4b90743232f245afe85abad470613680877dcf7197b80b550f27d9f62d8c",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "WoodFloor064_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG WoodFloor064 2K-JPG archive WoodFloor064_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -150,11 +151,11 @@
     {
       "id": "builtin.floor.lvp-walnut-tone.normal",
       "role": "normal",
-      "file": "builtin-floor-lvp-walnut-tone-normal.jpg",
-      "byteCount": 84565,
-      "sha256": "ae3831f46cb9783e252f8dd2c552efe4fd8b8e65ebd870ac1e18cc49b3865ae1",
+      "file": "builtin-floor-lvp-walnut-tone-normal.png",
+      "byteCount": 682726,
+      "sha256": "01f8058f207a15e87b24e395457f3da749e5421dc7d0ad08bd3cd3458ffe0d78",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -168,7 +169,7 @@
         "downloadSHA256": "c14c4b90743232f245afe85abad470613680877dcf7197b80b550f27d9f62d8c",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "WoodFloor064_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG WoodFloor064 2K-JPG archive WoodFloor064_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -183,11 +184,11 @@
     {
       "id": "builtin.floor.lvp-walnut-tone.roughness",
       "role": "roughness",
-      "file": "builtin-floor-lvp-walnut-tone-roughness.jpg",
-      "byteCount": 127033,
-      "sha256": "0d1ef66689f854a57d09b15529aef254bd29666ee26e746e03ebf2b418b421a5",
+      "file": "builtin-floor-lvp-walnut-tone-roughness.png",
+      "byteCount": 371438,
+      "sha256": "1d37e34479087c4004deed61946762ad8af0aedc4968fbb035d171b248795050",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -201,7 +202,7 @@
         "downloadSHA256": "c14c4b90743232f245afe85abad470613680877dcf7197b80b550f27d9f62d8c",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "WoodFloor064_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG WoodFloor064 2K-JPG archive WoodFloor064_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -216,11 +217,11 @@
     {
       "id": "builtin.floor.porcelain-gray-24",
       "role": "albedo",
-      "file": "builtin-floor-porcelain-gray-24.jpg",
-      "byteCount": 1339365,
-      "sha256": "a60d3eeb8a0a65bff48063b8c57ba718c3b8f3ccfff7b3ad069fe2c12a1b2d3e",
+      "file": "builtin-floor-porcelain-gray-24.png",
+      "byteCount": 7504455,
+      "sha256": "538efbf4f7682b691efe6aec942b3ba32e10f9aa4624a10644be2088a638d8d1",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -234,7 +235,7 @@
         "downloadSHA256": "ecd585bf86cb1a12281b8ddc67cb068626b79abd35d163db5d8867a79ba8c0f7",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Tiles040_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Tiles040 2K-JPG archive Tiles040_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -249,11 +250,11 @@
     {
       "id": "builtin.floor.porcelain-gray-24.normal",
       "role": "normal",
-      "file": "builtin-floor-porcelain-gray-24-normal.jpg",
-      "byteCount": 317018,
-      "sha256": "7bd69534d33e1c9739b554eb72acd7676ff8fe99aad2f810598ced5f0593ac34",
+      "file": "builtin-floor-porcelain-gray-24-normal.png",
+      "byteCount": 1504947,
+      "sha256": "1d8f01beacd71cf7191c2517bfdb5c70139ce82cfbf573c28da2338b0c984c21",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -267,7 +268,7 @@
         "downloadSHA256": "ecd585bf86cb1a12281b8ddc67cb068626b79abd35d163db5d8867a79ba8c0f7",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Tiles040_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Tiles040 2K-JPG archive Tiles040_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -282,11 +283,11 @@
     {
       "id": "builtin.floor.porcelain-gray-24.roughness",
       "role": "roughness",
-      "file": "builtin-floor-porcelain-gray-24-roughness.jpg",
-      "byteCount": 243007,
-      "sha256": "6f43e8b9d6d68352068377c69d271fe3182a6bd1ab704741d92341f899a1e139",
+      "file": "builtin-floor-porcelain-gray-24-roughness.png",
+      "byteCount": 549927,
+      "sha256": "5f69e2ec2a767743df6b015f042b817b7780c37815fa217631f0ca0dd418729a",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -300,7 +301,7 @@
         "downloadSHA256": "ecd585bf86cb1a12281b8ddc67cb068626b79abd35d163db5d8867a79ba8c0f7",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Tiles040_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Tiles040 2K-JPG archive Tiles040_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -315,11 +316,11 @@
     {
       "id": "builtin.floor.terrazzo",
       "role": "albedo",
-      "file": "builtin-floor-terrazzo.jpg",
-      "byteCount": 665799,
-      "sha256": "ded498c291753a6392911502cda8ffe5ddbf00e267c13f8c91c897e8a3a77dcf",
+      "file": "builtin-floor-terrazzo.png",
+      "byteCount": 4239330,
+      "sha256": "d65ca987ed8b7450584f5b1b8d848f4d1169f93922d65750c02ecd8786825166",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -333,7 +334,7 @@
         "downloadSHA256": "ca07c61a667354d02e8da776cee2d766e7867d531ec1c5cadb9afd761eb19859",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Terrazzo013_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Terrazzo013 2K-JPG archive Terrazzo013_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -348,11 +349,11 @@
     {
       "id": "builtin.floor.terrazzo.normal",
       "role": "normal",
-      "file": "builtin-floor-terrazzo-normal.jpg",
-      "byteCount": 70282,
-      "sha256": "255588af178b866d97fe3fe713d5e7fde4c75fab0045b94fa14a6b571616625e",
+      "file": "builtin-floor-terrazzo-normal.png",
+      "byteCount": 1012120,
+      "sha256": "78e8f3f6d34eb76e552b2e178277b85ef9a6408351a9a0a3cc5217c65b652f2c",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -366,7 +367,7 @@
         "downloadSHA256": "ca07c61a667354d02e8da776cee2d766e7867d531ec1c5cadb9afd761eb19859",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Terrazzo013_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Terrazzo013 2K-JPG archive Terrazzo013_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -381,11 +382,11 @@
     {
       "id": "builtin.floor.terrazzo.roughness",
       "role": "roughness",
-      "file": "builtin-floor-terrazzo-roughness.jpg",
-      "byteCount": 173555,
-      "sha256": "52eb2947acdcc599cc15bb81ba7ac37593db53f442a7277e2232a71328dae269",
+      "file": "builtin-floor-terrazzo-roughness.png",
+      "byteCount": 460889,
+      "sha256": "7e6c8a4e42377f148f78dcac1ac859b0ce16832e22397be5ff07c94aa82d2d2d",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -399,7 +400,7 @@
         "downloadSHA256": "ca07c61a667354d02e8da776cee2d766e7867d531ec1c5cadb9afd761eb19859",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Terrazzo013_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Terrazzo013 2K-JPG archive Terrazzo013_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -414,11 +415,11 @@
     {
       "id": "builtin.floor.epoxy-proxy-concrete",
       "role": "albedo",
-      "file": "builtin-floor-epoxy-proxy-concrete.jpg",
-      "byteCount": 666108,
-      "sha256": "454666d849d5f3b287f9f1b4639773935c25e32b8ce5febe9965b59c323a0f5a",
+      "file": "builtin-floor-epoxy-proxy-concrete.png",
+      "byteCount": 2701143,
+      "sha256": "2f08954d7ae2814ddda31341ca7eb414ad1601f870edf61fb44fc8374a55f1e5",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -432,7 +433,7 @@
         "downloadSHA256": "fafd7cd3aee2b703abbb12b7810ef565ab76ac7ea3b1ea9a73b088e423e670b3",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Concrete034_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Concrete034 2K-JPG archive Concrete034_2K-JPG_Color.jpg (2048 x 1024) stretched non-uniformly with Lanczos to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -447,11 +448,11 @@
     {
       "id": "builtin.floor.epoxy-proxy-concrete.normal",
       "role": "normal",
-      "file": "builtin-floor-epoxy-proxy-concrete-normal.jpg",
-      "byteCount": 497668,
-      "sha256": "5b4e5b989a3fd6a50f8ffa5b0b5eefc0198f27f1f1b4a778b77c85a7d39ca6b6",
+      "file": "builtin-floor-epoxy-proxy-concrete-normal.png",
+      "byteCount": 1809992,
+      "sha256": "97b068a6fe97fc6b8910cbf50e11bf407eaaf2e70fdd6f969fc331d5be580bbf",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -465,7 +466,7 @@
         "downloadSHA256": "fafd7cd3aee2b703abbb12b7810ef565ab76ac7ea3b1ea9a73b088e423e670b3",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Concrete034_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Concrete034 2K-JPG archive Concrete034_2K-JPG_NormalGL.jpg (2048 x 1024) stretched non-uniformly with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -480,11 +481,11 @@
     {
       "id": "builtin.floor.epoxy-proxy-concrete.roughness",
       "role": "roughness",
-      "file": "builtin-floor-epoxy-proxy-concrete-roughness.jpg",
-      "byteCount": 136808,
-      "sha256": "5ab20159001281300f50a62aa33bc8f293ee7a603ac3c9f8d7094bd0ba40f31b",
+      "file": "builtin-floor-epoxy-proxy-concrete-roughness.png",
+      "byteCount": 453096,
+      "sha256": "c1eba6e2077162c3896205770bbb6c2d94350b3a22a134dba8b70bb2efb50fb1",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -498,7 +499,7 @@
         "downloadSHA256": "fafd7cd3aee2b703abbb12b7810ef565ab76ac7ea3b1ea9a73b088e423e670b3",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Concrete034_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Concrete034 2K-JPG archive Concrete034_2K-JPG_Roughness.jpg (2048 x 1024) stretched non-uniformly with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -513,11 +514,11 @@
     {
       "id": "builtin.floor.walkoff-mat",
       "role": "albedo",
-      "file": "builtin-floor-walkoff-mat.jpg",
-      "byteCount": 1083045,
-      "sha256": "a5ebb61a01b05c2c8604f4cc61c23a633d73512b3db7b943522d1707b80bf834",
+      "file": "builtin-floor-walkoff-mat.png",
+      "byteCount": 6940640,
+      "sha256": "2e2735674d57aa98f0cab60273011c13beb4956e17c1eb519dfc5ba7220fd31f",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -531,7 +532,7 @@
         "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Rubber001_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Rubber001 2K-JPG archive Rubber001_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -546,11 +547,11 @@
     {
       "id": "builtin.floor.walkoff-mat.normal",
       "role": "normal",
-      "file": "builtin-floor-walkoff-mat-normal.jpg",
-      "byteCount": 1054786,
-      "sha256": "a94af0383d89805edbff4f73219c7edf72f5ffdd1131e34928f75b7cd0b0d1b2",
+      "file": "builtin-floor-walkoff-mat-normal.png",
+      "byteCount": 2499906,
+      "sha256": "7a879bc1eef6c8b01afbf1f7247534f5d2a890e85665dae13b064193e141fa97",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -564,7 +565,7 @@
         "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Rubber001_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Rubber001 2K-JPG archive Rubber001_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -579,11 +580,11 @@
     {
       "id": "builtin.floor.walkoff-mat.roughness",
       "role": "roughness",
-      "file": "builtin-floor-walkoff-mat-roughness.jpg",
-      "byteCount": 392491,
-      "sha256": "7ee8901d24ab4ecac3a67e74ba0ac7cc5c194f6f9a09f4952bdf64da52d118ea",
+      "file": "builtin-floor-walkoff-mat-roughness.png",
+      "byteCount": 776781,
+      "sha256": "4b0b87963e23e31c3e78954e8bac4ce109fd7920ae5275ab5ff7ad8abe2436b5",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -597,7 +598,7 @@
         "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Rubber001_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Rubber001 2K-JPG archive Rubber001_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -612,11 +613,11 @@
     {
       "id": "builtin.paint.white",
       "role": "albedo",
-      "file": "builtin-paint-white.jpg",
-      "byteCount": 693390,
-      "sha256": "83696e805b0a3fdf113eb69b8fe46172d2cd1f73935bafc1f3c6f2a0403c952c",
+      "file": "builtin-paint-white.png",
+      "byteCount": 5613778,
+      "sha256": "2747702e7e8092e842fa34ff59f6225dfccd27ec2bfb9c1fde35b4e60d244653",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -630,7 +631,7 @@
         "downloadSHA256": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "PaintedPlaster017_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG PaintedPlaster017 2K-JPG archive PaintedPlaster017_2K-JPG_Color.jpg (2048 x 1024) stretched non-uniformly with Lanczos to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -645,11 +646,11 @@
     {
       "id": "builtin.paint.white.normal",
       "role": "normal",
-      "file": "builtin-paint-white-normal.jpg",
-      "byteCount": 1068140,
-      "sha256": "5d972c677f79f3b973f18b1c0bb07e514e22534f2a0d951ad2f90169b13bebbc",
+      "file": "builtin-paint-white-normal.png",
+      "byteCount": 2381656,
+      "sha256": "1f11e2064e968c274000afb1fb48f523c3cec8d2fe2c3fa5f823186163adcd70",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -663,7 +664,7 @@
         "downloadSHA256": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "PaintedPlaster017_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG PaintedPlaster017 2K-JPG archive PaintedPlaster017_2K-JPG_NormalGL.jpg (2048 x 1024) stretched non-uniformly with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -678,11 +679,11 @@
     {
       "id": "builtin.paint.white.roughness",
       "role": "roughness",
-      "file": "builtin-paint-white-roughness.jpg",
-      "byteCount": 131589,
-      "sha256": "69855ec091ccd4f06742c7179e1c03b6e5affac832bc93492329ea65657ac81b",
+      "file": "builtin-paint-white-roughness.png",
+      "byteCount": 477516,
+      "sha256": "caf8526fcec01afb7467adac77167f963f6020d920010e59fc705cb51e55e2b0",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -696,7 +697,7 @@
         "downloadSHA256": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "PaintedPlaster017_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG PaintedPlaster017 2K-JPG archive PaintedPlaster017_2K-JPG_Roughness.jpg (2048 x 1024) stretched non-uniformly with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -711,11 +712,11 @@
     {
       "id": "builtin.paint.greige",
       "role": "albedo",
-      "file": "builtin-paint-greige.jpg",
-      "byteCount": 710480,
-      "sha256": "2a07908290398468dad669e672e91e97f4ae41be352552574a02c3d5c18c0164",
+      "file": "builtin-paint-greige.png",
+      "byteCount": 5469553,
+      "sha256": "16018123a61fa770ae7213ef766ca9d9a116a4603fc525a86d99f458f529b7b1",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -729,7 +730,7 @@
         "downloadSHA256": "9894765632cfa0feb3349b581825a9c224dee9efa1cebb8aba63bd1c7bc9fc3c",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plaster001_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Plaster001 2K-JPG archive Plaster001_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -744,11 +745,11 @@
     {
       "id": "builtin.paint.greige.normal",
       "role": "normal",
-      "file": "builtin-paint-greige-normal.jpg",
-      "byteCount": 893846,
-      "sha256": "60f68df00fed581e3b2767ab5ca1ee0847d58d51cdd9142e7d60ecb119c9ade0",
+      "file": "builtin-paint-greige-normal.png",
+      "byteCount": 2338010,
+      "sha256": "ef90181a9c7e68b094c32077d53e22d4c375c16e12f5b20b697f77520b96aa96",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -762,7 +763,7 @@
         "downloadSHA256": "9894765632cfa0feb3349b581825a9c224dee9efa1cebb8aba63bd1c7bc9fc3c",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plaster001_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Plaster001 2K-JPG archive Plaster001_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -777,11 +778,11 @@
     {
       "id": "builtin.paint.greige.roughness",
       "role": "roughness",
-      "file": "builtin-paint-greige-roughness.jpg",
-      "byteCount": 118242,
-      "sha256": "2086bf54324a14819a777581decda1237e93e95c28a35a3081916af37c749088",
+      "file": "builtin-paint-greige-roughness.png",
+      "byteCount": 392862,
+      "sha256": "7169339ad6c7c4a9d16b2533c3e76ccf74a160807318a5df9ecd3b8416a2ff9e",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -795,7 +796,7 @@
         "downloadSHA256": "9894765632cfa0feb3349b581825a9c224dee9efa1cebb8aba63bd1c7bc9fc3c",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plaster001_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Plaster001 2K-JPG archive Plaster001_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -810,11 +811,11 @@
     {
       "id": "builtin.paint.sage-teal",
       "role": "albedo",
-      "file": "builtin-paint-sage-teal.jpg",
-      "byteCount": 1036887,
-      "sha256": "ed6084665df80f51b0deabd2b3d1e88813c2185e694305570b18347aa5cbba09",
+      "file": "builtin-paint-sage-teal.png",
+      "byteCount": 6868167,
+      "sha256": "89a28ae185fe95ebc34f1653dd17d1eebfb6e6dfe2865aeba71d8ebadc1aa418",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -828,7 +829,7 @@
         "downloadSHA256": "c364e72a39ea894c6455cdb2c6b584f9b94f90cd48286578427acd1be0cd489f",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plaster002_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Plaster002 2K-JPG archive Plaster002_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -843,11 +844,11 @@
     {
       "id": "builtin.paint.sage-teal.normal",
       "role": "normal",
-      "file": "builtin-paint-sage-teal-normal.jpg",
-      "byteCount": 787549,
-      "sha256": "bcdee9ea2ec9e90980f680349ba05f5eaf7674b73b400171fa58ca75c49e25e2",
+      "file": "builtin-paint-sage-teal-normal.png",
+      "byteCount": 2243718,
+      "sha256": "13e35e8c9aee7689d39d27eeba8d1a9a5a6510157e0cf30201b40b12ca32d446",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -861,7 +862,7 @@
         "downloadSHA256": "c364e72a39ea894c6455cdb2c6b584f9b94f90cd48286578427acd1be0cd489f",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plaster002_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Plaster002 2K-JPG archive Plaster002_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -876,11 +877,11 @@
     {
       "id": "builtin.paint.sage-teal.roughness",
       "role": "roughness",
-      "file": "builtin-paint-sage-teal-roughness.jpg",
-      "byteCount": 190546,
-      "sha256": "740d616e83d5ba43fab70cbaa756a314c3c40b8ebbaa59eb63c94b4547ec57ae",
+      "file": "builtin-paint-sage-teal-roughness.png",
+      "byteCount": 501006,
+      "sha256": "13a1111ed06709064e7d9c356303ed4aeb1c4497ee2151a2e4c86367e1c61e17",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -894,7 +895,7 @@
         "downloadSHA256": "c364e72a39ea894c6455cdb2c6b584f9b94f90cd48286578427acd1be0cd489f",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plaster002_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Plaster002 2K-JPG archive Plaster002_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -909,11 +910,11 @@
     {
       "id": "builtin.ceiling.fissured-2x4",
       "role": "albedo",
-      "file": "builtin-ceiling-fissured-2x4.jpg",
-      "byteCount": 151025,
-      "sha256": "a3c1dc08ce387812a3c65154ad984937b1d23c8fb18fe41f473dcecd5568a85c",
+      "file": "builtin-ceiling-fissured-2x4.png",
+      "byteCount": 556335,
+      "sha256": "284446ad8474acede4a996f9adfbf052e7e192c05f4e33248fa572d2932fdc07",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -927,7 +928,7 @@
         "downloadSHA256": "c28085beb79758a5364a72a0b2e3270836eaaf73fc7ed60b7f1f1212eb5c2653",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "OfficeCeiling001_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG OfficeCeiling001 2K-JPG archive OfficeCeiling001_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk; the grayscale source is replicated to equal R, G, and B channels"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -942,11 +943,11 @@
     {
       "id": "builtin.ceiling.fissured-2x4.normal",
       "role": "normal",
-      "file": "builtin-ceiling-fissured-2x4-normal.jpg",
-      "byteCount": 739945,
-      "sha256": "49f8bf2e8f81217319524ad17d89fb0ffa7d5a2ece3a47fc238854aba243f771",
+      "file": "builtin-ceiling-fissured-2x4-normal.png",
+      "byteCount": 2195509,
+      "sha256": "357f4ba0af29554c4cba6714d4f47a40f8a6c4510f7b1a1012878607f94ac104",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -960,7 +961,7 @@
         "downloadSHA256": "c28085beb79758a5364a72a0b2e3270836eaaf73fc7ed60b7f1f1212eb5c2653",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "OfficeCeiling001_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG OfficeCeiling001 2K-JPG archive OfficeCeiling001_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -975,11 +976,11 @@
     {
       "id": "builtin.ceiling.fissured-2x4.roughness",
       "role": "roughness",
-      "file": "builtin-ceiling-fissured-2x4-roughness.jpg",
-      "byteCount": 110606,
-      "sha256": "66afeb9fb42ae98aa26690ae944fd1e14d53ddb0ad47850ea2b6a34fde5fa691",
+      "file": "builtin-ceiling-fissured-2x4-roughness.png",
+      "byteCount": 288758,
+      "sha256": "9c99dbb018d565874325c424f50edaf7ca2276cce8af00d8391dda55bb9be00a",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -993,7 +994,7 @@
         "downloadSHA256": "c28085beb79758a5364a72a0b2e3270836eaaf73fc7ed60b7f1f1212eb5c2653",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "OfficeCeiling001_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG OfficeCeiling001 2K-JPG archive OfficeCeiling001_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1008,11 +1009,11 @@
     {
       "id": "builtin.metal.frame",
       "role": "albedo",
-      "file": "builtin-metal-frame.jpg",
-      "byteCount": 503573,
-      "sha256": "0cb68d6c9d6a0c7ffd1135a75c2cc8227265da2d402121468f3f53af48337dfe",
+      "file": "builtin-metal-frame.png",
+      "byteCount": 4077746,
+      "sha256": "c2b4e49e8c88e6e54c5d93b2bf8eb998a1bb3cc4a50e2993e3563694c6247b2e",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1026,7 +1027,7 @@
         "downloadSHA256": "9552afe275a74d32d7194ec931c95b810c6e0e824fe29311f77a9c06621b036d",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Metal011_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Metal011 2K-JPG archive Metal011_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1041,11 +1042,11 @@
     {
       "id": "builtin.metal.frame.normal",
       "role": "normal",
-      "file": "builtin-metal-frame-normal.jpg",
-      "byteCount": 84371,
-      "sha256": "5aca8d738b07254d4ca590439a0b2cb47bafc49b0b3282c5a678245874919eb6",
+      "file": "builtin-metal-frame-normal.png",
+      "byteCount": 894049,
+      "sha256": "3d4696209569dba435c0e4f6edbf0cafddcfcd2584a4d38bd81f24c8998ceff4",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -1059,7 +1060,7 @@
         "downloadSHA256": "9552afe275a74d32d7194ec931c95b810c6e0e824fe29311f77a9c06621b036d",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Metal011_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Metal011 2K-JPG archive Metal011_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1074,11 +1075,11 @@
     {
       "id": "builtin.metal.frame.roughness",
       "role": "roughness",
-      "file": "builtin-metal-frame-roughness.jpg",
-      "byteCount": 144321,
-      "sha256": "fe22865a0998bcdb96c857d3668ca0028a341ba14984d8a718afc8af2fd99079",
+      "file": "builtin-metal-frame-roughness.png",
+      "byteCount": 438002,
+      "sha256": "ac39dda7ac62992cef04bf40fafce6973c4e4a57cfa6b158974c5d5b37969d92",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -1092,7 +1093,7 @@
         "downloadSHA256": "9552afe275a74d32d7194ec931c95b810c6e0e824fe29311f77a9c06621b036d",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Metal011_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Metal011 2K-JPG archive Metal011_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1107,11 +1108,11 @@
     {
       "id": "builtin.metal.satin",
       "role": "albedo",
-      "file": "builtin-metal-satin.jpg",
-      "byteCount": 565949,
-      "sha256": "8da16c8a68d64fd51258fd455e10be544681b5a8990812adf4ad1d47dcd0031d",
+      "file": "builtin-metal-satin.png",
+      "byteCount": 3074392,
+      "sha256": "45d30ac4138562b1df8631859b0cc8854f37276fd96f8b2de704240b063609e4",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1125,7 +1126,7 @@
         "downloadSHA256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Metal009_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Metal009 2K-JPG archive Metal009_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1140,11 +1141,11 @@
     {
       "id": "builtin.metal.satin.normal",
       "role": "normal",
-      "file": "builtin-metal-satin-normal.jpg",
-      "byteCount": 191185,
-      "sha256": "28c7e771ec4dc49970a3b9f5bd497cddec79eec3cc27696642647e5971459a6e",
+      "file": "builtin-metal-satin-normal.png",
+      "byteCount": 930454,
+      "sha256": "6b90e0572faa9517a7271daa03a38b0c2d7e7911c65de764f80ed677ab8d68a4",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -1158,7 +1159,7 @@
         "downloadSHA256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Metal009_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Metal009 2K-JPG archive Metal009_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1173,11 +1174,11 @@
     {
       "id": "builtin.metal.satin.roughness",
       "role": "roughness",
-      "file": "builtin-metal-satin-roughness.jpg",
-      "byteCount": 207830,
-      "sha256": "834d41aec2c1dd73b37d1acb8006953a3462d633f97c672918e5e8a40196a263",
+      "file": "builtin-metal-satin-roughness.png",
+      "byteCount": 449882,
+      "sha256": "e3f04f991e05e248a7832abab1a951be8a273195a7a0a7b6c059b4b8fb69a7b9",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -1191,7 +1192,7 @@
         "downloadSHA256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Metal009_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Metal009 2K-JPG archive Metal009_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1206,11 +1207,11 @@
     {
       "id": "builtin.fixture.gondola-steel",
       "role": "albedo",
-      "file": "builtin-fixture-gondola-steel.jpg",
-      "byteCount": 99593,
-      "sha256": "a73a84e28f2ea4e274365ad6e1ff0792cdc34a1c1d846d25ad0a164a4bfc0986",
+      "file": "builtin-fixture-gondola-steel.png",
+      "byteCount": 1079880,
+      "sha256": "ae5b760a97edcf908b63aa64f78fdf3ddcb7234ebb3addf1d7c4b2572b815de0",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1224,7 +1225,7 @@
         "downloadSHA256": "81aebd803039a36f0c7b9c25d15f1a39a50758214d540df281eac0e13e3cd1a7",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic010_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Plastic010 2K-JPG archive Plastic010_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1239,11 +1240,11 @@
     {
       "id": "builtin.fixture.gondola-steel.normal",
       "role": "normal",
-      "file": "builtin-fixture-gondola-steel-normal.jpg",
-      "byteCount": 46993,
-      "sha256": "ac8311343e21784e03a184c07e2a9817b8586726f28db52370ed659fc7c33446",
+      "file": "builtin-fixture-gondola-steel-normal.png",
+      "byteCount": 920839,
+      "sha256": "ea7b864641224406a392a9cb788cd4219ffc7c72345b49b4378c2ea5012b53c6",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -1257,7 +1258,7 @@
         "downloadSHA256": "81aebd803039a36f0c7b9c25d15f1a39a50758214d540df281eac0e13e3cd1a7",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic010_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Plastic010 2K-JPG archive Plastic010_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1272,11 +1273,11 @@
     {
       "id": "builtin.fixture.gondola-steel.roughness",
       "role": "roughness",
-      "file": "builtin-fixture-gondola-steel-roughness.jpg",
-      "byteCount": 182295,
-      "sha256": "a0412466abcfb96d09f43ae701bdc19237809930e46ae725fd654514b2d82e35",
+      "file": "builtin-fixture-gondola-steel-roughness.png",
+      "byteCount": 512490,
+      "sha256": "f59557916b768ed124e993604d2170c411dfbbe7444058e9a3045c9c9db294ad",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -1290,7 +1291,7 @@
         "downloadSHA256": "81aebd803039a36f0c7b9c25d15f1a39a50758214d540df281eac0e13e3cd1a7",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic010_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Plastic010 2K-JPG archive Plastic010_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1305,11 +1306,11 @@
     {
       "id": "builtin.laminate.counter",
       "role": "albedo",
-      "file": "builtin-laminate-counter.jpg",
-      "byteCount": 624678,
-      "sha256": "6b338df25f420d8b423e1056c30f0301611a4c26a4e827ec74505213f71ca3dd",
+      "file": "builtin-laminate-counter.png",
+      "byteCount": 2614671,
+      "sha256": "4017a66c6350f12e8539f2f8014f1abe1ae99a679d1c3eff1c5841c96ae487d6",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1323,7 +1324,7 @@
         "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic013A_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Plastic013A 2K-JPG archive Plastic013A_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1338,11 +1339,11 @@
     {
       "id": "builtin.laminate.counter.normal",
       "role": "normal",
-      "file": "builtin-laminate-counter-normal.jpg",
-      "byteCount": 444652,
-      "sha256": "0b27b110d0b6d82ba0f1e93a7ee6838b81457c35bad6f587882faef1d3c03594",
+      "file": "builtin-laminate-counter-normal.png",
+      "byteCount": 1899055,
+      "sha256": "3ae2f0470244d5203d534028bb3c1090df7228c4f528cbc552b92a5ba27d80d1",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -1356,7 +1357,7 @@
         "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic013A_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Plastic013A 2K-JPG archive Plastic013A_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1371,11 +1372,11 @@
     {
       "id": "builtin.laminate.counter.roughness",
       "role": "roughness",
-      "file": "builtin-laminate-counter-roughness.jpg",
-      "byteCount": 262459,
-      "sha256": "50372a2a19ddfde52a0d022e9cd2dc53595d056b4d5808a6208e7201368f2843",
+      "file": "builtin-laminate-counter-roughness.png",
+      "byteCount": 659361,
+      "sha256": "1ef12d4fe8823b5e8d8c214c5059c38b97694ef47dda1dcdfda69c3ee338af3f",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -1389,7 +1390,7 @@
         "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic013A_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Plastic013A 2K-JPG archive Plastic013A_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1404,11 +1405,11 @@
     {
       "id": "builtin.countertop.quartz-proxy-marble",
       "role": "albedo",
-      "file": "builtin-countertop-quartz-proxy-marble.jpg",
-      "byteCount": 1402663,
-      "sha256": "d7159d1c2c5875d03cf7ebc3995d627840e7ff33692a9721a2d449c00db47904",
+      "file": "builtin-countertop-quartz-proxy-marble.png",
+      "byteCount": 8846641,
+      "sha256": "8151e06478d03c8e05fbf9629c07697934dcfd003c169ac390dd3719046dcec5",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1422,7 +1423,7 @@
         "downloadSHA256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Marble012_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded ambientCG Marble012 2K-JPG archive Marble012_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1437,11 +1438,11 @@
     {
       "id": "builtin.countertop.quartz-proxy-marble.normal",
       "role": "normal",
-      "file": "builtin-countertop-quartz-proxy-marble-normal.jpg",
-      "byteCount": 29522,
-      "sha256": "e6baba656fcdc82c3346f7311d660a662518e5bf56147e5def41bdd3c916772f",
+      "file": "builtin-countertop-quartz-proxy-marble-normal.png",
+      "byteCount": 533065,
+      "sha256": "4346503f746ad292df4fee09784b12927818a64cef3fecce3c39702579c27166",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -1455,7 +1456,7 @@
         "downloadSHA256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Marble012_2K-JPG_NormalGL.jpg",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded ambientCG Marble012 2K-JPG archive Marble012_2K-JPG_NormalGL.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1470,11 +1471,11 @@
     {
       "id": "builtin.countertop.quartz-proxy-marble.roughness",
       "role": "roughness",
-      "file": "builtin-countertop-quartz-proxy-marble-roughness.jpg",
-      "byteCount": 202320,
-      "sha256": "537aabcbcd3f6216b2ee3d5fc57058df9e1b4fe928132fd83e869e1adc92300d",
+      "file": "builtin-countertop-quartz-proxy-marble-roughness.png",
+      "byteCount": 552319,
+      "sha256": "0f3dc4f6698b167f3a07c28412ca6af31bb71d3abb247bb0486771316d4ac8af",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -1488,7 +1489,7 @@
         "downloadSHA256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Marble012_2K-JPG_Roughness.jpg",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded ambientCG Marble012 2K-JPG archive Marble012_2K-JPG_Roughness.jpg (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1503,11 +1504,11 @@
     {
       "id": "builtin.wood.maple",
       "role": "albedo",
-      "file": "builtin-wood-maple.jpg",
-      "byteCount": 447958,
-      "sha256": "f6b0287f2785d1eba0d3c2448ae0a22c99bcedb64b21eb925a78d1617fe68a70",
+      "file": "builtin-wood-maple.png",
+      "byteCount": 3598812,
+      "sha256": "639d7cc7c87eeee5898c51f91aaa5f746efabc6c5b2830d887467d0bdd0327df",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1521,7 +1522,7 @@
         "sourceMember": "Diffuse 2k JPG",
         "sourceMD5": "3a4572664bea18b46c801d04ff82f2b2",
         "attribution": "Poly Haven, author(s): Jenelle van Heerden",
-        "derivation": "Diffuse 2K source re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)"
+        "derivation": "Decoded Poly Haven white_maple_veneer 2K download Diffuse 2k JPG (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk; the source embeds an sRGB IEC61966-2.1 ICC profile, replaced by the sRGB chunk"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1536,11 +1537,11 @@
     {
       "id": "builtin.wood.maple.normal",
       "role": "normal",
-      "file": "builtin-wood-maple-normal.jpg",
-      "byteCount": 86073,
-      "sha256": "20d527799ad55b6daf8383b3e22c7598e952c0442730cd25b731edeffed7b4b0",
+      "file": "builtin-wood-maple-normal.png",
+      "byteCount": 856858,
+      "sha256": "d75d5a6a24b660d4be93a5af5f74cc78230f632a463291d1cce79d7e9878dff6",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "rgb8",
@@ -1554,7 +1555,7 @@
         "sourceMember": "nor_gl 2k JPG",
         "sourceMD5": "a61302105f0631a55b5bf13b68ac7599",
         "attribution": "Poly Haven, author(s): Jenelle van Heerden",
-        "derivation": "resized to 1024 x 1024 JPEG quality 92 4:4:4"
+        "derivation": "Decoded Poly Haven white_maple_veneer 2K download nor_gl 2k JPG (2048 x 2048) resampled with Lanczos to 1024 x 1024, then encoded losslessly as 8-bit RGB PNG with gAMA 1.0 (linear); not renormalized after resizing"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1569,11 +1570,11 @@
     {
       "id": "builtin.wood.maple.roughness",
       "role": "roughness",
-      "file": "builtin-wood-maple-roughness.jpg",
-      "byteCount": 309490,
-      "sha256": "07d2f35ccd76b1008f3d1dbf1afaa45709841c3643b0468038f8e1afcb9fa3ea",
+      "file": "builtin-wood-maple-roughness.png",
+      "byteCount": 640778,
+      "sha256": "94547f24b41c3cd553221c3828a08d62c4b7972b911afee66e59d298508afc5b",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 1024,
         "height": 1024,
         "channels": "gray8",
@@ -1587,7 +1588,7 @@
         "sourceMember": "Rough 2k JPG",
         "sourceMD5": "7f25e842a72ddcf8658a0913ffcab7d4",
         "attribution": "Poly Haven, author(s): Jenelle van Heerden",
-        "derivation": "resized to 1024 x 1024 8-bit grayscale JPEG quality 90"
+        "derivation": "Decoded Poly Haven white_maple_veneer 2K download Rough 2k JPG (2048 x 2048) resampled with Lanczos to 1024 x 1024, converted to 8-bit grayscale, then encoded losslessly as PNG with gAMA 1.0 (linear)"
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -1602,11 +1603,11 @@
     {
       "id": "builtin.vinyl.cove",
       "role": "albedo",
-      "file": "builtin-floor-walkoff-mat.jpg",
-      "byteCount": 1083045,
-      "sha256": "a5ebb61a01b05c2c8604f4cc61c23a633d73512b3db7b943522d1707b80bf834",
+      "file": "builtin-floor-walkoff-mat.png",
+      "byteCount": 6940640,
+      "sha256": "2e2735674d57aa98f0cab60273011c13beb4956e17c1eb519dfc5ba7220fd31f",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1620,7 +1621,7 @@
         "downloadSHA256": "f98b7b58f5f2539432ea79aa96daa1c547deb332b83e1c6b9efa89a7c65a7d0e",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Rubber001_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "derivation": "Decoded ambientCG Rubber001 2K-JPG archive Rubber001_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk",
         "aliasOf": "builtin.floor.walkoff-mat"
       },
       "license": {
@@ -1636,11 +1637,11 @@
     {
       "id": "builtin.wood.door",
       "role": "albedo",
-      "file": "builtin-wood-maple.jpg",
-      "byteCount": 447958,
-      "sha256": "f6b0287f2785d1eba0d3c2448ae0a22c99bcedb64b21eb925a78d1617fe68a70",
+      "file": "builtin-wood-maple.png",
+      "byteCount": 3598812,
+      "sha256": "639d7cc7c87eeee5898c51f91aaa5f746efabc6c5b2830d887467d0bdd0327df",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1654,7 +1655,7 @@
         "sourceMember": "Diffuse 2k JPG",
         "sourceMD5": "3a4572664bea18b46c801d04ff82f2b2",
         "attribution": "Poly Haven, author(s): Jenelle van Heerden",
-        "derivation": "Diffuse 2K source re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "derivation": "Decoded Poly Haven white_maple_veneer 2K download Diffuse 2k JPG (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk; the source embeds an sRGB IEC61966-2.1 ICC profile, replaced by the sRGB chunk",
         "aliasOf": "builtin.wood.maple"
       },
       "license": {
@@ -1670,11 +1671,11 @@
     {
       "id": "builtin.wood.trim",
       "role": "albedo",
-      "file": "builtin-wood-maple.jpg",
-      "byteCount": 447958,
-      "sha256": "f6b0287f2785d1eba0d3c2448ae0a22c99bcedb64b21eb925a78d1617fe68a70",
+      "file": "builtin-wood-maple.png",
+      "byteCount": 3598812,
+      "sha256": "639d7cc7c87eeee5898c51f91aaa5f746efabc6c5b2830d887467d0bdd0327df",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1688,7 +1689,7 @@
         "sourceMember": "Diffuse 2k JPG",
         "sourceMD5": "3a4572664bea18b46c801d04ff82f2b2",
         "attribution": "Poly Haven, author(s): Jenelle van Heerden",
-        "derivation": "Diffuse 2K source re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "derivation": "Decoded Poly Haven white_maple_veneer 2K download Diffuse 2k JPG (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk; the source embeds an sRGB IEC61966-2.1 ICC profile, replaced by the sRGB chunk",
         "aliasOf": "builtin.wood.maple"
       },
       "license": {
@@ -1704,11 +1705,11 @@
     {
       "id": "builtin.glass.clear",
       "role": "albedo",
-      "file": "builtin-laminate-counter.jpg",
-      "byteCount": 624678,
-      "sha256": "6b338df25f420d8b423e1056c30f0301611a4c26a4e827ec74505213f71ca3dd",
+      "file": "builtin-laminate-counter.png",
+      "byteCount": 2614671,
+      "sha256": "4017a66c6350f12e8539f2f8014f1abe1ae99a679d1c3eff1c5841c96ae487d6",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1722,7 +1723,7 @@
         "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic013A_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "derivation": "Decoded ambientCG Plastic013A 2K-JPG archive Plastic013A_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk",
         "aliasOf": "builtin.laminate.counter"
       },
       "license": {
@@ -1738,11 +1739,11 @@
     {
       "id": "builtin.glass.frosted",
       "role": "albedo",
-      "file": "builtin-laminate-counter.jpg",
-      "byteCount": 624678,
-      "sha256": "6b338df25f420d8b423e1056c30f0301611a4c26a4e827ec74505213f71ca3dd",
+      "file": "builtin-laminate-counter.png",
+      "byteCount": 2614671,
+      "sha256": "4017a66c6350f12e8539f2f8014f1abe1ae99a679d1c3eff1c5841c96ae487d6",
       "format": {
-        "container": "jpeg",
+        "container": "png",
         "width": 2048,
         "height": 2048,
         "channels": "rgb8",
@@ -1756,7 +1757,7 @@
         "downloadSHA256": "df2bd7a76a4f8269249f7dfeb5105fbc60ce4d462095fe0e81abe95824947c67",
         "attribution": "ambientCG asset (author not exposed by the public API response)",
         "sourceMember": "Plastic013A_2K-JPG_Color.jpg",
-        "derivation": "re-encoded at 2048 x 2048 JPEG quality 88 (sRGB)",
+        "derivation": "Decoded ambientCG Plastic013A 2K-JPG archive Plastic013A_2K-JPG_Color.jpg (2048 x 2048) without resampling to 2048 x 2048, then encoded losslessly as 8-bit RGB PNG with an sRGB chunk",
         "aliasOf": "builtin.laminate.counter"
       },
       "license": {

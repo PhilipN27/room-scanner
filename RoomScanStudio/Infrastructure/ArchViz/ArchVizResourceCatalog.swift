@@ -12,6 +12,11 @@ import ImageIO
 final class ArchVizResourceCatalog {
     static let manifestResourceName = "ArchVizResourceManifest"
     static let manifestFileName = "ArchVizResourceManifest.json"
+    /// The reviewed surface-container set is ASTC, KTX2, or PNG. This build decodes PNG only.
+    static let surfaceContainer = "png"
+    static let surfaceContainerReason = "surface textures must use ASTC, KTX2, or PNG, and this build decodes PNG only"
+    private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    private static let jpegSignature: [UInt8] = [0xFF, 0xD8, 0xFF]
 
     let manifest: ArchVizResourceManifest
     private let directoryURL: URL
@@ -64,22 +69,24 @@ final class ArchVizResourceCatalog {
         return data
     }
 
-    /// Fully decodes a JPEG texture and checks its dimensions and channel count against the manifest.
+    /// Fully decodes a PNG surface texture and checks its dimensions and channel count against the manifest.
+    /// A JPEG or any other payload throws a typed error, and no placeholder is returned.
     func decodeTexture(for id: String) throws -> ArchVizDecodedTexture {
         let record = try record(for: id)
-        guard record.format.container == "jpeg" else {
-            throw ArchVizResourceError.malformedContainer(id: id, reason: "texture containers must be JPEG")
+        guard record.format.container == Self.surfaceContainer else {
+            throw ArchVizResourceError.malformedContainer(id: id, reason: Self.surfaceContainerReason)
         }
         let data = try verifiedData(for: id)
         let bytes = [UInt8](data)
-        guard bytes.count > 4,
-              bytes[0] == 0xFF, bytes[1] == 0xD8,
-              bytes[bytes.count - 2] == 0xFF, bytes[bytes.count - 1] == 0xD9 else {
-            throw ArchVizResourceError.malformedContainer(id: id, reason: "JPEG start or end marker is missing")
+        guard bytes.starts(with: Self.pngSignature) else {
+            let reason = bytes.starts(with: Self.jpegSignature)
+                ? "JPEG content is not an approved surface format"
+                : "PNG signature is missing"
+            throw ArchVizResourceError.malformedContainer(id: id, reason: reason)
         }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) == 1,
-              (CGImageSourceGetType(source) as String?) == "public.jpeg",
+              (CGImageSourceGetType(source) as String?) == "public.png",
               let decoded = CGImageSourceCreateImageAtIndex(
                   source,
                   0,

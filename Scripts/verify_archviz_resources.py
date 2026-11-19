@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Structural oracle for the bundled ArchViz CC0 resource library.
 
-Standard library only. Checks the reviewed manifest against the files on disk,
-explicit app target membership in the Xcode project, proxy labels and scale
-calibration, Core resource references, HDRI identity, the provenance inventory in
-Docs/dependencies.md, and (with --compiled-app) the bytes inside a built app.
+Standard library only. Checks the reviewed manifest against the files on disk, PNG surface chunk
+structure and Radiance HDR headers, explicit app target membership in the Xcode
+project, proxy labels and scale calibration, Core resource references, HDRI
+identity, the provenance inventory in Docs/dependencies.md, and (with
+--compiled-app) the bytes inside a built app.
 Pixel decoding is performed by the app XCTest, not here.
 """
 
@@ -17,6 +18,7 @@ import os
 import re
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +35,10 @@ LICENSE_SHA256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf04
 CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
 APPROXIMATE_BUDGET_MIB = 97
 
+APP_BUNDLE_IDENTIFIER = "org.roomscanstudio.app"
+# Xcode recompresses loose PNGs with copypng unless the app target turns this off, which rewrites the reviewed bytes.
+APP_PNG_BUILD_SETTINGS = (("COMPRESS_PNG_FILES", "NO"), ("STRIP_PNG_TEXT", "NO"))
+BUILD_CONFIGURATION = re.compile(r"\n\t\t[0-9A-F]{24} /\* (?:Debug|Release) \*/ = \{\n\t\t\tisa = XCBuildConfiguration;.*?\n\t\t\};", re.S)
 APP_SOURCES_PHASE = "A80000000000000000000001"
 APP_RESOURCES_PHASE = "A80000000000000000000002"
 TEST_SOURCES_PHASE = "A80000000000000000000004"
@@ -69,9 +75,9 @@ ALLOWED_MATCH_KINDS = ("proxy", "type-match", "procedural-proxy")
 PROXY_MATCH_KINDS = ("proxy", "procedural-proxy")
 NON_EXACT_WORDS = ("epoxy", "quartz", "walnut")
 ROLE_FORMATS = {
-    "albedo": ("jpeg", "rgb8"),
-    "normal": ("jpeg", "rgb8"),
-    "roughness": ("jpeg", "gray8"),
+    "albedo": ("png", "rgb8"),
+    "normal": ("png", "rgb8"),
+    "roughness": ("png", "gray8"),
     "hdri": ("radiance-rgbe", "rgbe32 (shared exponent)"),
 }
 ROLE_COLOR_INTERPRETATIONS = {
@@ -80,8 +86,16 @@ ROLE_COLOR_INTERPRETATIONS = {
     "roughness": "linear non-color (roughness)",
     "hdri": "linear HDR radiance",
 }
-CHANNEL_COMPONENTS = {"rgb8": 3, "gray8": 1}
-JPEG_FRAME_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+APPROVED_SURFACE_CONTAINERS = ("astc", "ktx2", "png")
+SURFACE_EXTENSION = ".png"
+HDRI_EXTENSION = ".hdr"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_COLOR_TYPE_COMPONENTS = {0: 1, 2: 3}
+PNG_COLOR_TYPES = {"rgb8": 2, "gray8": 0}
+PNG_METADATA_CHUNKS = (b"iCCP", b"eXIf", b"tEXt", b"iTXt", b"zTXt", b"pHYs", b"tIME")
+PNG_LINEAR_GAMMA = 100000
+JPEG_SIGNATURE = b"\xff\xd8\xff"
+BUILTIN_JPEG_REFERENCE = re.compile(r"builtin-[A-Za-z0-9\-]+\.jpe?g")
 CORE_BUILTIN_LITERAL = re.compile(r'"(builtin\.[A-Za-z0-9_.\-]+)"')
 FORBIDDEN_CATALOG_TOKENS = ("URLSession", "URLRequest", "URLSessionTask", "URL(string:", "http://", "https://")
 
@@ -90,31 +104,119 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def jpeg_geometry(data: bytes) -> tuple[int, int, int] | str:
-    """Returns (width, height, components) from the JPEG frame header, or a fault string."""
-    if data[:2] != b"\xff\xd8" or data[-2:] != b"\xff\xd9":
-        return "JPEG start or end marker is missing"
-    index = 2
-    while index + 4 <= len(data):
-        if data[index] != 0xFF:
-            return "JPEG marker synchronization is lost"
-        marker = data[index + 1]
-        if marker == 0xFF:
-            index += 1
-            continue
-        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
-            index += 2
-            continue
-        if marker == 0xDA:
-            return "JPEG scan starts before a frame header"
-        length = struct.unpack(">H", data[index + 2 : index + 4])[0]
-        if marker in JPEG_FRAME_MARKERS:
-            if index + 10 > len(data):
-                return "JPEG frame header is truncated"
-            height, width = struct.unpack(">HH", data[index + 5 : index + 9])
-            return width, height, data[index + 9]
-        index += 2 + length
-    return "JPEG frame header is missing"
+def png_geometry(data: bytes) -> dict | str:
+    """Parses PNG chunks, verifies each CRC-32, and checks the inflated scanline size.
+
+    Returns the IHDR geometry, the chunk order, and the color-chunk values, or a
+    fault string. Pixel reconstruction is performed by the app XCTest.
+    """
+    if data[:8] != PNG_SIGNATURE:
+        return "PNG signature is missing"
+    position = 8
+    header = None
+    chunk_names: list[str] = []
+    srgb_intent = None
+    gamma = None
+    compressed: list[bytes] = []
+    ended = False
+    while position < len(data):
+        if position + 12 > len(data):
+            return "PNG chunk header is truncated"
+        length = struct.unpack(">I", data[position : position + 4])[0]
+        kind = data[position + 4 : position + 8]
+        name = kind.decode("ascii", "replace")
+        end = position + 12 + length
+        if end > len(data):
+            return f"PNG {name} chunk is truncated"
+        body = data[position + 8 : position + 8 + length]
+        crc = struct.unpack(">I", data[position + 8 + length : end])[0]
+        if zlib.crc32(kind + body) & 0xFFFFFFFF != crc:
+            return f"PNG {name} chunk CRC differs from its contents"
+        chunk_names.append(name)
+        if header is None and kind != b"IHDR":
+            return "PNG IHDR must be the first chunk"
+        if kind == b"IHDR":
+            if header is not None or length != 13:
+                return "PNG IHDR must appear once with 13 bytes"
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"sRGB":
+            if length != 1:
+                return "PNG sRGB chunk must be one byte"
+            srgb_intent = body[0]
+        elif kind == b"gAMA":
+            if length != 4:
+                return "PNG gAMA chunk must be four bytes"
+            gamma = struct.unpack(">I", body)[0]
+        elif kind == b"IDAT":
+            compressed.append(body)
+        elif kind == b"IEND":
+            ended = True
+            position = end
+            break
+        position = end
+    if header is None:
+        return "PNG IHDR is missing"
+    if not ended:
+        return "PNG IEND is missing"
+    if position != len(data):
+        return "PNG has bytes after IEND"
+    width, height, bit_depth, color_type, compression, method, interlace = header
+    if width <= 0 or height <= 0:
+        return "PNG dimensions must be positive"
+    if bit_depth != 8 or color_type not in PNG_COLOR_TYPE_COMPONENTS:
+        return f"PNG bit depth {bit_depth} or color type {color_type} is unsupported"
+    if compression != 0 or method != 0 or interlace != 0:
+        return "PNG compression, filter method, or interlace is unsupported"
+    try:
+        raw = zlib.decompress(b"".join(compressed))
+    except zlib.error:
+        return "PNG image data does not inflate"
+    stride = width * PNG_COLOR_TYPE_COMPONENTS[color_type]
+    if len(raw) != height * (stride + 1):
+        return f"PNG scanlines inflate to {len(raw)} bytes; expected {height * (stride + 1)}"
+    return {
+        "width": width,
+        "height": height,
+        "bitDepth": bit_depth,
+        "colorType": color_type,
+        "chunkNames": chunk_names,
+        "sRGBIntent": srgb_intent,
+        "gammaValue": gamma,
+    }
+
+
+def surface_fault(name: str, data: bytes, record: dict) -> str | None:
+    """Returns the first structural fault in a PNG surface texture, or None."""
+    if data.startswith(JPEG_SIGNATURE):
+        return f"{name}: JPEG content is not an approved surface format"
+    geometry = png_geometry(data)
+    if isinstance(geometry, str):
+        return f"{name}: {geometry}"
+    fmt = record["format"]
+    if (geometry["width"], geometry["height"]) != (fmt["width"], fmt["height"]):
+        return f"{name} decodes to {geometry['width']}x{geometry['height']}, manifest declares {fmt['width']}x{fmt['height']}"
+    if geometry["colorType"] != PNG_COLOR_TYPES[fmt["channels"]]:
+        return f"{name} has color type {geometry['colorType']}, manifest declares {fmt['channels']}"
+    names = geometry["chunkNames"]
+    for chunk in PNG_METADATA_CHUNKS:
+        if chunk.decode("ascii") in names:
+            return f"{name} carries metadata chunk {chunk.decode('ascii')}; surface PNGs must be metadata-free"
+    first_data = names.index("IDAT")
+    if record.get("role") == "albedo":
+        if "sRGB" not in names:
+            return f"{name} must carry the sRGB chunk for albedo color"
+        if names.index("sRGB") > first_data:
+            return f"{name} places the sRGB chunk after IDAT"
+        if geometry["gammaValue"] is not None:
+            return f"{name} must not carry gAMA beside the albedo sRGB chunk"
+        return None
+    if "sRGB" in names:
+        return f"{name} must not carry the sRGB chunk for non-color data"
+    if geometry["gammaValue"] != PNG_LINEAR_GAMMA:
+        return f"{name} must carry gAMA 100000 (linear)"
+    if names.index("gAMA") > first_data:
+        return f"{name} places the gAMA chunk after IDAT"
+    return None
 
 
 def radiance_geometry(data: bytes) -> tuple[int, int] | str:
@@ -228,6 +330,13 @@ def manifest_structure_errors(manifest: object) -> list[str]:
         for key in ("file", "byteCount", "sha256", "format", "source", "license", "physicalScale"):
             if key not in record:
                 errors.append(f"{identity} is missing {key}")
+        file_name = str(record.get("file", ""))
+        if role == "hdri" and not file_name.endswith(HDRI_EXTENSION):
+            errors.append(f"{identity} must reference a {HDRI_EXTENSION} file")
+        if role != "hdri" and not file_name.endswith(SURFACE_EXTENSION):
+            errors.append(f"{identity} must reference a {SURFACE_EXTENSION} file")
+        if role != "hdri" and record.get("format", {}).get("container") not in APPROVED_SURFACE_CONTAINERS:
+            errors.append(f"{identity} uses an unapproved container; surface textures must use ASTC, KTX2, or PNG")
         if not re.fullmatch(r"[0-9a-f]{64}", str(record.get("sha256", ""))):
             errors.append(f"{identity} has a malformed sha256")
         license_record = record.get("license", {})
@@ -294,17 +403,8 @@ def resource_file_errors(manifest: dict, directory: Path) -> list[str]:
                 fault = f"{name} has {len(data)} bytes, manifest declares {record.get('byteCount')}"
             elif sha256_bytes(data) != record.get("sha256"):
                 fault = f"{name} digest differs from the manifest"
-            elif record["format"]["container"] == "jpeg":
-                geometry = jpeg_geometry(data)
-                if isinstance(geometry, str):
-                    fault = f"{name}: {geometry}"
-                else:
-                    width, height, components = geometry
-                    expected = CHANNEL_COMPONENTS[record["format"]["channels"]]
-                    if (width, height) != (record["format"]["width"], record["format"]["height"]):
-                        fault = f"{name} decodes to {width}x{height}, manifest declares {record['format']['width']}x{record['format']['height']}"
-                    elif components != expected:
-                        fault = f"{name} has {components} components, manifest declares {expected}"
+            elif record.get("role") != "hdri":
+                fault = surface_fault(name, data, record)
             else:
                 geometry = radiance_geometry(data)
                 if isinstance(geometry, str):
@@ -322,6 +422,11 @@ def inventory_errors(manifest: dict, directory: Path) -> list[str]:
     referenced.update({MANIFEST_NAME, LICENSE_NAME})
     on_disk = {entry.name for entry in directory.iterdir() if entry.is_file()} if directory.is_dir() else set()
     errors = [f"unreferenced file on disk: {name}" for name in sorted(on_disk - referenced)]
+    errors.extend(
+        f"JPEG file in the ArchViz resource directory: {name}"
+        for name in sorted(on_disk)
+        if Path(name).suffix.lower() in (".jpg", ".jpeg")
+    )
     errors.extend(f"referenced file absent from disk: {name}" for name in sorted(referenced - on_disk))
     return errors
 
@@ -442,6 +547,27 @@ def dependency_doc_errors(manifest: dict, text: str) -> list[str]:
     return errors
 
 
+def app_png_build_setting_errors(pbx: str) -> list[str]:
+    blocks = [
+        match.group(0)
+        for match in BUILD_CONFIGURATION.finditer(pbx)
+        if f"PRODUCT_BUNDLE_IDENTIFIER = {APP_BUNDLE_IDENTIFIER};" in match.group(0)
+    ]
+    if len(blocks) < 2:
+        return [f"app target build configurations were not found for {APP_BUNDLE_IDENTIFIER}"]
+    errors: list[str] = []
+    for block in blocks:
+        for key, value in APP_PNG_BUILD_SETTINGS:
+            if f"\t\t\t\t{key} = {value};" not in block:
+                errors.append(f"app target must set {key} = {value} so Xcode copies reviewed PNG bytes unchanged")
+    return errors
+
+
+def jpeg_reference_errors(text: str, where: str) -> list[str]:
+    match = BUILTIN_JPEG_REFERENCE.search(text)
+    return [f"{where} references a JPEG surface texture: {match.group(0)}"] if match else []
+
+
 def archviz_resource_errors(
     *,
     pbx: str,
@@ -465,17 +591,21 @@ def archviz_resource_errors(
     if catalog_sources is None:
         catalog_sources = [APP_ARCHVIZ_SOURCES / name for name in APP_SWIFT_SOURCES]
     errors: list[str] = []
+    errors.extend(jpeg_reference_errors(manifest_text, "ArchViz manifest"))
     errors.extend(manifest_structure_errors(manifest))
     if not isinstance(manifest, dict) or "resources" not in manifest:
         return errors
     errors.extend(license_errors(directory))
     errors.extend(resource_file_errors(manifest, directory))
     errors.extend(inventory_errors(manifest, directory))
+    errors.extend(jpeg_reference_errors(pbx, "Xcode project"))
     errors.extend(membership_errors(manifest, pbx))
+    errors.extend(app_png_build_setting_errors(pbx))
     errors.extend(finish_errors(manifest))
     errors.extend(core_reference_errors(manifest, core_sources))
     errors.extend(hdri_errors(manifest, core_sources))
     errors.extend(catalog_source_errors(catalog_sources))
+    errors.extend(jpeg_reference_errors(dependencies_text, "Docs/dependencies.md"))
     errors.extend(dependency_doc_errors(manifest, dependencies_text))
     texture_files = {
         record.get("file") for record in manifest.get("resources", []) if record.get("role") != "hdri"

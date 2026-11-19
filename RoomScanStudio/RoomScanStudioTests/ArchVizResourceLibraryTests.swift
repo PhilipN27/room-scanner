@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import RoomScanCore
 import XCTest
 @testable import RoomScanStudio
@@ -166,6 +168,99 @@ final class ArchVizResourceLibraryTests: XCTestCase {
             XCTAssertEqual(image.meanLuminance, expected.meanLuminance, accuracy: expected.meanLuminance * 1e-6)
         }
         XCTAssertEqual(digests.count, 5, "each daylight HDRI must be a distinct file")
+    }
+
+    /// Makes a valid 8x8 JPEG at run time. It is a substitution payload only; no JPEG ships in the bundle.
+    private static func makeJPEGPayload() throws -> Data {
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 8,
+            height: 8,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        context.setFillColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let image = try XCTUnwrap(context.makeImage())
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return encoded as Data
+    }
+
+    /// Rewrites the resource records of a fixture manifest, which is the only file a fixture copies.
+    private func rewriteFixtureManifest(in directory: URL, _ transform: (inout [[String: Any]]) -> Void) throws {
+        let url = directory.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        let manifestData = try Data(contentsOf: url)
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+        var resources = try XCTUnwrap(root["resources"] as? [[String: Any]])
+        transform(&resources)
+        root["resources"] = resources
+        let rewritten = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        try rewritten.write(to: url)
+    }
+
+    /// Returns a catalog whose file for `resourceID` holds `replacement`, with the manifest size and digest updated to match.
+    private func makeCatalogReplacingFile(of resourceID: String, with replacement: Data) throws -> ArchVizResourceCatalog {
+        let target = try makeCatalog().record(for: resourceID)
+        let fixture = try makeFixtureDirectory()
+        try replacement.write(to: fixture.appendingPathComponent(target.file))
+        try rewriteFixtureManifest(in: fixture) { resources in
+            for index in resources.indices where resources[index]["file"] as? String == target.file {
+                resources[index]["byteCount"] = replacement.count
+                resources[index]["sha256"] = ArchVizResourceCatalog.sha256Hex(replacement)
+            }
+        }
+        return try ArchVizResourceCatalog(
+            manifestURL: fixture.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        )
+    }
+
+    func testJPEGSubstitutionForPNGSurfaceFailsWithTypedErrorAndNoPlaceholder() throws {
+        let id = "builtin.floor.lvp-light-oak"
+        let catalog = try makeCatalogReplacingFile(of: id, with: try Self.makeJPEGPayload())
+        XCTAssertThrowsError(try catalog.decodeTexture(for: id)) { error in
+            XCTAssertEqual(
+                error as? ArchVizResourceError,
+                ArchVizResourceError.malformedContainer(id: id, reason: "JPEG content is not an approved surface format")
+            )
+        }
+    }
+
+    func testNonPNGPayloadWithoutSignatureFailsWithTypedError() throws {
+        let id = "builtin.floor.terrazzo"
+        let payload = Data("BM".utf8) + Data(repeating: 0, count: 64)
+        let catalog = try makeCatalogReplacingFile(of: id, with: payload)
+        XCTAssertThrowsError(try catalog.decodeTexture(for: id)) { error in
+            XCTAssertEqual(
+                error as? ArchVizResourceError,
+                ArchVizResourceError.malformedContainer(id: id, reason: "PNG signature is missing")
+            )
+        }
+    }
+
+    func testJPEGContainerDeclarationFailsWithTypedErrorBeforeAnyRead() throws {
+        let id = "builtin.floor.lvp-light-oak"
+        let fixture = try makeFixtureDirectory()
+        try rewriteFixtureManifest(in: fixture) { resources in
+            for index in resources.indices where resources[index]["id"] as? String == id {
+                var format = resources[index]["format"] as? [String: Any] ?? [:]
+                format["container"] = "jpeg"
+                resources[index]["format"] = format
+            }
+        }
+        let catalog = try ArchVizResourceCatalog(
+            manifestURL: fixture.appendingPathComponent(ArchVizResourceCatalog.manifestFileName)
+        )
+        XCTAssertThrowsError(try catalog.decodeTexture(for: id)) { error in
+            XCTAssertEqual(
+                error as? ArchVizResourceError,
+                ArchVizResourceError.malformedContainer(id: id, reason: ArchVizResourceCatalog.surfaceContainerReason)
+            )
+        }
     }
 
     func testUnknownResourceFailsWithTypedErrorAndNoPlaceholder() throws {

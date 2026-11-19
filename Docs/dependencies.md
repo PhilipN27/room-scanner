@@ -103,7 +103,9 @@ recorded.
 
 ## ArchViz CC0 resource library
 
-Reviewed 2026-11-18 for the ArchViz mission feature `m2-cc0-resource-integration`.
+Reviewed 2026-11-18 for the ArchViz mission feature `m2-cc0-resource-integration`. Surface
+textures were re-encoded as lossless PNG on 2026-11-19 for `m2-texture-png-format-correction`, which
+replaced the interim JPEG containers. The manifest is the reviewed record for every file.
 The files live in `RoomScanStudio/Resources/ArchViz/`, are listed one by one in the app
 target's Resources build phase, and are copied flat into the app bundle. The reviewed record
 for each file is `ArchVizResourceManifest.json`: resource ID, role, byte count, SHA-256
@@ -194,23 +196,28 @@ Match notes:
 - Texture physical sizes are curator-declared repeat sizes. ambientCG's public metadata gave zero
   dimensions for these assets, so each size and its basis are written per file in the manifest.
   Each finish's UV scale equals its albedo file's physical size.
-- Albedo JPEGs are 2048 x 2048 at quality 88, re-encoded once from the provider JPEG, with 4:2:0
-  chroma subsampling. They carry no embedded ICC profile, so their declared sRGB interpretation is by
-  convention. The renderer must treat them as sRGB. Normal and roughness maps are declared non-color
-  data and carry no profile.
-- Normal maps are 1024 x 1024 JPEG at 4:4:4 and are not renormalized after resizing. Roughness maps
-  are 1024 x 1024 single-channel JPEG.
+- Albedo PNGs are 8-bit RGB, 2048 x 2048, encoded losslessly from the original provider downloads
+  (ambientCG 2K-JPG archives and Poly Haven 2K downloads), not transcoded from the interim JPEGs. Each
+  carries an sRGB chunk and no ICC profile, so the sRGB interpretation is declared by convention. The
+  renderer must treat albedo as sRGB. Two ambientCG sources of 2048 x 1024 (Concrete034 and
+  PaintedPlaster017) are stretched to the square manifest size with Lanczos. The grayscale
+  OfficeCeiling001 source is replicated to equal RGB channels.
+- Normal maps are 1024 x 1024 8-bit RGB PNG with gAMA 1.0 (linear), resampled from the 2K sources with
+  Lanczos and not renormalized after resizing. Roughness maps are 1024 x 1024 8-bit grayscale PNG with
+  gAMA 1.0 (linear). Normal and roughness maps carry no ICC profile.
 - No ambient-occlusion or displacement maps ship. Baking belongs to the rendering milestone.
 - The approximate 97 MiB budget is a target, not a pass/fail threshold. The measured compiled
   inventory is recorded in `Docs/verification-log.md`.
 
 ### Verification boundaries
 
-- `Scripts/verify_archviz_resources.py` checks the manifest, files, digests, JPEG and Radiance
-  geometry, PBX membership, proxy labels, UV scale, Core references, HDRI identity, this inventory,
-  and (with `--compiled-app`) the compiled bundle. It does not decode pixels.
+- `Scripts/verify_archviz_resources.py` checks the manifest, files, digests, PNG chunk structure
+  (CRC, IHDR, sRGB or gAMA color chunk, no metadata chunks), Radiance geometry, PBX membership, proxy
+  labels, UV scale, Core references, HDRI identity, this inventory, and (with `--compiled-app`) the
+  compiled bundle. It rejects JPEG content, a JPEG container, stray JPEG files, and JPEG references in
+  the project or this document. It does not decode pixels.
 - The app XCTest `ArchVizResourceLibraryTests` decodes every texture with ImageIO and every HDRI
-  with the app's RGBE decoder. It also covers typed failures for unknown, missing, truncated, and
-  altered files. Simulator results do not establish physical-device behavior.
+  with the app's RGBE decoder. It also covers typed failures for unknown, missing, truncated, altered,
+  JPEG-substituted, and non-PNG files. Simulator results do not establish physical-device behavior.
 - Visual review covers the 256-pixel contact sheets only. It is not a color-accurate or production
   sign-off.

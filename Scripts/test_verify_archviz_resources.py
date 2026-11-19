@@ -5,22 +5,58 @@ directories that hard-link the reviewed resource files. The live repository file
 are only read.
 """
 
+import base64
 import copy
 import json
 import os
 import re
 import shutil
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from Scripts import verify_archviz_resources as archviz
 
 
 DIRECTORY = archviz.ARCHVIZ_DIRECTORY
-JPEG_NAME = "builtin-floor-lvp-light-oak.jpg"
-TERRAZZO_NAME = "builtin-floor-terrazzo.jpg"
+PNG_NAME = "builtin-floor-lvp-light-oak.png"
+NORMAL_NAME = "builtin-floor-lvp-light-oak-normal.png"
+ROUGHNESS_NAME = "builtin-floor-lvp-light-oak-roughness.png"
+TERRAZZO_NAME = "builtin-floor-terrazzo.png"
 CATALOG_NAME = "ArchVizResourceCatalog.swift"
+# A real 8x8 baseline JPEG. It is a substitution payload for the controls only; no JPEG ships.
+JPEG_PAYLOAD = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDy+iiiv6NPuz//2Q=="
+)
+
+
+def png_chunks(data: bytes) -> tuple[bytes, list[tuple[bytes, bytes]]]:
+    """Splits a PNG into its signature and (type, raw chunk bytes) pairs without validating them."""
+    chunks = []
+    position = 8
+    while position < len(data):
+        length = struct.unpack(">I", data[position : position + 4])[0]
+        end = position + 12 + length
+        chunks.append((data[position + 4 : position + 8], data[position:end]))
+        position = end
+    return data[:8], chunks
+
+
+def png_chunk(kind: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+
+def with_png_chunk(data: bytes, kind: bytes, body: bytes) -> bytes:
+    signature, chunks = png_chunks(data)
+    # IHDR is always the first chunk, so the inserted chunk follows it.
+    return signature + chunks[0][1] + png_chunk(kind, body) + b"".join(raw for _, raw in chunks[1:])
+
+
+def without_png_chunk(data: bytes, kind: bytes) -> bytes:
+    signature, chunks = png_chunks(data)
+    return signature + b"".join(raw for name, raw in chunks if name != kind)
 
 
 class ArchVizResourceOracleTests(unittest.TestCase):
@@ -62,6 +98,15 @@ class ArchVizResourceOracleTests(unittest.TestCase):
                 shutil.copyfile(entry, target)
         return directory
 
+    def replaced_file(self, name: str, data: bytes) -> tuple[Path, dict]:
+        """Returns a directory with one file replaced and a manifest whose size and digest match the replacement."""
+        manifest = self.fresh_manifest()
+        for record in manifest["resources"]:
+            if record["file"] == name:
+                record["byteCount"] = len(data)
+                record["sha256"] = archviz.sha256_bytes(data)
+        return self.linked_directory(replace={name: data}), manifest
+
     def assert_error_containing(self, errors: list[str], fragment: str) -> None:
         self.assertTrue(any(fragment in error for error in errors), f"expected '{fragment}' in {errors[:5]}")
 
@@ -70,10 +115,15 @@ class ArchVizResourceOracleTests(unittest.TestCase):
     def test_live_library_passes(self) -> None:
         self.assertEqual(self.errors(), [])
 
-    def test_jpeg_and_radiance_parsers_read_live_geometry(self) -> None:
-        jpeg = (DIRECTORY / JPEG_NAME).read_bytes()
-        self.assertEqual(archviz.jpeg_geometry(jpeg), (2048, 2048, 3))
-        self.assertIsInstance(archviz.jpeg_geometry(jpeg[:-200]), str)
+    def test_png_and_radiance_parsers_read_live_geometry(self) -> None:
+        png = (DIRECTORY / PNG_NAME).read_bytes()
+        geometry = archviz.png_geometry(png)
+        self.assertEqual(
+            (geometry["width"], geometry["height"], geometry["colorType"], geometry["sRGBIntent"], geometry["gammaValue"]),
+            (2048, 2048, 2, 0, None),
+        )
+        self.assertIsInstance(archviz.png_geometry(png[:-200]), str)
+        self.assertIsInstance(archviz.png_geometry(b"not a png\n"), str)
         hdr = (DIRECTORY / "builtin-hdri-midday-clear.hdr").read_bytes()
         self.assertEqual(archviz.radiance_geometry(hdr), (2048, 1024))
         self.assertIsInstance(archviz.radiance_geometry(b"not radiance\n"), str)
@@ -176,6 +226,70 @@ class ArchVizResourceOracleTests(unittest.TestCase):
         record["sha256"] = "0" * 64
         self.assert_error_containing(self.errors(manifest=manifest), "digest differs from the manifest")
 
+    def test_surface_file_extension_drift_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.terrazzo")
+        record["file"] = "builtin-floor-terrazzo.jpg"
+        self.assert_error_containing(self.errors(manifest=manifest), "must reference a .png file")
+
+    def test_declared_dimension_drift_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.lvp-light-oak")
+        record["format"]["width"] = 1024
+        record["format"]["height"] = 1024
+        self.assert_error_containing(self.errors(manifest=manifest), "decodes to 2048x2048, manifest declares 1024x1024")
+
+    # Surface-format controls: PNG only, and JPEG substitution must fail explicitly.
+
+    def test_jpeg_container_declaration_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.lvp-light-oak")
+        record["format"]["container"] = "jpeg"
+        self.assert_error_containing(self.errors(manifest=manifest), "surface textures must use ASTC, KTX2, or PNG")
+
+    def test_jpeg_substitution_for_png_texture_is_rejected(self) -> None:
+        # The replaced bytes and manifest digest agree, so only the container check can reject the JPEG.
+        directory, manifest = self.replaced_file(PNG_NAME, JPEG_PAYLOAD)
+        errors = self.errors(manifest=manifest, directory=directory)
+        self.assert_error_containing(errors, "JPEG content is not an approved surface format")
+        self.assertFalse(any("digest differs" in error or "bytes, manifest declares" in error for error in errors))
+
+    def test_non_png_texture_without_png_signature_is_rejected(self) -> None:
+        directory, manifest = self.replaced_file(PNG_NAME, b"BM" + b"\x00" * 64)
+        self.assert_error_containing(self.errors(manifest=manifest, directory=directory), "PNG signature is missing")
+
+    def test_metadata_chunk_in_png_is_rejected(self) -> None:
+        original = (DIRECTORY / PNG_NAME).read_bytes()
+        directory, manifest = self.replaced_file(PNG_NAME, with_png_chunk(original, b"tEXt", b"Comment\x00provenance"))
+        self.assert_error_containing(self.errors(manifest=manifest, directory=directory), "carries metadata chunk tEXt")
+
+    def test_srgb_chunk_on_non_color_map_is_rejected(self) -> None:
+        original = (DIRECTORY / NORMAL_NAME).read_bytes()
+        directory, manifest = self.replaced_file(NORMAL_NAME, with_png_chunk(original, b"sRGB", b"\x00"))
+        self.assert_error_containing(
+            self.errors(manifest=manifest, directory=directory),
+            "must not carry the sRGB chunk for non-color data",
+        )
+
+    def test_albedo_without_srgb_chunk_is_rejected(self) -> None:
+        original = (DIRECTORY / PNG_NAME).read_bytes()
+        directory, manifest = self.replaced_file(PNG_NAME, without_png_chunk(original, b"sRGB"))
+        self.assert_error_containing(self.errors(manifest=manifest, directory=directory), "must carry the sRGB chunk for albedo color")
+
+    def test_gamma_drift_on_roughness_map_is_rejected(self) -> None:
+        original = (DIRECTORY / ROUGHNESS_NAME).read_bytes()
+        drifted = with_png_chunk(without_png_chunk(original, b"gAMA"), b"gAMA", struct.pack(">I", 45455))
+        directory, manifest = self.replaced_file(ROUGHNESS_NAME, drifted)
+        self.assert_error_containing(self.errors(manifest=manifest, directory=directory), "must carry gAMA 100000 (linear)")
+
+    def test_png_chunk_crc_damage_is_rejected(self) -> None:
+        original = bytearray((DIRECTORY / TERRAZZO_NAME).read_bytes())
+        original[len(original) // 2] ^= 0xFF
+        directory, manifest = self.replaced_file(TERRAZZO_NAME, bytes(original))
+        self.assert_error_containing(self.errors(manifest=manifest, directory=directory), "chunk CRC differs")
+
+    # Missing, truncated, altered, and unreferenced files.
+
     def test_missing_bundle_file_is_rejected(self) -> None:
         errors = self.errors(directory=self.linked_directory(omit=[TERRAZZO_NAME]))
         self.assert_error_containing(errors, "references a missing file")
@@ -194,16 +308,18 @@ class ArchVizResourceOracleTests(unittest.TestCase):
 
     def test_unreferenced_bundle_file_is_rejected(self) -> None:
         directory = self.linked_directory()
-        (directory / "stray-texture.jpg").write_bytes(b"\xff\xd8\xff\xd9")
-        self.assert_error_containing(self.errors(directory=directory), "unreferenced file on disk: stray-texture.jpg")
+        (directory / "stray-texture.jpg").write_bytes(JPEG_PAYLOAD)
+        errors = self.errors(directory=directory)
+        self.assert_error_containing(errors, "unreferenced file on disk: stray-texture.jpg")
+        self.assert_error_containing(errors, "JPEG file in the ArchViz resource directory")
 
-    # PBX membership controls.
+    # PBX membership and JPEG-reference controls.
 
     def test_missing_resource_membership_is_rejected(self) -> None:
-        pattern = re.compile(r"\n\t\t\t\t[0-9A-F]{24} /\* " + re.escape(JPEG_NAME) + r" in Resources \*/,")
+        pattern = re.compile(r"\n\t\t\t\t[0-9A-F]{24} /\* " + re.escape(PNG_NAME) + r" in Resources \*/,")
         mutated, count = pattern.subn("", self.pbx, count=1)
         self.assertEqual(count, 1, "control must remove one real Resources phase membership")
-        self.assert_error_containing(self.errors(pbx=mutated), f"missing explicit app Resources membership for {JPEG_NAME}")
+        self.assert_error_containing(self.errors(pbx=mutated), f"missing explicit app Resources membership for {PNG_NAME}")
 
     def test_missing_app_source_membership_is_rejected(self) -> None:
         pattern = re.compile(r"\n\t\t\t\t[0-9A-F]{24} /\* " + re.escape(CATALOG_NAME) + r" in Sources \*/,")
@@ -216,6 +332,24 @@ class ArchVizResourceOracleTests(unittest.TestCase):
         mutated, count = pattern.subn("", self.pbx, count=1)
         self.assertEqual(count, 1)
         self.assert_error_containing(self.errors(pbx=mutated), "missing explicit test Sources membership for ArchVizResourceLibraryTests.swift")
+
+    def test_app_png_recompression_left_enabled_is_rejected(self) -> None:
+        mutated = self.pbx.replace("\t\t\t\tCOMPRESS_PNG_FILES = NO;\n", "", 1)
+        self.assertNotEqual(mutated, self.pbx, "control must remove one real build setting")
+        self.assert_error_containing(self.errors(pbx=mutated), "must set COMPRESS_PNG_FILES = NO")
+
+    def test_app_png_text_stripping_left_enabled_is_rejected(self) -> None:
+        mutated = self.pbx.replace("\t\t\t\tSTRIP_PNG_TEXT = NO;\n", "", 1)
+        self.assertNotEqual(mutated, self.pbx, "control must remove one real build setting")
+        self.assert_error_containing(self.errors(pbx=mutated), "must set STRIP_PNG_TEXT = NO")
+
+    def test_jpeg_reference_in_xcode_project_is_rejected(self) -> None:
+        mutated = self.pbx.replace(PNG_NAME, "builtin-floor-lvp-light-oak.jpg")
+        self.assert_error_containing(self.errors(pbx=mutated), "Xcode project references a JPEG surface texture")
+
+    def test_jpeg_reference_in_dependency_inventory_is_rejected(self) -> None:
+        mutated = self.dependencies + "\nSurface albedo: builtin-floor-lvp-light-oak.jpg\n"
+        self.assert_error_containing(self.errors(dependencies=mutated), "Docs/dependencies.md references a JPEG surface texture")
 
     # Core, HDRI, and catalog controls.
 

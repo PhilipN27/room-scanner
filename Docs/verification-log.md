@@ -7524,3 +7524,48 @@ Limits (unchanged from the entry above, except the license item):
 - The design spec names ASTC, KTX2, or PNG compression. This library ships 8-bit JPEG for ImageIO decoding, as recorded in the manifest's `formatDecisions`. ASTC and KTX2 conversion is deferred to the rendering milestone.
 - VAL-MESH-021 exempts the pre-existing Slice 6 publication-V1 raster implementation, which imports CoreGraphics, ImageIO, and UniformTypeIdentifiers. This feature adds no Core import or public type.
 
+
+## 2026-11-19, ArchViz Milestone 2 PNG surface-texture format correction (`m2-texture-png-format-correction`)
+
+Scope: replaces the 48 interim JPEG surface textures under `RoomScanStudio/Resources/ArchViz/` (21 albedo, 16 normal, 16 roughness) with lossless 8-bit PNG files. Each PNG is encoded directly from the reviewed original CC0 source (ambientCG 2K JPG zips and Poly Haven 2K downloads), not transcoded from the interim JPEGs. The five Radiance HDRIs are unchanged. The manifest keeps its 58 records, 20 finishes, declared dimensions, channel roles, color interpretation, physical scales, and provenance. PNG was chosen from the approved ASTC, KTX2, or PNG set because the existing ImageIO path decodes it without a new toolchain. ASTC and KTX2 are not used.
+
+Changes:
+
+- 48 `builtin-*.jpg` surface files are removed and 48 `builtin-*.png` files are added. Albedo PNGs carry an sRGB chunk and no ICC profile. Normal and roughness PNGs carry gAMA 100000 (linear). Albedo is 2048 x 2048, or 2048 x 1024 stretched to square. Normal and roughness are 1024 x 1024. Pillow LANCZOS resampling, compression level 9, and fresh pixel buffers drop all decoder metadata before encoding.
+- Xcode's Copy Bundle Resources phase ran `copypng -compress -strip-PNG-text` on loose PNGs and changed their bytes. Both app configurations now set `COMPRESS_PNG_FILES = NO` and `STRIP_PNG_TEXT = NO`. The first focused run ended with exit 65 and 63 failures across 13 test cases, including `byteCountMismatch` on the PNG textures, before the settings were added.
+- `Scripts/verify_archviz_resources.py` checks PNG structure (chunk CRCs, IHDR, IDAT inflate size, sRGB or gAMA intent before IDAT, no extra metadata chunks). It rejects JPEG content in surface slots, JPEG files in the resource directory, and JPEG references in the manifest, PBX, and dependencies doc. It also requires the two app PNG build settings.
+- `Scripts/test_verify_archviz_resources.py` has 46 tests, with negative controls for JPEG content, metadata chunks, missing sRGB or gAMA, JPEG references, and app PNG build settings.
+- `ArchVizResourceCatalog.swift` decodes surfaces only as PNG. A JPEG payload fails with a typed error and no placeholder. A payload without the PNG signature also fails with a typed error.
+- `ArchVizResourceLibraryTests.swift` adds tests for JPEG substitution, a non-PNG payload, and a JPEG container declaration.
+- `Docs/dependencies.md` ArchViz section now describes the PNG facts. Earlier 2026-11-18 entries are unchanged.
+
+Commands and results (worktree root; Simulator selected by `Scripts/select_simulators.py`, no UDID in the repository):
+
+- Source-to-PNG check against sips decodes of each original (`independent_source_check_v2.py`, `independent-source-check.json`): all 48 PNGs decode through the independent PNG oracle. The five HDRIs match their recorded SHA-256, MD5, byte count, and Radiance resolution, and they are byte-equal to the downloads. Native-size albedo differs from its decode by at most 6 levels (mean at most 0.52). This reference resamples with `sips -z`, a different kernel, so resampled files differ more: normal up to 43 levels (mean at most 3.49), roughness up to 23 (mean at most 2.84), and albedo up to 20 (mean at most 0.85).
+- Kernel-matched check (`independent-lanczos-check.json`): each sips decode of an original is resampled with Pillow LANCZOS and compared with the repository PNG. All 48 match. Native files differ by at most 6 levels, resampled files by at most 4, and mean differences are at most 0.52. Each encoded file is therefore a direct LANCZOS encode of its original source, within decoder noise.
+- `python3 -B Scripts/verify_archviz_resources.py`: "ArchViz resource library passed".
+- `python3 -B -m unittest Scripts.test_verify_archviz_resources`: 46 tests, OK.
+- Focused XCTest (`-only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests`, iPhone Simulator, iOS 26.3): TEST SUCCEEDED, 13 of 13 passed. The cases cover decode of all 48 textures at declared dimensions and channels; five HDRIs decode and match Core cases with distinct digests; JPEG substitution and a JPEG container declaration fail with typed errors and no placeholder; a non-PNG payload fails with a typed error; missing, truncated, same-size altered, and unknown resources fail with typed errors; manifest CC0 and byte checks; the finish inventory and physical scales; Core-referenced IDs resolve; each record declares its color interpretation.
+- `swift test`: exit 0, 1351 tests, 0 failures. It ran after the last Swift source edit. RoomScanCore is unchanged.
+- Unsigned iOS build (`-sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`, Debug configuration, derived data outside the repository): exit 0, BUILD SUCCEEDED, 0 `error:` lines. One AppIntents metadata warning appeared. It is unrelated to this change.
+- Compiled bundle (`verify_archviz_resources.py --compiled-app <Debug-iphoneos RoomScanStudio.app> --report compiled-inventory.json`): exit 0, 55 files. Each compiled PNG, HDRI, manifest, and license file matches its repository file byte for byte (SHA-256).
+- Compiled bytes: 132,538,307 unique bytes (126.4 MiB). Breakdown: 48 PNGs at 103,894,576 bytes (99.08 MiB), 5 HDRIs at 28,533,299 bytes (27.21 MiB), and the manifest and license text. The interim JPEG set was 49,629,295 bytes (47.33 MiB). The total is about 29 MiB above the approximate 97 MiB design target. That target is not a threshold. No texture was downsampled, no channel was dropped, and no quality was reduced to fit it.
+- Slice 6 compiled-app inspector (`inspect_slice6_ios_artifact.py --app <Debug-iphoneos RoomScanStudio.app>`): PASS. Required markers present, forbidden markers absent, forbidden-marker positive control PASS, Slice 5 markers retained.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 166 tests, OK.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: static structure passed.
+- `python3 -B Scripts/select_simulators.py --self-test`: passed.
+- `git diff --check`: exit 0.
+
+Visual review: 256 px contact sheets for albedo, normal, roughness, and HDRIs. Albedo tiles match their finish labels, normal maps show the expected surface detail, roughness is single-channel gray, and the five HDRIs are distinct. The sheets are not color-calibrated.
+
+Evidence tier: local source checks, Python decoding, Simulator XCTest, unsigned iOS build, and compiled-bundle inspection. This is not physical-device, Quick Look, or on-device rendering evidence.
+
+Limits:
+
+- Compiled resources total 126.4 MiB, about 29 MiB over the approximate 97 MiB target. Closing that gap would need ASTC or KTX2 conversion and a toolchain this change does not add. That work is deferred.
+- The compiled measurement uses the Debug configuration. The Release configuration was not built in this run. The PNG build settings apply to both configurations.
+- The full iPhone and iPad schemes were not run for this feature.
+- All 20 finishes remain proxies or procedural proxies. Physical scales are curator-declared. License and provenance statements are unchanged from the 2026-11-18 re-verification entry.
+- Normal and roughness maps are resampled from 2K sources to 1024 x 1024. The maple veneer albedo is re-encoded from the 2K diffuse download, so it is not byte-identical to its interim JPEG.
+- The sips reference uses a different resampling kernel from the encoder. The kernel-matched check is the stronger evidence for resampled maps.
+- Albedo PNGs carry no ICC profile, so the sRGB interpretation is declared by convention, as before.
