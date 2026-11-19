@@ -62,26 +62,30 @@ enum RoomWallPlanCells {
         polygon.reduce(Point.zero, +) / Double(polygon.count)
     }
 
-    /// True when two convex counterclockwise polygons share a region larger than the plan area tolerance.
+    /// True when two convex counterclockwise polygons share a region of positive area. The decision is exact on
+    /// the stored corners and uses no area tolerance. Two convex polygons have overlapping interiors exactly when no
+    /// edge line of either polygon leaves the other on its closed outer side, so each test is the sign of one exact
+    /// orientation. A sliver of any positive area counts. A shared edge or corner has zero area and does not.
     static func overlaps(_ subject: [Point], _ clip: [Point]) -> Bool {
-        var current = subject
-        for (a, b) in edges(of: clip) {
-            let direction = b - a
-            var next: [Point] = []
-            for index in current.indices {
-                let p = current[index]
-                let q = current[(index + 1) % current.count]
-                let dp = cross(direction, p - a)
-                let dq = cross(direction, q - a)
-                if dp >= 0 { next.append(p) }
-                if (dp >= 0) != (dq >= 0) {
-                    next.append(p + (q - p) * (dp / (dp - dq)))
-                }
-            }
-            current = next
-            if current.count < 3 { return false }
+        !hasSeparatingEdge(subject, from: clip) && !hasSeparatingEdge(clip, from: subject)
+    }
+
+    /// True when some edge of `polygon` has every corner of `other` on its closed outer side. A degenerate edge
+    /// separates nothing.
+    private static func hasSeparatingEdge(_ polygon: [Point], from other: [Point]) -> Bool {
+        let corners = polygon.map(exactPoint)
+        let rivals = other.map(exactPoint)
+        return corners.indices.contains { index in
+            let a = corners[index]
+            let b = corners[(index + 1) % corners.count]
+            guard !RoomClearanceExactPredicates.coincides(a, b) else { return false }
+            return rivals.allSatisfy { RoomClearanceExactPredicates.orientation(a, b, $0) <= 0 }
         }
-        return area(current) > RoomArchitecturalPlanGeometry.areaTolerance
+    }
+
+    /// The exact form of a stored plan corner. The wall's `(u, v)` pair is carried as plan coordinates `(x, z)`.
+    private static func exactPoint(_ point: Point) -> RoomClearanceExactPredicates.Point {
+        RoomClearanceExactPredicates.Point(RoomArchitecturalPlanPoint(x: point.x, z: point.y))
     }
 
     /// True when `point` is strictly inside a convex counterclockwise polygon.

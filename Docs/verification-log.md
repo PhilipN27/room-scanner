@@ -7611,3 +7611,44 @@ Limits:
 - The new witnesses cover the disclosed 2^-35 m² overlap, its acute variant, and the listed unequal and equal joins. Other overlap sizes were not swept.
 - No new test targets nodes with three or more walls. Those keep the square cut by code path only.
 - The Milestone 1 centerline clearance model was not changed. It is covered only by the full Core suite run.
+
+## 2026-11-19, ArchViz Milestone 2 positive-area cut closure (`m2-wall-positive-area-cut-closure-fix`, partial)
+
+Scope: dated reconciliation for the neighbor-void cut in the M2-B02 wall volumes (`RoomWallPlanCells.overlaps`, `RoomScanCore`). The 2026-11-19 M2-B02 entry above kept a 1e-12 m² area tolerance in that test. Its witness was 2^-35 m², and its acute variant was above the tolerance, so that run did not cover any overlap below 1e-12 m². This entry removes the area cutoff from the neighbor-void test. Earlier entries are unchanged. Its limit that the 1e-12 m² threshold is a numerical choice in Core no longer describes this test. The wall lattice still has snapping thresholds that drop very thin cuts, which this entry does not change (see Limits).
+
+Changes:
+
+- `RoomArchitecturalWallCells.swift`: `RoomWallPlanCells.overlaps` decides positive area exactly, with no area tolerance. Two convex polygons overlap with positive area when no edge line of either polygon leaves the other polygon on its closed outer side. Each test is the exact sign of an orientation from `RoomClearanceExactPredicates`. A shared edge or corner has zero area and does not count. A 2^-41 m² sliver counts.
+- `RoomArchitecturalWallJoinRegressionTests.swift`: four new tests, and the acute setup moved into `acuteScene(shortfall:)`. No existing expectation changed.
+  - `testSubToleranceOverlapThroughPublicGeneratorCutsNeighborExactly`: right-angle portal at offset h - d with d = 2^-20 m. The overlap is 2^-41 m², below the former cutoff. The neighbor stays closed, and the analytic point (h - d/2, 1, h - d/4) is empty.
+  - `testAcuteOverlapThroughPublicGeneratorLeavesNeighborClosedAndEmpty`: acute 60 degree joint with d = 2^-17 m. The overlap is d² / (2√3) = 2^-35 / √3 m², about 2^-35.8 m². It runs through `RoomNeutralSceneGenerator.generate`, and the neighbor is closed and empty at the witness.
+  - `testSubToleranceAcuteOverlapThroughPublicGeneratorLeavesNeighborClosedAndEmpty`: acute joint with d = 2^-20 m. The overlap is 2^-41 / √3 m², below the former cutoff. The neighbor is closed and empty at the witness.
+  - `testOverlapClassificationIsExactForSubToleranceSliversAndZeroAreaContact`: direct classifier test. A 2^-41 m² sliver counts in both argument orders. Containment counts. A shared edge, a shared corner, and a 2^-41 m² gap do not.
+- Retained controls, unchanged and green: exact tangent h and separated h + d through the public generator (`testNearMissOffsetsCutOnlyThePositiveOverlapThroughPublicGenerator`), unequal and equal thickness joins, the butt join, and the 2^-35 m² right-angle and acute witnesses.
+
+Analytic note: the acute overlap is clipped by the miter plane, so its area is d² / (2√3), not √3 d² / 2. The spec's "2^-35 m²" label is approximate. The existing acute witness has exact area 2^-35 / √3 m².
+
+Commands and results (repository root; evidence files are in `room-scanner-archviz-readiness/m2-wall-positive-area-cut-closure-fix/`, outside the repository):
+
+- Red, before the source change, with the new tests in place: `swift test --filter 'RoomArchitecturalWall(JoinRegression|Volume)Tests'`: 12 join tests, 8 failures (`red-join.log`). The failures were the three sub-tolerance tests, the classifier test, and the acute 2^-35 area expectation. That expectation still used √3 d² / 2 at that point, and the observed ratio was 1/3. I corrected it before the green runs.
+- Intermediate run after the source change (`green-join.log`): 12 join tests, 1 failure. The sub-tolerance acute area ratio was 0.9999940 against a tolerance of 1e-6. See the deviation under Limits. The assertion was then changed and the focused run repeated.
+- Focused green: `swift test --filter 'RoomArchitecturalWall(JoinRegression|Volume)Tests|RoomNeutralSceneGenerator'`: 55 tests, 0 failures (`green-focused.log`).
+- Mutation: the `areaTolerance` comparison restored from `git show HEAD:` for `RoomArchitecturalWallCells.swift`. Selection `RoomArchitectural(WallJoinRegression|WallVolume)Tests`: 35 tests, 6 assertion failures in 3 tests. The failing tests were the classifier test, the sub-tolerance right-angle public-generator test, and the sub-tolerance acute public-generator test. The tangent, butt, miter, and 2^-35 acute controls passed (`mutation-areatolerance.log`).
+- Restored: the fixed file is byte-identical to the saved copy (`cmp`). Same selection: 35 tests, 0 failures (`restored-green.log`).
+- Full Core suite, no filter: `swift test`: 1371 tests, 0 failures, exit 0, 1148 s (`full-core.log`, `full-core.exit`). The previous entry reported 1367. The difference is the four new tests.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed".
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, PASS, 9 tracked guides, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 166 tests, OK.
+- `git diff --check`: exit 0.
+
+Evidence tier: macOS host Swift package tests (geometry and occupancy probes), and Python static verifiers. This is not Simulator, physical-device, or visual evidence.
+
+Limits (partial):
+
+- The wall lattice still drops thin cuts. `RoomWallPlanCells.arrange` treats a vertex within `sideTolerance` (1e-10 m) of a cut line as on the line, and `PointKey` quantizes points to 1 nm. A temporary probe run with the new classifier (`scratch-probe.log`; the probe file was deleted before commit) found:
+  - d = 2^-20 and d = 2^-30: the neighbor is closed and the witness is empty. Correct.
+  - d = 2^-34, 2^-35, 2^-36, and 2^-40: the neighbor is closed, but the analytic witness is still solid. The overlap is classified as positive, but the lattice does not cut it.
+  - This is not fixed here. Removing these thresholds changes every wall volume, and it risks noise slivers on tangent controls. It needs its own change with full-suite evidence.
+- d = 2^-33: the generator throws `RoomWallVolumeError.solidVerificationFailed(wall: "wall.pa")` on the host wall. This is a typed, fail-closed error. It was not checked against HEAD.
+- Deviation: the sub-tolerance acute area assertion tolerance was widened from 1e-6 to 1e-4 after the intermediate failure. The probe's floating-point clipping gives about 6e-6 relative error at this scale, while the analytic area is exact. The occupancy and closedness assertions do not depend on this tolerance. A 1e-4 bound still rejects a factor-of-3 formula error, such as √3 against 1/√3.
+- The unsigned iOS build was not run. This change is Core-internal and touches private helpers only. The Core suite compiles it.
