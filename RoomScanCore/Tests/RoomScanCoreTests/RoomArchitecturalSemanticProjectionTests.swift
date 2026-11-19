@@ -241,7 +241,8 @@ final class RoomArchitecturalSemanticProjectionTests: XCTestCase {
 
         let portal = try element("opening.portal", in: snapshot)
         XCTAssertEqual(portal.kind, "opening")
-        try assertFrame(portal, origin: (try m(18), try m(42), 0), xAxis: (1, 0))
+        // The portal spans 12 to 48 in on wall.north.west, so its centerline sits at 30 in.
+        try assertFrame(portal, origin: (try m(30), try m(42), 0), xAxis: (1, 0))
     }
 
     func testHostBaseElevationRaisesWallAndOpeningTogether() throws {

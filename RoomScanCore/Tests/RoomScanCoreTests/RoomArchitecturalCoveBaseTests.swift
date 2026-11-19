@@ -138,12 +138,20 @@ final class RoomArchitecturalCoveBaseTests: XCTestCase {
 
     func testPharmacyBayCoveSkipsThePortalOpeningOnItsWall() throws {
         let coves = try Shell.components(for: try Scenes.pharmacyBay()).filter { $0.kind == .coveBase }
-        // The portal at offset 0 with a 36 in width leaves one run per face, beginning at 36 in.
-        XCTAssertEqual(coves.count, 2)
-        for cove in coves {
-            let box = bounds(cove.mesh)
-            XCTAssertEqual(box.min.x, 0.9144, accuracy: 1e-12)
-            XCTAssertEqual(box.max.x, length, accuracy: 1e-12)
+        // The portal spans 12 to 48 in on this wall, which leaves a run before and after it on each face.
+        let runs = coves.map { bounds($0.mesh) }
+        let before = try RoomArchitecturalUnits.meters(fromInches: 12)
+        let after = try RoomArchitecturalUnits.meters(fromInches: 48)
+        let leading = runs.filter { abs($0.min.x) <= 1e-12 }
+        let trailing = runs.filter { abs($0.min.x - after) <= 1e-12 }
+        XCTAssertEqual(coves.count, 4)
+        XCTAssertEqual(leading.count, 2)
+        XCTAssertEqual(trailing.count, 2)
+        for run in leading {
+            XCTAssertEqual(run.max.x, before, accuracy: 1e-12)
+        }
+        for run in trailing {
+            XCTAssertEqual(run.max.x, length, accuracy: 1e-12)
         }
     }
 }

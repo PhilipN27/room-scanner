@@ -261,7 +261,7 @@ enum RoomArchitecturalSceneFixtures {
             opening("opening.storefront.east", host: "wall.east", offsetInches: 12, widthInches: 96, headInches: 96, kind: storefront),
             opening("opening.rx.pickup", host: "wall.partition", offsetInches: 48, widthInches: 36, sillInches: 42, headInches: 84, ledgeInches: 1, kind: rxPassThrough),
             opening("opening.drive-thru", host: "wall.north.east", offsetInches: 6, widthInches: 36, sillInches: 36, kind: driveThru),
-            opening("opening.portal", host: "wall.north.west", offsetInches: 0, widthInches: 36, kind: portal)
+            opening("opening.portal", host: "wall.north.west", offsetInches: 12, widthInches: 36, kind: portal)
         ]
 
         let floorSlab = try slab(

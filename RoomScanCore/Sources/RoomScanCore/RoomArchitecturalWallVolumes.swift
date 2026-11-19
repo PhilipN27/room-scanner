@@ -13,9 +13,6 @@ public enum RoomWallVolumeError: Error, Equatable, Sendable {
     case degenerateOpening(wall: String, opening: String)
     case openingsOverlap(wall: String, first: String, second: String)
     case openingsTouchAtCorner(wall: String, first: String, second: String)
-    /// An opening on another wall reaches this wall, but the two walls are neither perpendicular nor
-    /// parallel, so the opening's void is not an axis-aligned box in this wall's frame.
-    case openingIntersectsObliqueWall(wall: String, opening: String)
     case wallConsumedByOpenings(wall: String)
     case solidVerificationFailed(wall: String)
 }
@@ -41,13 +38,13 @@ public struct RoomArchitecturalWallVolume: Equatable, Sendable {
 
 /// Generates closed wall volumes whose hosted openings are real cutouts.
 ///
-/// A wall is a box from its start node to its end node, between its base and base plus height. Each
-/// opening removes the full thickness of wall over its width, between its sill and head, and the
-/// reveals that line the cut have the wall thickness. A miter end at a node shared by two or more
-/// walls extends by half the thickness, the rule the clearance model uses. An opening also removes
-/// any part of a neighboring wall that its void reaches, so no wall volume fills a declared opening.
-/// Two walls at a right angle overlap in their corner square, and other corners keep the clearance
-/// model's approximation.
+/// A wall is the strip between its two nodes, from its base to its base plus height. Each end is cut
+/// by the shared miter plane at a node where exactly two walls both declare a miter. That plane
+/// bisects the angle between the walls, so the two wall ends meet face to face at any angle. Every
+/// other end, including a butt join, a free end, and a node with three or more walls, keeps the
+/// square cut at its node. An opening removes the full thickness of wall between its sill and head,
+/// and the reveals that line the cut have the wall thickness. An opening also removes any part of a
+/// neighboring wall that its void reaches, so no wall volume fills a declared opening.
 public enum RoomArchitecturalWallVolumes {
     /// One volume per wall in scene order. An invalid wall or opening fails the whole call.
     public static func volumes(for scene: RoomArchitecturalScene) throws -> [RoomArchitecturalWallVolume] {
@@ -55,11 +52,7 @@ public enum RoomArchitecturalWallVolumes {
             scene.floorNodes.map { ($0.id, $0.position) },
             uniquingKeysWith: { first, _ in first }
         )
-        var degree: [RoomArchitecturalIdentifier: Int] = [:]
-        for wall in scene.walls {
-            degree[wall.startNodeID, default: 0] += 1
-            degree[wall.endNodeID, default: 0] += 1
-        }
+        let miters = try sharedMiterCuts(scene: scene, positions: positions)
 
         // Every wall and opening is checked before the first solid is built.
         var hosts: [(wall: RoomArchitecturalWall, placement: RoomWallPlacement)] = []
@@ -67,23 +60,12 @@ public enum RoomArchitecturalWallVolumes {
             guard let start = positions[wall.startNodeID], let end = positions[wall.endNodeID] else {
                 throw RoomWallVolumeError.missingFloorNode(wall: wall.id.rawValue)
             }
-            let halfThickness = wall.thicknessMeters / 2
             let placement = try RoomWallPlacement(
                 wall: wall,
                 start: start,
                 end: end,
-                startExtension: joinExtension(
-                    wall.startJoin,
-                    node: wall.startNodeID,
-                    degree: degree,
-                    halfThickness: halfThickness
-                ),
-                endExtension: joinExtension(
-                    wall.endJoin,
-                    node: wall.endNodeID,
-                    degree: degree,
-                    halfThickness: halfThickness
-                )
+                startCut: miters[WallEnd(wallID: wall.id, isStart: true)],
+                endCut: miters[WallEnd(wallID: wall.id, isStart: false)]
             )
             hosts.append((wall: wall, placement: placement))
         }
@@ -111,19 +93,8 @@ public enum RoomArchitecturalWallVolumes {
         }
     }
 
-    /// The extra length a wall end gains at a node. Only a miter join at a node shared by two or more
-    /// walls extends, by half the thickness.
-    static func joinExtension(
-        _ join: RoomArchitecturalWallJoin,
-        node: RoomArchitecturalIdentifier,
-        degree: [RoomArchitecturalIdentifier: Int],
-        halfThickness: Double
-    ) -> Double {
-        join == .miter && (degree[node] ?? 0) >= 2 ? halfThickness : 0
-    }
-
-    /// One closed wall solid from its nodes, its miter extensions, its own openings, and the voids
-    /// that openings on other walls cut into it.
+    /// One closed wall solid from its nodes, its own openings, and the voids that openings on other
+    /// walls cut into it. A nil cut is the square end at that node.
     static func volume(
         wall: RoomArchitecturalWall,
         start: RoomArchitecturalPlanPoint,
@@ -143,6 +114,74 @@ public enum RoomArchitecturalWallVolumes {
         return try volume(wall: wall, placement: placement, openings: openings, voids: voids)
     }
 
+    /// Identifies one end of one wall.
+    struct WallEnd: Hashable {
+        let wallID: RoomArchitecturalIdentifier
+        let isStart: Bool
+    }
+
+    /// The miter cut of every wall end at a node shared by exactly two walls, when both walls declare
+    /// a miter there. Both walls use one plane through the node. Its normal is the difference of the
+    /// two wall directions, so the plane bisects the angle between them.
+    static func sharedMiterCuts(
+        scene: RoomArchitecturalScene,
+        positions: [RoomArchitecturalIdentifier: RoomArchitecturalPlanPoint]
+    ) throws -> [WallEnd: RoomWallEndCut] {
+        var incident: [RoomArchitecturalIdentifier: [(wall: RoomArchitecturalWall, isStart: Bool)]] = [:]
+        for wall in scene.walls {
+            incident[wall.startNodeID, default: []].append((wall, true))
+            incident[wall.endNodeID, default: []].append((wall, false))
+        }
+
+        var cuts: [WallEnd: RoomWallEndCut] = [:]
+        for node in incident.keys.sorted() {
+            guard let ends = incident[node], ends.count == 2, let nodePoint = positions[node] else { continue }
+            let joins = ends.map { $0.isStart ? $0.wall.startJoin : $0.wall.endJoin }
+            guard joins.allSatisfy({ $0 == .miter }) else { continue }
+
+            // Unit direction from the node into each wall, in the plan.
+            var bodies: [SIMD3<Double>] = []
+            for end in ends {
+                let other = end.isStart ? end.wall.endNodeID : end.wall.startNodeID
+                guard let otherPoint = positions[other] else {
+                    throw RoomWallVolumeError.missingFloorNode(wall: end.wall.id.rawValue)
+                }
+                let dx = otherPoint.x - nodePoint.x
+                let dz = otherPoint.z - nodePoint.z
+                let length = (dx * dx + dz * dz).squareRoot()
+                guard length > RoomArchitecturalPlanGeometry.lengthTolerance else {
+                    throw RoomWallVolumeError.degenerateWall(wall: end.wall.id.rawValue)
+                }
+                bodies.append(SIMD3<Double>(dx / length, 0, dz / length))
+            }
+            let difference = bodies[1] - bodies[0]
+            let size = (difference * difference).sum().squareRoot()
+            guard size > 1e-9 else {
+                throw RoomWallVolumeError.degenerateWall(wall: ends[0].wall.id.rawValue)
+            }
+            let shared = difference / size
+
+            for (index, end) in ends.enumerated() {
+                // The plane keeps each wall's own body: its direction points to the kept side.
+                let keep = (bodies[index] * shared).sum() > 0 ? shared : -shared
+                let wall = end.wall
+                guard let start = positions[wall.startNodeID], let finish = positions[wall.endNodeID] else {
+                    throw RoomWallVolumeError.missingFloorNode(wall: wall.id.rawValue)
+                }
+                let dx = finish.x - start.x
+                let dz = finish.z - start.z
+                let length = (dx * dx + dz * dz).squareRoot()
+                let along = SIMD3<Double>(dx / length, 0, dz / length)
+                let left = SIMD3<Double>(-dz / length, 0, dx / length)
+                // The plane is u = offset + slope * v in the wall's frame. Its normal is `keep`.
+                let slope = -(left * keep).sum() / (along * keep).sum()
+                let offset = end.isStart ? 0 : length
+                cuts[WallEnd(wallID: wall.id, isStart: end.isStart)] = RoomWallEndCut(offset: offset, slope: slope)
+            }
+        }
+        return cuts
+    }
+
     private static func volume(
         wall: RoomArchitecturalWall,
         placement: RoomWallPlacement,
@@ -151,15 +190,17 @@ public enum RoomArchitecturalWallVolumes {
     ) throws -> RoomArchitecturalWallVolume {
         let name = wall.id.rawValue
         let ownCuts = try validatedCuts(openings, wall: wall, placement: placement)
-        let neighborCuts = try cuts(
-            from: voids.filter { $0.hostID != wall.id },
-            in: placement,
-            wallName: name
-        )
+        // Only voids that reach this wall are cut into it, so an unrelated opening never changes its solid.
+        let neighborCuts = voids
+            .filter { $0.hostID != wall.id }
+            .sorted { $0.opening.id < $1.opening.id }
+            .map { $0.cut(in: placement) }
+            .filter { $0.h1 > RoomArchitecturalPlanGeometry.lengthTolerance && $0.h0 < placement.height - RoomArchitecturalPlanGeometry.lengthTolerance }
+            .filter { RoomWallPlanCells.overlaps(placement.plan, $0.plan) }
         let solid = try RoomArchitecturalWallLattice(name: name, placement: placement)
             .build(cuts: ownCuts + neighborCuts)
 
-        // The grid volume is the expectation: the mesh must enclose exactly the cells that remain.
+        // The cell volume is the expectation: the mesh must enclose exactly the cells that remain.
         let report = RoomNeutralMeshValidator.closedSolidReport(solid.mesh)
         guard report.isClosedManifold,
               report.isOutwardOriented,
@@ -174,8 +215,8 @@ public enum RoomArchitecturalWallVolumes {
         )
     }
 
-    /// Checks each opening against its host and against the others, then measures it on the wall's
-    /// elevation. Openings are ordered by identifier so the result never depends on input order.
+    /// Checks each opening against its host and against the others, then returns its cut in the
+    /// wall's plan. Openings are ordered by identifier so the result never depends on input order.
     private static func validatedCuts(
         _ openings: [RoomWallOpening],
         wall: RoomArchitecturalWall,
@@ -194,7 +235,8 @@ public enum RoomArchitecturalWallVolumes {
             }
         }
 
-        var cuts: [RoomWallVolumeCut] = []
+        // Extents of each opening in the wall's elevation, for the overlap and touch checks.
+        var elevations: [(id: String, u0: Double, u1: Double, h0: Double, h1: Double)] = []
         for opening in ordered {
             let id = opening.id.rawValue
             guard opening.hostWallID == wall.id else {
@@ -218,89 +260,31 @@ public enum RoomArchitecturalWallVolumes {
             guard opening.ledgeDepthMeters >= 0 else {
                 throw RoomWallVolumeError.openingDepthInvalid(wall: name, opening: id)
             }
-            cuts.append(
-                RoomWallVolumeCut(
-                    name: id,
-                    u0: max(start, 0),
-                    u1: min(end, placement.length),
-                    v0: -placement.halfThickness,
-                    v1: placement.halfThickness,
-                    h0: opening.sillHeightMeters,
-                    h1: min(opening.headHeightMeters, placement.height)
-                )
-            )
+            elevations.append((id, start, end, opening.sillHeightMeters, min(opening.headHeightMeters, placement.height)))
         }
 
-        for first in cuts.indices {
-            for second in cuts.indices where second > first {
-                let a = cuts[first]
-                let b = cuts[second]
-                let horizontal = a.u0 < b.u1 - tolerance && b.u0 < a.u1 - tolerance
-                let vertical = a.h0 < b.h1 - tolerance && b.h0 < a.h1 - tolerance
-                if horizontal && vertical {
-                    throw RoomWallVolumeError.openingsOverlap(wall: name, first: a.name, second: b.name)
+        for first in elevations.indices {
+            for second in elevations.indices where second > first {
+                let a = elevations[first]
+                let b = elevations[second]
+                let overlapU = min(a.u1, b.u1) - max(a.u0, b.u0)
+                let overlapH = min(a.h1, b.h1) - max(a.h0, b.h0)
+                if overlapU > tolerance, overlapH > tolerance {
+                    throw RoomWallVolumeError.openingsOverlap(wall: name, first: a.id, second: b.id)
+                }
+                // Two openings that meet at a single point pinch the surface, so they are rejected.
+                // Shared jambs and shared sills meet along a line and stay valid.
+                if overlapU >= -tolerance, overlapH >= -tolerance, overlapU <= tolerance, overlapH <= tolerance {
+                    throw RoomWallVolumeError.openingsTouchAtCorner(wall: name, first: a.id, second: b.id)
                 }
             }
         }
-        return cuts
-    }
-
-    /// The cuts that openings on other walls make in this wall. A void counts only where it overlaps
-    /// this wall's box with a positive measure. A void that is not an axis-aligned box in this wall's
-    /// frame cannot be cut from it, so it fails the call.
-    private static func cuts(
-        from voids: [RoomWallVoid],
-        in placement: RoomWallPlacement,
-        wallName: String
-    ) throws -> [RoomWallVolumeCut] {
-        let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
-        var cuts: [RoomWallVolumeCut] = []
-        for wallVoid in voids.sorted(by: { $0.opening.id < $1.opening.id }) {
-            let local = wallVoid.corners.map { placement.local($0) }
-            let (u0, u1) = bounds(local.map(\.x))
-            let (v0, v1) = bounds(local.map(\.y))
-            let (h0, h1) = bounds(local.map(\.z))
-            let overlaps = u1 > placement.uLower + tolerance && u0 < placement.uUpper - tolerance
-                && v1 > -placement.halfThickness + tolerance && v0 < placement.halfThickness - tolerance
-                && h1 > tolerance && h0 < placement.height - tolerance
-            guard overlaps else { continue }
-
-            let lows = [u0, v0, h0]
-            let highs = [u1, v1, h1]
-            let isBox = local.allSatisfy { corner in
-                let coordinates = [corner.x, corner.y, corner.z]
-                return (0..<3).allSatisfy { axis in
-                    abs(coordinates[axis] - lows[axis]) <= 1e-9 || abs(coordinates[axis] - highs[axis]) <= 1e-9
-                }
-            }
-            guard isBox else {
-                throw RoomWallVolumeError.openingIntersectsObliqueWall(
-                    wall: wallName,
-                    opening: wallVoid.opening.id.rawValue
-                )
-            }
-            cuts.append(
-                RoomWallVolumeCut(
-                    name: wallVoid.opening.id.rawValue,
-                    u0: u0,
-                    u1: u1,
-                    v0: v0,
-                    v1: v1,
-                    h0: h0,
-                    h1: h1
-                )
-            )
-        }
-        return cuts
-    }
-
-    /// The smallest and largest value in a non-empty list.
-    private static func bounds(_ values: [Double]) -> (Double, Double) {
-        values.reduce((Double.infinity, -Double.infinity)) { (min($0.0, $1), max($0.1, $1)) }
+        return ordered.map { RoomWallVoid.ownCut($0, in: placement) }
     }
 }
 
-/// The world-space box one hosted opening removes from its host wall, given by its eight corners.
+/// The solid one hosted opening removes from its host wall, given by the eight corners of its box in
+/// the host's frame. Its cut in any wall is the convex plan outline of those corners in that wall.
 struct RoomWallVoid {
     let opening: RoomWallOpening
     let hostID: RoomArchitecturalIdentifier
@@ -331,67 +315,35 @@ struct RoomWallVoid {
         }
         self.corners = corners
     }
-}
 
-/// A wall's frame. The origin is its start node at the base elevation, `along` runs from the start
-/// node to the end node, and `left` is the normal on the left of that walk. Openings, and the voids
-/// that neighbors cut into a wall, are measured in this frame.
-struct RoomWallPlacement {
-    let origin: SIMD3<Double>
-    let along: SIMD3<Double>
-    let left: SIMD3<Double>
-    /// Centerline length between the two nodes.
-    let length: Double
-    let height: Double
-    let halfThickness: Double
-    /// Lower and upper distances along the centerline, measured from the start node. Miter
-    /// extensions move the ends past the nodes.
-    let uLower: Double
-    let uUpper: Double
-
-    init(
-        wall: RoomArchitecturalWall,
-        start: RoomArchitecturalPlanPoint,
-        end: RoomArchitecturalPlanPoint,
-        startExtension: Double,
-        endExtension: Double
-    ) throws {
-        let name = wall.id.rawValue
-        let scalars = [
-            start.x, start.z, end.x, end.z, wall.baseElevationMeters, wall.heightMeters,
-            wall.thicknessMeters, startExtension, endExtension
-        ]
-        guard scalars.allSatisfy(\.isFinite) else {
-            throw RoomWallVolumeError.nonFiniteValue(wall: name, path: "wall")
-        }
-        let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
-        let dx = end.x - start.x
-        let dz = end.z - start.z
-        let centerlineLength = (dx * dx + dz * dz).squareRoot()
-        guard centerlineLength > tolerance, wall.heightMeters > tolerance, wall.thicknessMeters > tolerance,
-              startExtension >= 0, endExtension >= 0
-        else {
-            throw RoomWallVolumeError.degenerateWall(wall: name)
-        }
-        origin = SIMD3<Double>(start.x, wall.baseElevationMeters, start.z)
-        along = SIMD3<Double>(dx / centerlineLength, 0, dz / centerlineLength)
-        left = SIMD3<Double>(-dz / centerlineLength, 0, dx / centerlineLength)
-        length = centerlineLength
-        height = wall.heightMeters
-        halfThickness = wall.thicknessMeters / 2
-        uLower = -startExtension
-        uUpper = centerlineLength + endExtension
+    /// The cut this void makes in `placement`'s wall: its plan outline and its height range.
+    func cut(in placement: RoomWallPlacement) -> RoomWallVolumeCut {
+        let local = corners.map { placement.local($0) }
+        let plan = RoomWallPlanCells.convexHull(local.map { SIMD2<Double>($0.x, $0.y) })
+        let heights = local.map(\.z)
+        return RoomWallVolumeCut(
+            name: opening.id.rawValue,
+            plan: plan,
+            h0: heights.min() ?? 0,
+            h1: heights.max() ?? 0
+        )
     }
 
-    /// The world point at `u` along the centerline, `v` across it toward the left face, and `h`
-    /// above the base.
-    func point(u: Double, v: Double, h: Double) -> SIMD3<Double> {
-        origin + along * u + left * v + SIMD3<Double>(0, 1, 0) * h
-    }
-
-    /// The wall coordinates of a world point: along, across, and height above the base.
-    func local(_ world: SIMD3<Double>) -> SIMD3<Double> {
-        let offset = world - origin
-        return SIMD3<Double>((offset * along).sum(), (offset * left).sum(), world.y - origin.y)
+    /// The cut of an own opening in its host's frame: the full thickness between sill and head.
+    static func ownCut(_ opening: RoomWallOpening, in placement: RoomWallPlacement) -> RoomWallVolumeCut {
+        let start = opening.startOffsetMeters
+        let end = start + opening.widthMeters
+        let half = placement.halfThickness
+        return RoomWallVolumeCut(
+            name: opening.id.rawValue,
+            plan: [
+                SIMD2<Double>(start, -half),
+                SIMD2<Double>(end, -half),
+                SIMD2<Double>(end, half),
+                SIMD2<Double>(start, half)
+            ],
+            h0: opening.sillHeightMeters,
+            h1: min(opening.headHeightMeters, placement.height)
+        )
     }
 }

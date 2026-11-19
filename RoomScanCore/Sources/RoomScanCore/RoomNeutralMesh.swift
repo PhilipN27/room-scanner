@@ -157,13 +157,20 @@ public enum RoomNeutralMeshValidator {
             let b = welded[Int(mesh.indices[triangle + 1])]
             let c = welded[Int(mesh.indices[triangle + 2])]
             triangle += 3
-            if a == b || b == c || c == a {
-                degenerate += 1
-                continue
-            }
             let p0 = mesh.positions[Int(mesh.indices[triangle - 3])]
             let p1 = mesh.positions[Int(mesh.indices[triangle - 2])]
             let p2 = mesh.positions[Int(mesh.indices[triangle - 1])]
+            // Degenerate means welding repeats an index, or the triangle is a sliver whose edges are nearly
+            // parallel: the sine of the corner angle is at most 1e-9. The test is scale-invariant, so a
+            // micron-sized prism stays valid.
+            let edgeA = p1 - p0
+            let edgeB = p2 - p0
+            let doubledArea = cross3(edgeA, edgeB)
+            let sliver = dot3(doubledArea, doubledArea) <= 1e-18 * dot3(edgeA, edgeA) * dot3(edgeB, edgeB)
+            if a == b || b == c || c == a || sliver {
+                degenerate += 1
+                continue
+            }
             volume += dot3(p0, cross3(p1, p2)) / 6.0
             for (from, to) in [(a, b), (b, c), (c, a)] {
                 let edge = Edge(low: min(from, to), high: max(from, to))

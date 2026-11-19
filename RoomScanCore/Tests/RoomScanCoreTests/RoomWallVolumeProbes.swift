@@ -5,7 +5,7 @@ import XCTest
 /// Probes for closed wall volumes. Occupancy is ray parity against the generated triangles, tested
 /// along two unrelated directions. A point whose two answers disagree is ambiguous, which means a
 /// ray grazed an edge, and it counts as a failure. Expected values come from declared wall and
-/// opening dimensions, never from the generator's vertex lists.
+/// opening dimensions and from the declared miter planes, never from the generator's vertex lists.
 enum RoomWallVolumeProbes {
     /// A declared opening in meters: offset from the start node, width, sill, and head above the base.
     struct Opening: Equatable {
@@ -16,24 +16,26 @@ enum RoomWallVolumeProbes {
     }
 
     /// Wall-local coordinates. `u` runs along the centerline from the start node, `v` runs across the
-    /// thickness toward the left face, and `h` runs up from the base elevation.
+    /// thickness toward the left face, and `h` runs up from the base elevation. The wall outline is the
+    /// set of `(u, v)` where every half-plane `normal . (u, v) >= offset` holds.
     struct Frame {
         let origin: SIMD3<Double>
         let along: SIMD3<Double>
         let left: SIMD3<Double>
-        let uLower: Double
-        let uUpper: Double
         let thickness: Double
         let height: Double
+        let planes: [(normal: SIMD2<Double>, offset: Double)]
 
+        /// `startKeep` and `endKeep` are the world normals of the miter planes at each node. The wall
+        /// keeps the side that `normal` points into. A nil normal is a square end at the node.
         init(
             start: RoomArchitecturalPlanPoint,
             end: RoomArchitecturalPlanPoint,
             baseElevation: Double,
             height: Double,
             thickness: Double,
-            startExtension: Double = 0,
-            endExtension: Double = 0
+            startKeep: SIMD3<Double>? = nil,
+            endKeep: SIMD3<Double>? = nil
         ) {
             let dx = end.x - start.x
             let dz = end.z - start.z
@@ -42,10 +44,29 @@ enum RoomWallVolumeProbes {
             along = SIMD3<Double>(dx / length, 0, dz / length)
             // The left normal of (dx, dz) is (-dz, dx), the convention Core uses for wall sides.
             left = SIMD3<Double>(-dz / length, 0, dx / length)
-            uLower = -startExtension
-            uUpper = length + endExtension
             self.thickness = thickness
             self.height = height
+            let half = thickness / 2
+            var planes: [(normal: SIMD2<Double>, offset: Double)] = [
+                (SIMD2<Double>(0, 1), -half),
+                (SIMD2<Double>(0, -1), -half)
+            ]
+            if let keep = startKeep {
+                planes.append((Frame.plan(keep, along: SIMD3<Double>(dx / length, 0, dz / length), left: SIMD3<Double>(-dz / length, 0, dx / length)), 0))
+            } else {
+                planes.append((SIMD2<Double>(1, 0), 0))
+            }
+            if let keep = endKeep {
+                let normal = Frame.plan(keep, along: SIMD3<Double>(dx / length, 0, dz / length), left: SIMD3<Double>(-dz / length, 0, dx / length))
+                planes.append((normal, normal.x * length))
+            } else {
+                planes.append((SIMD2<Double>(-1, 0), -length))
+            }
+            self.planes = planes
+        }
+
+        private static func plan(_ normal: SIMD3<Double>, along: SIMD3<Double>, left: SIMD3<Double>) -> SIMD2<Double> {
+            SIMD2<Double>(RoomWallVolumeProbes.dot(normal, along), RoomWallVolumeProbes.dot(normal, left))
         }
 
         func point(u: Double, v: Double, h: Double) -> SIMD3<Double> {
@@ -61,83 +82,77 @@ enum RoomWallVolumeProbes {
                 world.y - origin.y
             )
         }
+
+        /// True when a plan point is inside the outline, on or within the half-planes.
+        func containsPlan(u: Double, v: Double) -> Bool {
+            planes.allSatisfy { RoomWallVolumeProbes.dot($0.normal, SIMD2<Double>(u, v)) - $0.offset >= 0 }
+        }
+
+        /// The outline in `(u, v)`, clipped from a square much larger than any wall.
+        var outline: [SIMD2<Double>] {
+            let square: [SIMD2<Double>] = [SIMD2(-100, -100), SIMD2(100, -100), SIMD2(100, 100), SIMD2(-100, 100)]
+            return planes.reduce(square) { RoomWallVolumeProbes.clip($0, normal: $1.normal, offset: $1.offset) }
+        }
+
+        /// Smallest and largest `u` of the outline.
+        var uRange: (lower: Double, upper: Double) {
+            RoomWallVolumeProbes.bounds(outline.map(\.x))
+        }
     }
 
-    /// An axis-aligned box in wall-local coordinates that a declared opening removes from a wall.
+    /// A convex plan outline in `(u, v)` and a height range that a declared opening removes.
     struct Box: Equatable {
-        let u0: Double
-        let u1: Double
-        let v0: Double
-        let v1: Double
+        let plan: [SIMD2<Double>]
         let h0: Double
         let h1: Double
 
         /// A hosted opening on its own wall: the full thickness between its sill and head.
         static func hosted(_ opening: Opening, thickness: Double) -> Box {
             Box(
-                u0: opening.offset,
-                u1: opening.offset + opening.width,
-                v0: -thickness / 2,
-                v1: thickness / 2,
+                plan: [
+                    SIMD2(opening.offset, -thickness / 2),
+                    SIMD2(opening.offset + opening.width, -thickness / 2),
+                    SIMD2(opening.offset + opening.width, thickness / 2),
+                    SIMD2(opening.offset, thickness / 2)
+                ],
                 h0: opening.sill,
                 h1: opening.head
             )
         }
 
-        /// The box that an opening on `host` removes, measured in `frame`. Nil when the box is not
-        /// axis-aligned in `frame`, because these probes model only axis-aligned neighbors.
-        static func projected(_ opening: Opening, host: Frame, into frame: Frame) -> Box? {
+        /// The box that an opening on `host` removes, measured in `frame`. The four plan corners of
+        /// the host's opening are projected into the frame and ordered counterclockwise.
+        static func projected(_ opening: Opening, host: Frame, into frame: Frame) -> Box {
             var corners: [SIMD3<Double>] = []
             for u in [opening.offset, opening.offset + opening.width] {
                 for v in [-host.thickness / 2, host.thickness / 2] {
-                    for h in [opening.sill, opening.head] {
-                        corners.append(frame.local(host.point(u: u, v: v, h: h)))
-                    }
+                    corners.append(frame.local(host.point(u: u, v: v, h: 0)))
                 }
             }
-            let (u0, u1) = RoomWallVolumeProbes.bounds(corners.map { $0.x })
-            let (v0, v1) = RoomWallVolumeProbes.bounds(corners.map { $0.y })
-            let (h0, h1) = RoomWallVolumeProbes.bounds(corners.map { $0.z })
-            let lows = [u0, v0, h0]
-            let highs = [u1, v1, h1]
-            let aligned = corners.allSatisfy { corner in
-                let coordinates = [corner.x, corner.y, corner.z]
-                return (0..<3).allSatisfy { axis in
-                    abs(coordinates[axis] - lows[axis]) < 1e-9 || abs(coordinates[axis] - highs[axis]) < 1e-9
-                }
-            }
-            guard aligned else { return nil }
-            return Box(u0: u0, u1: u1, v0: v0, v1: v1, h0: h0, h1: h1)
+            let plan = corners.map { SIMD2<Double>($0.x, $0.y) }
+            let center = plan.reduce(SIMD2<Double>.zero, +) / Double(plan.count)
+            let ordered = plan.sorted { atan2($0.y - center.y, $0.x - center.x) < atan2($1.y - center.y, $1.x - center.x) }
+            let bottom = frame.local(host.point(u: opening.offset, v: 0, h: opening.sill)).z
+            let top = frame.local(host.point(u: opening.offset, v: 0, h: opening.head)).z
+            return Box(plan: ordered, h0: bottom, h1: top)
         }
 
         /// Strictly inside the box, so points on a face are never classified.
         func contains(u: Double, v: Double, h: Double) -> Bool {
-            u > u0 && u < u1 && v > v0 && v < v1 && h > h0 && h < h1
+            h > h0 && h < h1 && plan.indices.allSatisfy { index in
+                let a = plan[index]
+                let b = plan[(index + 1) % plan.count]
+                return RoomWallVolumeProbes.cross(b - a, SIMD2<Double>(u, v) - a) > 0
+            }
         }
 
-        /// The part of this box inside the wall's own box.
-        func clipped(to frame: Frame) -> Box {
-            Box(
-                u0: max(u0, frame.uLower),
-                u1: min(u1, frame.uUpper),
-                v0: max(v0, -frame.thickness / 2),
-                v1: min(v1, frame.thickness / 2),
-                h0: max(h0, 0),
-                h1: min(h1, frame.height)
-            )
+        /// The box clipped to the wall outline and to the wall's height.
+        func clipped(to frame: Frame) -> (plan: [SIMD2<Double>], height: Double) {
+            let plan = frame.planes.reduce(self.plan) { RoomWallVolumeProbes.clip($0, normal: $1.normal, offset: $1.offset) }
+            let height = max(0, min(h1, frame.height) - max(h0, 0))
+            return (plan, height)
         }
 
-        /// Volume of a box that has been clipped to its wall.
-        var clippedVolume: Double {
-            max(0, u1 - u0) * max(0, v1 - v0) * max(0, h1 - h0)
-        }
-
-        /// True when the two boxes share a region of positive volume.
-        func overlaps(_ other: Box) -> Bool {
-            min(u1, other.u1) - max(u0, other.u0) > 1e-12
-                && min(v1, other.v1) - max(v0, other.v0) > 1e-12
-                && min(h1, other.h1) - max(h0, other.h0) > 1e-12
-        }
     }
 
     /// Local bounds of a mesh in wall coordinates.
@@ -169,13 +184,110 @@ enum RoomWallVolumeProbes {
         (a * b).sum()
     }
 
+    static func dot(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+        (a * b).sum()
+    }
+
     static func cross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
         SIMD3<Double>(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
     }
 
+    static func cross(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+        a.x * b.y - a.y * b.x
+    }
+
     /// The smallest and largest value in a non-empty list.
-    static func bounds(_ values: [Double]) -> (Double, Double) {
+    static func bounds(_ values: [Double]) -> (lower: Double, upper: Double) {
         values.reduce((Double.infinity, -Double.infinity)) { (min($0.0, $1), max($0.1, $1)) }
+    }
+
+    /// Area of a polygon, positive for counterclockwise corners.
+    static func area(_ polygon: [SIMD2<Double>]) -> Double {
+        guard polygon.count >= 3 else { return 0 }
+        var twice = 0.0
+        for index in polygon.indices {
+            let a = polygon[index]
+            let b = polygon[(index + 1) % polygon.count]
+            twice += a.x * b.y - b.x * a.y
+        }
+        return abs(twice) / 2
+    }
+
+    /// Volume of the union of the boxes inside the wall. Each height slab takes the union area of the
+    /// boxes active in it, so a region that two boxes both remove counts once.
+    static func unionVolume(_ boxes: [Box], frame: Frame) -> Double {
+        let levels = ([0, frame.height] + boxes.flatMap { [$0.h0, $0.h1] })
+            .map { min(max($0, 0), frame.height) }
+            .sorted()
+        var volume = 0.0
+        for (lower, upper) in zip(levels, levels.dropFirst()) where upper - lower > 1e-12 {
+            let middle = (lower + upper) / 2
+            let plans = boxes
+                .filter { $0.h0 < middle && middle < $0.h1 }
+                .map { $0.clipped(to: frame).plan }
+            volume += unionArea(plans) * (upper - lower)
+        }
+        return volume
+    }
+
+    /// Area of the union of convex counterclockwise polygons, by inclusion-exclusion.
+    static func unionArea(_ polygons: [[SIMD2<Double>]]) -> Double {
+        guard !polygons.isEmpty else { return 0 }
+        var total = 0.0
+        for mask in 1..<(1 << polygons.count) {
+            var common: [SIMD2<Double>]? = nil
+            var members = 0
+            for index in polygons.indices where mask & (1 << index) != 0 {
+                members += 1
+                common = common.map { intersection($0, polygons[index]) } ?? polygons[index]
+            }
+            let sign: Double = members % 2 == 1 ? 1 : -1
+            total += sign * area(common ?? [])
+        }
+        return total
+    }
+
+    /// Sutherland-Hodgman clip of a polygon to the half-plane `normal . p >= offset`.
+    static func clip(_ polygon: [SIMD2<Double>], normal: SIMD2<Double>, offset: Double) -> [SIMD2<Double>] {
+        var output: [SIMD2<Double>] = []
+        for index in polygon.indices {
+            let a = polygon[index]
+            let b = polygon[(index + 1) % polygon.count]
+            let da = dot(normal, a) - offset
+            let db = dot(normal, b) - offset
+            if da >= 0 { output.append(a) }
+            if (da >= 0) != (db >= 0) {
+                output.append(a + (b - a) * (da / (da - db)))
+            }
+        }
+        return output
+    }
+
+    /// Intersection of two convex counterclockwise polygons.
+    static func intersection(_ a: [SIMD2<Double>], _ b: [SIMD2<Double>]) -> [SIMD2<Double>] {
+        guard !a.isEmpty, !b.isEmpty else { return [] }
+        return b.indices.reduce(a) { current, index in
+            let p = b[index]
+            let q = b[(index + 1) % b.count]
+            let direction = q - p
+            let normal = SIMD2<Double>(-direction.y, direction.x)
+            return clip(current, normal: normal, offset: dot(normal, p))
+        }
+    }
+
+    /// The `u` values where a polygon's boundary crosses the line `v`, without duplicates.
+    static func crossings(_ polygon: [SIMD2<Double>], atV v: Double) -> [Double] {
+        var values: [Double] = []
+        for index in polygon.indices {
+            let a = polygon[index]
+            let b = polygon[(index + 1) % polygon.count]
+            guard a.y != b.y, (a.y - v) * (b.y - v) <= 0 else { continue }
+            let u = a.x + (v - a.y) * (b.x - a.x) / (b.y - a.y)
+            if !values.contains(where: { abs($0 - u) < 1e-12 }) {
+                values.append(u)
+            }
+        }
+        return values
     }
 
     /// Number of mesh triangles a ray from `origin` crosses for t > 0 (Moller-Trumbore).
@@ -253,10 +365,9 @@ enum RoomWallVolumeProbes {
         return Line(coordinates: coordinates, ambiguousProbes: ambiguous)
     }
 
-    /// Declared solidity: inside the wall box and outside every declared box.
+    /// Declared solidity: inside the wall outline and height, and outside every declared box.
     static func declaredSolid(u: Double, v: Double, h: Double, frame: Frame, boxes: [Box]) -> Bool {
-        let inWall = u >= frame.uLower && u <= frame.uUpper && abs(v) <= frame.thickness / 2
-            && h >= 0 && h <= frame.height
+        let inWall = frame.containsPlan(u: u, v: v) && h >= 0 && h <= frame.height
         return inWall && !boxes.contains { $0.contains(u: u, v: v, h: h) }
     }
 
@@ -285,9 +396,10 @@ enum RoomWallVolumeProbes {
         let hSamples = 12
         let half = frame.thickness / 2
         let vs = [-half + 0.0002, 0.0001234, half - 0.0002, -half - 0.01, half + 0.01]
+        let range = frame.uRange
         var mismatches: [String] = []
         for i in 0..<uSamples {
-            let u = frame.uLower + (Double(i) + 0.5137) / Double(uSamples) * (frame.uUpper - frame.uLower)
+            let u = range.lower + (Double(i) + 0.5137) / Double(uSamples) * (range.upper - range.lower)
             for j in 0..<hSamples {
                 let h = (Double(j) + 0.4127) / Double(hSamples) * frame.height
                 for v in vs {
@@ -313,16 +425,17 @@ enum RoomWallVolumeProbes {
         return height
     }
 
-    /// The midpoint of the widest stretch of centerline that no box cuts at any height or depth.
+    /// The midpoint of the widest stretch of the centerline that no box cuts.
     static func solidCenterline(frame: Frame, boxes: [Box]) -> Double {
-        let boundaries = ([frame.uLower, frame.uUpper] + boxes.flatMap { (box: Box) -> [Double] in [box.u0, box.u1] })
-            .filter { $0 >= frame.uLower && $0 <= frame.uUpper }
+        let outline = frame.outline
+        let boundaries = ([crossings(outline, atV: 0)] + boxes.map { crossings($0.plan, atV: 0) })
+            .flatMap { $0 }
             .sorted()
-        var best = (middle: (frame.uLower + frame.uUpper) / 2, width: -1.0)
+        var best = (middle: (frame.uRange.lower + frame.uRange.upper) / 2, width: -1.0)
         for (a, b) in zip(boundaries, boundaries.dropFirst()) {
             let middle = (a + b) / 2
-            let cut = boxes.contains { middle > $0.u0 && middle < $0.u1 }
-            if !cut, b - a > best.width {
+            let cut = boxes.contains { $0.contains(u: middle, v: 0, h: frame.height / 2) }
+            if !cut, frame.containsPlan(u: middle, v: 0), b - a > best.width {
                 best = (middle, b - a)
             }
         }
@@ -332,16 +445,13 @@ enum RoomWallVolumeProbes {
     static func localExtents(of mesh: RoomNeutralMesh, frame: Frame) -> Extents {
         var extents = Extents()
         for position in mesh.positions {
-            let offset = position - frame.origin
-            let u = dot(offset, frame.along)
-            let v = dot(offset, frame.left)
-            let h = position.y - frame.origin.y
-            extents.uMin = min(extents.uMin, u)
-            extents.uMax = max(extents.uMax, u)
-            extents.vMin = min(extents.vMin, v)
-            extents.vMax = max(extents.vMax, v)
-            extents.hMin = min(extents.hMin, h)
-            extents.hMax = max(extents.hMax, h)
+            let local = frame.local(position)
+            extents.uMin = min(extents.uMin, local.x)
+            extents.uMax = max(extents.uMax, local.x)
+            extents.vMin = min(extents.vMin, local.y)
+            extents.vMax = max(extents.vMax, local.y)
+            extents.hMin = min(extents.hMin, local.z)
+            extents.hMax = max(extents.hMax, local.z)
         }
         return extents
     }
@@ -364,15 +474,10 @@ extension XCTestCase {
         XCTAssertEqual(report.degenerateTriangleCount, 0, "degenerate triangles in \(mesh.name)", file: file, line: line)
         XCTAssertTrue(report.isOutwardOriented, "inward winding in \(mesh.name)", file: file, line: line)
 
-        // The expected volume is the wall box minus the declared cuts, which must not overlap.
-        let clipped = boxes.map { $0.clipped(to: frame) }.filter { $0.clippedVolume > 0 }
-        for (index, box) in clipped.enumerated() {
-            for other in clipped[(index + 1)...] where box.overlaps(other) {
-                XCTFail("declared cuts overlap in \(mesh.name)", file: file, line: line)
-            }
-        }
-        let removed = clipped.reduce(0.0) { $0 + $1.clippedVolume }
-        let expectedVolume = (frame.uUpper - frame.uLower) * frame.thickness * frame.height - removed
+        // The expected volume is the outline times the height, minus the union of the declared cuts
+        // inside it. Neighbor voids can overlap own openings near a corner, so cuts are not summed.
+        let removed = Probe.unionVolume(boxes, frame: frame)
+        let expectedVolume = Probe.area(frame.outline) * frame.height - removed
         XCTAssertEqual(
             report.signedVolume,
             expectedVolume,
@@ -384,8 +489,9 @@ extension XCTestCase {
 
         let extents = Probe.localExtents(of: mesh, frame: frame)
         let half = frame.thickness / 2
-        XCTAssertEqual(extents.uMin, frame.uLower, accuracy: 1e-12, file: file, line: line)
-        XCTAssertEqual(extents.uMax, frame.uUpper, accuracy: 1e-12, file: file, line: line)
+        let range = frame.uRange
+        XCTAssertEqual(extents.uMin, range.lower, accuracy: 1e-12, file: file, line: line)
+        XCTAssertEqual(extents.uMax, range.upper, accuracy: 1e-12, file: file, line: line)
         XCTAssertEqual(extents.vMin, -half, accuracy: 1e-12, file: file, line: line)
         XCTAssertEqual(extents.vMax, half, accuracy: 1e-12, file: file, line: line)
         XCTAssertEqual(extents.hMin, 0, accuracy: 1e-12, file: file, line: line)
@@ -394,8 +500,9 @@ extension XCTestCase {
         XCTAssertEqual(volume.slotMaterialIDs.count, RoomArchitecturalWallSlot.allCases.count, file: file, line: line)
         XCTAssertEqual(mesh.submeshes.map(\.materialSlot), [0, 1, 2], file: file, line: line)
         XCTAssertEqual(mesh.submeshes.reduce(0) { $0 + $1.indexCount }, mesh.indices.count, file: file, line: line)
-        // Left and right faces sit on the outer faces with matching normals. Edge faces are either
-        // perpendicular to the faces, or they are notch faces inside the wall.
+        // Left and right faces sit on the outer faces with matching normals. Every other face is an end,
+        // a top or bottom, or a reveal or notch face. A notch face may lie inside the wall with a wall-face
+        // normal, so only a face on an outer plane with a wall-face normal is misplaced.
         var misfaced = 0
         for submesh in mesh.submeshes {
             for index in submesh.indexStart..<(submesh.indexStart + submesh.indexCount) {
@@ -408,7 +515,7 @@ extension XCTestCase {
                 switch submesh.materialSlot {
                 case 0: placed = abs(facing - 1) <= 1e-12 && abs(across - half) <= 1e-12
                 case 1: placed = abs(facing + 1) <= 1e-12 && abs(across + half) <= 1e-12
-                default: placed = abs(facing) <= 1e-12 || abs(across) < half - 1e-12
+                default: placed = !(abs(abs(facing) - 1) <= 1e-9 && abs(abs(across) - half) <= 1e-9)
                 }
                 if !(unit && placed) { misfaced += 1 }
             }
@@ -425,7 +532,8 @@ extension XCTestCase {
     }
 
     /// Reveal, sill, header, and thickness positions measured by occupancy transitions, compared with
-    /// the positions the declared boxes imply. Every box is checked, own openings and neighbor notches.
+    /// the positions the declared outline and boxes imply. Every box is checked, own openings and
+    /// neighbor notches alike.
     func assertMeasuredOpenings(
         _ mesh: RoomNeutralMesh,
         frame: RoomWallVolumeProbes.Frame,
@@ -435,25 +543,34 @@ extension XCTestCase {
     ) {
         typealias Probe = RoomWallVolumeProbes
         let half = frame.thickness / 2
-        let alongBoundaries = [frame.uLower, frame.uUpper] + boxes.flatMap { (box: Probe.Box) -> [Double] in [box.u0, box.u1] }
-        let upBoundaries = [0.0, frame.height] + boxes.flatMap { (box: Probe.Box) -> [Double] in [box.h0, box.h1] }
+        let range = frame.uRange
+        let upBoundaries = [0.0, frame.height] + boxes.flatMap { [$0.h0, $0.h1] }
         for box in boxes {
-            // Jamb lines near both faces and mid-depth show each reveal spans the cut's thickness.
+            // Probe lines at several depths show each reveal, jamb, and notch edge where the declared
+            // solid changes.
             let band = Probe.bandHeight(in: box, avoiding: upBoundaries)
-            for v in [0.0001234, half - 0.0005, -half + 0.0005, (box.v0 + box.v1) / 2 + 0.0000271] {
-                let expected = Probe.expectedChanges(alongBoundaries) { u in
+            let boxV = box.plan.map(\.y)
+            let midDepth = ((boxV.min() ?? 0) + (boxV.max() ?? 0)) / 2
+            for v in [0.0001234, half - 0.0005, -half + 0.0005, midDepth + 0.0000271] {
+                let boundaries = Probe.crossings(frame.outline, atV: v).filter { $0 >= range.lower && $0 <= range.upper }
+                    + boxes.flatMap { Probe.crossings($0.plan, atV: v) }.filter { $0 >= range.lower && $0 <= range.upper }
+                let expected = Probe.expectedChanges(boundaries) { u in
                     Probe.declaredSolid(u: u, v: v, h: band, frame: frame, boxes: boxes)
                 }
                 let measured = Probe.lineTransitions(
-                    from: frame.uLower - 0.05,
-                    to: frame.uUpper + 0.05,
+                    from: range.lower - 0.05,
+                    to: range.upper + 0.05,
                     at: { u in frame.point(u: u, v: v, h: band) },
                     in: mesh
                 )
                 assertCoordinates(measured, expected, "jamb transitions at v \(v)", file: file, line: line)
             }
             // Sill and header lines at the cut's center and a quarter width in.
-            for u in [(box.u0 + box.u1) / 2, box.u0 + (box.u1 - box.u0) / 4] {
+            let boxU = box.plan.map(\.x)
+            let uMin = boxU.min() ?? 0
+            let uMax = boxU.max() ?? 0
+            // Fractions off the midpoint and quarter points, so no probe lies on a wall end or cut face.
+            for u in [uMin + (uMax - uMin) * 0.4637, uMin + (uMax - uMin) * 0.8213] {
                 let expected = Probe.expectedChanges(upBoundaries) { h in
                     Probe.declaredSolid(u: u, v: 0.0001234, h: h, frame: frame, boxes: boxes)
                 }

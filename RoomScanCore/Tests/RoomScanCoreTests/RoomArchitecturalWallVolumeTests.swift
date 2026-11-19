@@ -94,35 +94,56 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         .casedPortal(RoomCasedPortalSpecification(casingWidthMeters: try inches(casingInches)))
     }
 
-    /// The probe frame of a wall in a scene, including the corner extensions the generator applies.
+    /// The probe frame of a wall in a scene, with the declared miter plane at each shared node.
     private func wallFrame(_ name: String, in scene: RoomArchitecturalScene) throws -> Probe.Frame {
         let wall = try XCTUnwrap(scene.walls.first { $0.id.rawValue == name })
         let positions = Dictionary(uniqueKeysWithValues: scene.floorNodes.map { ($0.id, $0.position) })
         let start = try XCTUnwrap(positions[wall.startNodeID])
         let end = try XCTUnwrap(positions[wall.endNodeID])
-        let extensions = cornerExtensions(of: wall, in: scene)
         return Probe.Frame(
             start: start,
             end: end,
             baseElevation: wall.baseElevationMeters,
             height: wall.heightMeters,
             thickness: wall.thicknessMeters,
-            startExtension: extensions.start,
-            endExtension: extensions.end
+            startKeep: try miterKeep(of: wall, atStart: true, in: scene),
+            endKeep: try miterKeep(of: wall, atStart: false, in: scene)
         )
     }
 
-    /// Half the thickness at each miter end shared with another wall. The generator applies the same rule.
-    private func cornerExtensions(of wall: RoomArchitecturalWall, in scene: RoomArchitecturalScene) -> (start: Double, end: Double) {
-        var degree: [RoomArchitecturalIdentifier: Int] = [:]
+    /// The declared miter plane at one end of `wall`, as the normal that the wall's own body points
+    /// along. A miter needs exactly two walls at the node, both declaring a miter there. The normal is
+    /// the difference between the two body directions, so the plane bisects the angle between them.
+    private func miterKeep(
+        of wall: RoomArchitecturalWall,
+        atStart: Bool,
+        in scene: RoomArchitecturalScene
+    ) throws -> SIMD3<Double>? {
+        let node = atStart ? wall.startNodeID : wall.endNodeID
+        var ends: [(wall: RoomArchitecturalWall, isStart: Bool)] = []
         for other in scene.walls {
-            degree[other.startNodeID, default: 0] += 1
-            degree[other.endNodeID, default: 0] += 1
+            if other.startNodeID == node { ends.append((other, true)) }
+            if other.endNodeID == node { ends.append((other, false)) }
         }
-        let half = wall.thicknessMeters / 2
-        let start = wall.startJoin == .miter && (degree[wall.startNodeID] ?? 0) >= 2 ? half : 0
-        let end = wall.endJoin == .miter && (degree[wall.endNodeID] ?? 0) >= 2 ? half : 0
-        return (start, end)
+        guard ends.count == 2,
+              ends.allSatisfy({ $0.isStart ? $0.wall.startJoin == .miter : $0.wall.endJoin == .miter })
+        else { return nil }
+        let center = try planPosition(node, in: scene)
+        func bodyDirection(_ end: (wall: RoomArchitecturalWall, isStart: Bool)) throws -> SIMD3<Double> {
+            let far = try planPosition(end.isStart ? end.wall.endNodeID : end.wall.startNodeID, in: scene)
+            let dx = far.x - center.x
+            let dz = far.z - center.z
+            let length = (dx * dx + dz * dz).squareRoot()
+            return SIMD3<Double>(dx / length, 0, dz / length)
+        }
+        let own = try bodyDirection(try XCTUnwrap(ends.first { $0.wall.id == wall.id && $0.isStart == atStart }))
+        let other = try bodyDirection(try XCTUnwrap(ends.first { !($0.wall.id == wall.id && $0.isStart == atStart) }))
+        let difference = own - other
+        return difference / (difference * difference).sum().squareRoot()
+    }
+
+    private func planPosition(_ id: RoomArchitecturalIdentifier, in scene: RoomArchitecturalScene) throws -> RoomArchitecturalPlanPoint {
+        try XCTUnwrap(scene.floorNodes.first { $0.id == id }?.position)
     }
 
     private func generate(_ scene: RoomArchitecturalScene, wall name: String) throws -> RoomArchitecturalWallVolume {
@@ -139,10 +160,7 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
                 return Probe.Box.hosted(declared(opening), thickness: frame.thickness)
             }
             let host = try wallFrame(opening.hostWallID.rawValue, in: scene)
-            return try XCTUnwrap(
-                Probe.Box.projected(declared(opening), host: host, into: frame),
-                "\(opening.id.rawValue) is not axis-aligned in \(wall.id.rawValue)"
-            )
+            return Probe.Box.projected(declared(opening), host: host, into: frame)
         }
     }
 
@@ -346,26 +364,118 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         try assertOpeningsStayEmpty(in: scene, volumes: volumes)
     }
 
-    /// An opening on a wall at 30 degrees to its neighbor reaches the neighbor at an angle. The cut
-    /// model is axis-aligned, so the call fails with a typed error instead of approximating the cut.
-    func testOpeningOnObliqueNeighborFailsWithTypedError() throws {
+    /// Two walls that meet at node "b" at `interiorDegrees`. Wall "a" runs from the origin to "b", and
+    /// wall "d" leaves "b" at that angle from the return direction of "a". Each corner-reaching opening
+    /// sits flush with the shared node, so its void crosses the miter of the neighbor wall.
+    private func obliqueCornerScene(
+        interiorDegrees: Double,
+        dJoin: RoomArchitecturalWallJoin = .miter,
+        openings: Bool = true
+    ) throws -> RoomArchitecturalScene {
+        let radians = interiorDegrees * Double.pi / 180
         let nodes = [
             try Fixtures.node("node.a", 0, 0),
             try Fixtures.node("node.b", 120, 0),
-            try Fixtures.node("node.d", 120 + 60 * cos(Double.pi / 6), 60 * sin(Double.pi / 6))
+            try Fixtures.node("node.d", 120 - 96 * cos(radians), 96 * sin(radians))
         ]
+        let wallA = try Fixtures.wall("wall.a", from: "node.a", to: "node.b")
+        let wallD = try Fixtures.wall("wall.d", from: "node.b", to: "node.d")
         let walls = [
-            try Fixtures.wall("wall.a", from: "node.a", to: "node.b"),
-            try Fixtures.wall("wall.d", from: "node.b", to: "node.d")
-        ]
-        let door = try hosted("opening.oblique", host: "wall.d", offset: 0, width: 36, head: 84, kind: doorKind())
-        let scene = try Fixtures.makeScene(floorNodes: nodes, walls: walls, wallOpenings: [door])
-        XCTAssertThrowsError(try RoomArchitecturalWallVolumes.volumes(for: scene)) { error in
-            XCTAssertEqual(
-                error as? RoomWallVolumeError,
-                .openingIntersectsObliqueWall(wall: "wall.a", opening: "opening.oblique")
+            wallA,
+            RoomArchitecturalWall(
+                id: wallD.id,
+                startNodeID: wallD.startNodeID,
+                endNodeID: wallD.endNodeID,
+                baseElevationMeters: wallD.baseElevationMeters,
+                heightMeters: wallD.heightMeters,
+                thicknessMeters: wallD.thicknessMeters,
+                startJoin: dJoin,
+                endJoin: wallD.endJoin,
+                leftFaceMaterialID: wallD.leftFaceMaterialID,
+                rightFaceMaterialID: wallD.rightFaceMaterialID,
+                coveBase: nil
             )
+        ]
+        let wallOpenings = openings ? [
+            try hosted("opening.a.door", host: "wall.a", offset: 84, width: 36, head: 84, kind: doorKind()),
+            try hosted("opening.d.portal", host: "wall.d", offset: 0, width: 36, head: 84, kind: portalKind())
+        ] : []
+        return try Fixtures.makeScene(floorNodes: nodes, walls: walls, wallOpenings: wallOpenings)
+    }
+
+    /// Every wall closes around its own cuts and around the true void of each neighbor opening, and no
+    /// declared opening stays filled in the union of all walls.
+    private func assertObliqueCornerClosesEveryWall(interiorDegrees: Double) throws {
+        let scene = try obliqueCornerScene(interiorDegrees: interiorDegrees)
+        let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
+        XCTAssertEqual(volumes.count, 2)
+        try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
+        try assertOpeningsStayEmpty(in: scene, volumes: volumes)
+        assertMiterEndsShareOnePlane(volumes, interiorDegrees: interiorDegrees)
+    }
+
+    /// The end faces of both walls at a shared miter lie on one plane through the node. Its normal is
+    /// the difference of the two body directions, which bisects the angle between the walls.
+    private func assertMiterEndsShareOnePlane(
+        _ volumes: [RoomArchitecturalWallVolume],
+        interiorDegrees: Double,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let radians = interiorDegrees * Double.pi / 180
+        let node = SIMD3<Double>(try! inches(120), 0, 0)
+        let bodyA = SIMD3<Double>(-1, 0, 0)
+        let bodyD = SIMD3<Double>(-cos(radians), 0, sin(radians))
+        let difference = bodyA - bodyD
+        let normal = difference / (difference * difference).sum().squareRoot()
+        var miterFaces = 0
+        for volume in volumes {
+            let mesh = volume.mesh
+            for index in mesh.indices.map(Int.init) {
+                let vertex = mesh.normals[index]
+                guard abs(vertex.y) < 1e-9, abs(abs((vertex * normal).sum()) - 1) < 1e-9 else { continue }
+                miterFaces += 1
+                let offset = (mesh.positions[index] - node) * normal
+                XCTAssertEqual((offset.sum()), 0, accuracy: 1e-9, "miter end off the shared plane in \(mesh.name)", file: file, line: line)
+            }
         }
+        XCTAssertGreaterThan(miterFaces, 0, "no miter end faces were generated", file: file, line: line)
+    }
+
+    /// An opening on an acute neighbor reaches its corner, so its void cuts the miter of the other wall.
+    func testOpeningOnAcuteNeighborSubtractsTrueVoidAtCorner() throws {
+        try assertObliqueCornerClosesEveryWall(interiorDegrees: 60)
+    }
+
+    /// The same corner at an obtuse interior angle, where the miter overlaps the other wall's end.
+    func testOpeningOnObtuseNeighborSubtractsTrueVoidAtCorner() throws {
+        try assertObliqueCornerClosesEveryWall(interiorDegrees: 120)
+    }
+
+    /// The shared miter removes each wall end flush with the other, so no wall covers the other's
+    /// corner twice. Unit-length corner walls at 90 degrees keep their right-angle geometry.
+    func testAcuteAndObtuseCornersWithoutOpeningsCloseEveryWall() throws {
+        for degrees in [60.0, 90.0, 120.0] {
+            let scene = try obliqueCornerScene(interiorDegrees: degrees, openings: false)
+            let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
+            try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
+            assertMiterEndsShareOnePlane(volumes, interiorDegrees: degrees)
+        }
+    }
+
+    /// A butt join declares square ends. Neither wall gets a shared plane, so each end stays
+    /// perpendicular to its own centerline even at an acute corner.
+    func testButtJoinAtAcuteCornerKeepsSquareEnds() throws {
+        let scene = try obliqueCornerScene(interiorDegrees: 60, dJoin: .butt)
+        let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
+        try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
+        try assertOpeningsStayEmpty(in: scene, volumes: volumes)
+        let wallA = try wallFrame("wall.a", in: scene)
+        let wallD = try wallFrame("wall.d", in: scene)
+        XCTAssertNil(try miterKeep(of: try XCTUnwrap(scene.walls.first { $0.id.rawValue == "wall.a" }), atStart: false, in: scene))
+        XCTAssertNil(try miterKeep(of: try XCTUnwrap(scene.walls.first { $0.id.rawValue == "wall.d" }), atStart: true, in: scene))
+        XCTAssertEqual(wallA.uRange.upper, try inches(120), accuracy: 1e-12)
+        XCTAssertEqual(wallD.uRange.lower, 0, accuracy: 1e-12)
     }
 
     // MARK: Host moves, determinism, and corners
