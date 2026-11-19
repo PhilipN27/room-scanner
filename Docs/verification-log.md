@@ -7482,3 +7482,45 @@ Limits:
 - Albedo JPEGs carry no embedded ICC profile. The sRGB interpretation is declared by convention. Apple's sRGB profile was not embedded because its license terms were unclear.
 - Only the focused ArchViz XCTest class ran on Simulator. Full iPhone and iPad schemes were not run for this feature.
 - Core still imports CoreGraphics, ImageIO, and UniformTypeIdentifiers in the Slice 6 publication contract (`RoomPublishedSnapshotContracts.swift`, with a matching test import). `Scripts/verify_xcode_scaffold.py` allowlists those imports, but VAL-MESH-021 says Core must introduce none of them. This feature did not add those imports and did not change them.
+
+## 2026-11-18, ArchViz Milestone 2 CC0 library re-verification and license reconciliation (`m2-cc0-resource-integration`)
+
+Scope: reconciles the entry above, which records commit `8202006`. This pass adds a declared color-interpretation check, replaces the ambientCG "could not quote" limitation with a primary-source statement, corrects the maple-veneer derivation note, and reruns the gates. No bundled resource bytes changed.
+
+Changes:
+
+- `Scripts/verify_archviz_resources.py` requires each role to declare its `colorInterpretation`: albedo `sRGB`; normal and roughness `linear non-color`; HDRI `linear HDR radiance`. Three negative controls were added to `Scripts/test_verify_archviz_resources.py`. They failed before the verifier change (3 failures, no error reported) and pass after it.
+- `RoomScanStudio/RoomScanStudioTests/ArchVizResourceLibraryTests.swift` adds `testEveryRecordDeclaresItsRoleColorInterpretation`.
+- `Docs/dependencies.md`: the ambientCG CC0 statement now cites the official license page. The maple-veneer albedo is re-encoded from the 2K diffuse download, not byte-identical. Its normal and roughness maps are resized. The Poly Haven citation now quotes its license page.
+
+Primary-source license statements (fetched 2026-11-18):
+
+- https://docs.ambientcg.com/license/: "All ambientCG assets are provided under the Creative Commons CC0 1.0 Universal License." The page says this covers the downloadable asset files.
+- https://polyhaven.com/license: "Our assets are all licensed as CC0."
+
+Commands and results (worktree root, this session):
+
+- `python3 -B Scripts/verify_archviz_resources.py`: exit 0, "ArchViz resource library passed".
+- `python3 -B -m unittest Scripts.test_verify_archviz_resources`: 32 tests, OK.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: 152 tests, OK.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed".
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, 0 findings.
+- `python3 -B Scripts/select_simulators.py --self-test`: exit 0. Discovery selected an iPhone and an iPad on the iOS 26.3 runtime. Identifiers stay outside the repository.
+- `swift test`: exit 0, 1351 tests, 0 failures. Run before the Swift test edit. RoomScanCore sources are unchanged.
+- Unsigned generic iOS build (`xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`, external derived data): exit 0, BUILD SUCCEEDED. The derived data is the one from the earlier 2026-11-18 build in the same readiness directory, so this build was incremental.
+- Compiled-app inspection (`verify_archviz_resources.py --compiled-app <RoomScanStudio.app> --report`): exit 0. 55 compiled files. 49,629,295 unique bytes, 47.33 MiB, against the approximate 97 MiB target. The target is not a threshold.
+- Focused XCTest (`-only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests`, iPhone Simulator, iOS 26.3): TEST SUCCEEDED, 10 of 10 passed.
+- Independent PIL decode of the 53 bundled texture files: 0 dimension or format mismatches, no ICC profiles. A Python Radiance RGBE decode of the five HDRIs gives the same maximum and mean-luminance values as the Swift oracle.
+- Visual review of the 19 finish albedo files and the five HDRIs, on contact sheets. Each albedo matches its finish's proxy label, and the five HDRIs are distinct.
+- `git diff --check`: exit 0.
+
+Evidence tier: static source checks, Python decoding, macOS-hosted Simulator XCTest, unsigned iOS build, compiled-bundle inspection, and contact-sheet review. This is not color-calibrated review and not physical-device, Quick Look, or on-device rendering evidence. The full iPhone and iPad schemes were not run for this feature.
+
+Limits (unchanged from the entry above, except the license item):
+
+- All 20 finishes are proxies or procedural proxies. None is an exact product match.
+- Physical scales are curator-declared from nominal product or repeat sizes. ambientCG public metadata reports zero dimensions.
+- Albedo JPEGs carry no embedded ICC profile, so sRGB is declared by convention.
+- The design spec names ASTC, KTX2, or PNG compression. This library ships 8-bit JPEG for ImageIO decoding, as recorded in the manifest's `formatDecisions`. ASTC and KTX2 conversion is deferred to the rendering milestone.
+- VAL-MESH-021 exempts the pre-existing Slice 6 publication-V1 raster implementation, which imports CoreGraphics, ImageIO, and UniformTypeIdentifiers. This feature adds no Core import or public type.
+

@@ -92,6 +92,23 @@ final class ArchVizResourceLibraryTests: XCTestCase {
         }
     }
 
+    func testEveryRecordDeclaresItsRoleColorInterpretation() throws {
+        let catalog = try makeCatalog()
+        let expectedByRole = [
+            "albedo": "sRGB",
+            "normal": "linear non-color (OpenGL tangent-space normal)",
+            "roughness": "linear non-color (roughness)",
+            "hdri": "linear HDR radiance",
+        ]
+        for record in catalog.manifest.resources {
+            XCTAssertEqual(
+                record.format.colorInterpretation,
+                expectedByRole[record.role] ?? "unexpected role \(record.role)",
+                record.id
+            )
+        }
+    }
+
     func testEveryNamedFinishResolvesToBundledChannelsAndPhysicalScale() throws {
         let catalog = try makeCatalog()
         XCTAssertEqual(catalog.manifest.finishes.map(\.finishID), Self.expectedFinishIDs)

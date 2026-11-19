@@ -149,6 +149,27 @@ class ArchVizResourceOracleTests(unittest.TestCase):
         record["physicalScale"]["kind"] = "surface"
         self.assert_error_containing(self.errors(manifest=manifest), "environment geometry")
 
+    def test_albedo_declared_as_non_color_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.lvp-light-oak")
+        record["format"]["colorInterpretation"] = "linear non-color (OpenGL tangent-space normal)"
+        self.assert_error_containing(self.errors(manifest=manifest), "colorInterpretation 'sRGB'")
+
+    def test_normal_map_declared_as_srgb_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.lvp-light-oak.normal")
+        record["format"]["colorInterpretation"] = "sRGB"
+        self.assert_error_containing(
+            self.errors(manifest=manifest),
+            "colorInterpretation 'linear non-color (OpenGL tangent-space normal)'",
+        )
+
+    def test_hdri_declared_as_srgb_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.hdri.morning")
+        record["format"]["colorInterpretation"] = "sRGB"
+        self.assert_error_containing(self.errors(manifest=manifest), "colorInterpretation 'linear HDR radiance'")
+
     def test_manifest_digest_drift_is_rejected(self) -> None:
         manifest = self.fresh_manifest()
         record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.terrazzo")

@@ -118,11 +118,15 @@ at run time, and it never substitutes a placeholder for a missing or corrupt fil
 | ambientCG (https://ambientcg.com) | Concrete034, Marble012, Metal009, Metal011, OfficeCeiling001, PaintedPlaster017, Plaster001, Plaster002, Plastic010, Plastic013A, Rubber001, Terrazzo013, Tiles040, WoodFloor051, WoodFloor064 | CC0-1.0 |
 | Poly Haven (https://polyhaven.com) | belfast_sunset, kloofendal_43d_clear, kloofendal_overcast_puresky, qwantani_morning, warm_restaurant_night, white_maple_veneer | CC0-1.0 |
 
-Poly Haven material is CC0-1.0 under its published license. The five HDRIs and the maple veneer
-are byte-identical copies of the 2K downloads, and their MD5 digests are recorded in the manifest.
-For ambientCG, the curator could not quote a license statement from the public pages fetched on
-2026-11-18. The CC0-1.0 record for those assets is therefore a recorded claim that a human reviewer
-must confirm before any release claim. It is not a verified quotation.
+Poly Haven states on its license page (https://polyhaven.com/license, fetched 2026-11-18) that all
+of its assets "are licensed as CC0". The five HDRIs are byte-identical copies of the 2K Radiance
+downloads. The maple veneer albedo is re-encoded from the 2K diffuse download, and its normal and
+roughness maps are resized from the 2K downloads. Each source MD5 and derivation is recorded in the manifest.
+ambientCG's official license page (https://docs.ambientcg.com/license/, fetched 2026-11-18) states:
+"All ambientCG assets are provided under the Creative Commons CC0 1.0 Universal License." The page says
+this applies to the downloadable asset files and permits copying, modification, distribution, and
+commercial use, including raw files in a project. Attribution is optional. CC0 does not waive
+trademark, patent, or third-party rights, and it does not prove title or non-infringement.
 
 ### Finish inventory (proxy labels)
 

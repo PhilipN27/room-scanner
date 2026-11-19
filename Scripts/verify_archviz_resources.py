@@ -74,6 +74,12 @@ ROLE_FORMATS = {
     "roughness": ("jpeg", "gray8"),
     "hdri": ("radiance-rgbe", "rgbe32 (shared exponent)"),
 }
+ROLE_COLOR_INTERPRETATIONS = {
+    "albedo": "sRGB",
+    "normal": "linear non-color (OpenGL tangent-space normal)",
+    "roughness": "linear non-color (roughness)",
+    "hdri": "linear HDR radiance",
+}
 CHANNEL_COMPONENTS = {"rgb8": 3, "gray8": 1}
 JPEG_FRAME_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
 CORE_BUILTIN_LITERAL = re.compile(r'"(builtin\.[A-Za-z0-9_.\-]+)"')
@@ -252,6 +258,9 @@ def manifest_structure_errors(manifest: object) -> list[str]:
         container, channels = ROLE_FORMATS[role]
         if fmt.get("container") != container or fmt.get("channels") != channels:
             errors.append(f"{identity} must use {container}/{channels} for role {role}")
+        expected_color = ROLE_COLOR_INTERPRETATIONS[role]
+        if fmt.get("colorInterpretation") != expected_color:
+            errors.append(f"{identity} must declare colorInterpretation {expected_color!r} for role {role}")
     return errors
 
 
