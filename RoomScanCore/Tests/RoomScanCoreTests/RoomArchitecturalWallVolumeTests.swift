@@ -8,6 +8,7 @@ import XCTest
 final class RoomArchitecturalWallVolumeTests: XCTestCase {
     private typealias Fixtures = RoomArchitecturalSceneFixtures
     private typealias Probe = RoomWallVolumeProbes
+    private typealias Oracle = RoomWallVolumeOracle
 
     private func inches(_ value: Double) throws -> Double {
         try Fixtures.inches(value)
@@ -41,15 +42,6 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
             sillInches: sill,
             headInches: head,
             kind: kind
-        )
-    }
-
-    private func declared(_ opening: RoomWallOpening) -> Probe.Opening {
-        Probe.Opening(
-            offset: opening.startOffsetMeters,
-            width: opening.widthMeters,
-            sill: opening.sillHeightMeters,
-            head: opening.headHeightMeters
         )
     }
 
@@ -94,127 +86,9 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         .casedPortal(RoomCasedPortalSpecification(casingWidthMeters: try inches(casingInches)))
     }
 
-    /// The probe frame of a wall in a scene, with the declared miter plane at each shared node.
-    private func wallFrame(_ name: String, in scene: RoomArchitecturalScene) throws -> Probe.Frame {
-        let wall = try XCTUnwrap(scene.walls.first { $0.id.rawValue == name })
-        let positions = Dictionary(uniqueKeysWithValues: scene.floorNodes.map { ($0.id, $0.position) })
-        let start = try XCTUnwrap(positions[wall.startNodeID])
-        let end = try XCTUnwrap(positions[wall.endNodeID])
-        return Probe.Frame(
-            start: start,
-            end: end,
-            baseElevation: wall.baseElevationMeters,
-            height: wall.heightMeters,
-            thickness: wall.thicknessMeters,
-            startKeep: try miterKeep(of: wall, atStart: true, in: scene),
-            endKeep: try miterKeep(of: wall, atStart: false, in: scene)
-        )
-    }
-
-    /// The declared miter plane at one end of `wall`, as the normal that the wall's own body points
-    /// along. A miter needs exactly two walls at the node, both declaring a miter there. The normal is
-    /// the difference between the two body directions, so the plane bisects the angle between them.
-    private func miterKeep(
-        of wall: RoomArchitecturalWall,
-        atStart: Bool,
-        in scene: RoomArchitecturalScene
-    ) throws -> SIMD3<Double>? {
-        let node = atStart ? wall.startNodeID : wall.endNodeID
-        var ends: [(wall: RoomArchitecturalWall, isStart: Bool)] = []
-        for other in scene.walls {
-            if other.startNodeID == node { ends.append((other, true)) }
-            if other.endNodeID == node { ends.append((other, false)) }
-        }
-        guard ends.count == 2,
-              ends.allSatisfy({ $0.isStart ? $0.wall.startJoin == .miter : $0.wall.endJoin == .miter })
-        else { return nil }
-        let center = try planPosition(node, in: scene)
-        func bodyDirection(_ end: (wall: RoomArchitecturalWall, isStart: Bool)) throws -> SIMD3<Double> {
-            let far = try planPosition(end.isStart ? end.wall.endNodeID : end.wall.startNodeID, in: scene)
-            let dx = far.x - center.x
-            let dz = far.z - center.z
-            let length = (dx * dx + dz * dz).squareRoot()
-            return SIMD3<Double>(dx / length, 0, dz / length)
-        }
-        let own = try bodyDirection(try XCTUnwrap(ends.first { $0.wall.id == wall.id && $0.isStart == atStart }))
-        let other = try bodyDirection(try XCTUnwrap(ends.first { !($0.wall.id == wall.id && $0.isStart == atStart) }))
-        let difference = own - other
-        return difference / (difference * difference).sum().squareRoot()
-    }
-
-    private func planPosition(_ id: RoomArchitecturalIdentifier, in scene: RoomArchitecturalScene) throws -> RoomArchitecturalPlanPoint {
-        try XCTUnwrap(scene.floorNodes.first { $0.id == id }?.position)
-    }
-
     private func generate(_ scene: RoomArchitecturalScene, wall name: String) throws -> RoomArchitecturalWallVolume {
         let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
         return try XCTUnwrap(volumes.first { $0.wallID.rawValue == name })
-    }
-
-    /// The boxes that bound `wall`'s solid, as declared: its own openings, and each neighbor's opening
-    /// that reaches the wall, measured in the wall's frame.
-    private func declaredBoxes(for wall: RoomArchitecturalWall, in scene: RoomArchitecturalScene) throws -> [Probe.Box] {
-        let frame = try wallFrame(wall.id.rawValue, in: scene)
-        return try scene.wallOpenings.map { opening -> Probe.Box in
-            if opening.hostWallID == wall.id {
-                return Probe.Box.hosted(declared(opening), thickness: frame.thickness)
-            }
-            let host = try wallFrame(opening.hostWallID.rawValue, in: scene)
-            return Probe.Box.projected(declared(opening), host: host, into: frame)
-        }
-    }
-
-    /// Every wall's volume must match its declared box minus the declared cuts, with measured reveals.
-    private func assertWallsMatchDeclaredGeometry(
-        _ scene: RoomArchitecturalScene,
-        volumes: [RoomArchitecturalWallVolume],
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) throws {
-        XCTAssertEqual(volumes.map(\.wallID), scene.walls.map(\.id), file: file, line: line)
-        for wall in scene.walls {
-            let volume = try XCTUnwrap(volumes.first { $0.wallID == wall.id }, file: file, line: line)
-            let frame = try wallFrame(wall.id.rawValue, in: scene)
-            let boxes = try declaredBoxes(for: wall, in: scene)
-            assertDeclaredWallVolume(volume, frame: frame, boxes: boxes, file: file, line: line)
-            assertMeasuredOpenings(volume.mesh, frame: frame, boxes: boxes, file: file, line: line)
-        }
-    }
-
-    /// Every declared opening must stay empty in the union of all wall volumes, not only in its host.
-    /// Samples sit near both jambs as well as across the cut, because a neighbor's corner reaches the
-    /// jamb first.
-    private func assertOpeningsStayEmpty(
-        in scene: RoomArchitecturalScene,
-        volumes: [RoomArchitecturalWallVolume],
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) throws {
-        var violations: [String] = []
-        for opening in scene.wallOpenings {
-            let host = try wallFrame(opening.hostWallID.rawValue, in: scene)
-            let probe = declared(opening)
-            let half = host.thickness / 2
-            var us = (0..<6).map { probe.offset + (Double($0) + 0.5137) / 6 * probe.width }
-            us += [probe.offset + 1e-4, probe.offset + probe.width - 1e-4]
-            for u in us {
-                for j in 0..<6 {
-                    let h = probe.sill + (Double(j) + 0.4127) / 6 * (probe.head - probe.sill)
-                    for v in [-half + 0.0002, 0.0001234, half - 0.0002] {
-                        let world = host.point(u: u, v: v, h: h)
-                        for volume in volumes where Probe.occupancy(world, in: volume.mesh) != false {
-                            violations.append("\(opening.id.rawValue) at u \(u), h \(h): \(volume.wallID.rawValue)")
-                        }
-                    }
-                }
-            }
-        }
-        XCTAssertTrue(
-            violations.isEmpty,
-            "\(violations.count) probes inside openings are occupied, first: \(violations.prefix(5))",
-            file: file,
-            line: line
-        )
     }
 
     /// Generates the single wall around one opening, then runs the declared-geometry checks on it.
@@ -230,8 +104,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let opening = try hosted("opening.test", offset: offset, width: width, sill: sill, head: head, kind: kind)
         let scene = try singleWallScene([opening])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let boxes = [Probe.Box.hosted(declared(opening), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(opening), thickness: frame.thickness)]
         assertDeclaredWallVolume(volume, frame: frame, boxes: boxes, file: file, line: line)
         assertMeasuredOpenings(volume.mesh, frame: frame, boxes: boxes, file: file, line: line)
         let finish = try Fixtures.identifier(Fixtures.finishMaterial)
@@ -245,8 +119,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let opening = try hosted("opening.door", offset: 24, width: 36, head: 84, kind: doorKind())
         let scene = try singleWallScene([opening])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let boxes = [Probe.Box.hosted(declared(opening), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(opening), thickness: frame.thickness)]
         assertDeclaredWallVolume(volume, frame: frame, boxes: boxes)
         assertMeasuredOpenings(volume.mesh, frame: frame, boxes: boxes)
 
@@ -290,8 +164,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let opening = try hosted("opening.portal", offset: 0, width: 36, head: 84, kind: portalKind())
         let scene = try singleWallScene([opening])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let boxes = [Probe.Box.hosted(declared(opening), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(opening), thickness: frame.thickness)]
         assertDeclaredWallVolume(volume, frame: frame, boxes: boxes)
         assertMeasuredOpenings(volume.mesh, frame: frame, boxes: boxes)
         let jambs = Probe.lineTransitions(from: -0.05, to: 3.098, at: { u in frame.point(u: u, v: 0, h: 1.0668) }, in: volume.mesh)
@@ -303,8 +177,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let opening = try hosted("opening.ribbon", offset: 0, width: 120, sill: 36, head: 84, kind: portalKind(casingInches: 0))
         let scene = try singleWallScene([opening])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let boxes = [Probe.Box.hosted(declared(opening), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(opening), thickness: frame.thickness)]
         assertDeclaredWallVolume(volume, frame: frame, boxes: boxes)
         let report = RoomNeutralMeshValidator.closedSolidReport(volume.mesh)
         XCTAssertEqual(report.signedVolume, 3.048 * 0.1524 * (2.4384 - 1.2192), accuracy: 1e-9)
@@ -320,8 +194,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let right = try hosted("opening.b.right", offset: 48, width: 36, head: 84, kind: portalKind())
         let scene = try singleWallScene([left, right])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let boxes = [Probe.Box.hosted(declared(left), thickness: frame.thickness), Probe.Box.hosted(declared(right), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(left), thickness: frame.thickness), Probe.Box.hosted(Oracle.declared(right), thickness: frame.thickness)]
         assertDeclaredWallVolume(volume, frame: frame, boxes: boxes)
         assertMeasuredOpenings(volume.mesh, frame: frame, boxes: boxes)
         let jambs = Probe.lineTransitions(from: -0.05, to: 3.098, at: { u in frame.point(u: u, v: 0, h: 1.0668) }, in: volume.mesh)
@@ -411,35 +285,7 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         XCTAssertEqual(volumes.count, 2)
         try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
         try assertOpeningsStayEmpty(in: scene, volumes: volumes)
-        assertMiterEndsShareOnePlane(volumes, interiorDegrees: interiorDegrees)
-    }
-
-    /// The end faces of both walls at a shared miter lie on one plane through the node. Its normal is
-    /// the difference of the two body directions, which bisects the angle between the walls.
-    private func assertMiterEndsShareOnePlane(
-        _ volumes: [RoomArchitecturalWallVolume],
-        interiorDegrees: Double,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) {
-        let radians = interiorDegrees * Double.pi / 180
-        let node = SIMD3<Double>(try! inches(120), 0, 0)
-        let bodyA = SIMD3<Double>(-1, 0, 0)
-        let bodyD = SIMD3<Double>(-cos(radians), 0, sin(radians))
-        let difference = bodyA - bodyD
-        let normal = difference / (difference * difference).sum().squareRoot()
-        var miterFaces = 0
-        for volume in volumes {
-            let mesh = volume.mesh
-            for index in mesh.indices.map(Int.init) {
-                let vertex = mesh.normals[index]
-                guard abs(vertex.y) < 1e-9, abs(abs((vertex * normal).sum()) - 1) < 1e-9 else { continue }
-                miterFaces += 1
-                let offset = (mesh.positions[index] - node) * normal
-                XCTAssertEqual((offset.sum()), 0, accuracy: 1e-9, "miter end off the shared plane in \(mesh.name)", file: file, line: line)
-            }
-        }
-        XCTAssertGreaterThan(miterFaces, 0, "no miter end faces were generated", file: file, line: line)
+        try assertMiterCapsMeetFaceCorners(scene, volumes: volumes, node: "node.b")
     }
 
     /// An opening on an acute neighbor reaches its corner, so its void cuts the miter of the other wall.
@@ -459,7 +305,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
             let scene = try obliqueCornerScene(interiorDegrees: degrees, openings: false)
             let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
             try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
-            assertMiterEndsShareOnePlane(volumes, interiorDegrees: degrees)
+            try assertMiterCapsMeetFaceCorners(scene, volumes: volumes, node: "node.b")
+            try assertCornerUnionMatchesFaces(scene, volumes: volumes, node: "node.b")
         }
     }
 
@@ -470,10 +317,10 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
         try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
         try assertOpeningsStayEmpty(in: scene, volumes: volumes)
-        let wallA = try wallFrame("wall.a", in: scene)
-        let wallD = try wallFrame("wall.d", in: scene)
-        XCTAssertNil(try miterKeep(of: try XCTUnwrap(scene.walls.first { $0.id.rawValue == "wall.a" }), atStart: false, in: scene))
-        XCTAssertNil(try miterKeep(of: try XCTUnwrap(scene.walls.first { $0.id.rawValue == "wall.d" }), atStart: true, in: scene))
+        let wallA = try Oracle.frame(named: "wall.a", in: scene)
+        let wallD = try Oracle.frame(named: "wall.d", in: scene)
+        XCTAssertNil(try Oracle.keep(of: try XCTUnwrap(scene.walls.first { $0.id.rawValue == "wall.a" }), atStart: false, in: scene))
+        XCTAssertNil(try Oracle.keep(of: try XCTUnwrap(scene.walls.first { $0.id.rawValue == "wall.d" }), atStart: true, in: scene))
         XCTAssertEqual(wallA.uRange.upper, try inches(120), accuracy: 1e-12)
         XCTAssertEqual(wallD.uRange.lower, 0, accuracy: 1e-12)
     }
@@ -533,8 +380,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
             XCTAssertEqual(new.z, old.z + dz, accuracy: 1e-12)
         }
 
-        let frame = try wallFrame("wall.a", in: moved)
-        let boxes = [Probe.Box.hosted(declared(hostOpening), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: moved)
+        let boxes = [Probe.Box.hosted(Oracle.declared(hostOpening), thickness: frame.thickness)]
         assertDeclaredWallVolume(hostAfter, frame: frame, boxes: boxes)
         assertMeasuredOpenings(hostAfter.mesh, frame: frame, boxes: boxes)
     }
@@ -585,8 +432,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
         let ab = try XCTUnwrap(volumes.first { $0.wallID.rawValue == "wall.ab" })
         let bc = try XCTUnwrap(volumes.first { $0.wallID.rawValue == "wall.bc" })
-        let abFrame = try wallFrame("wall.ab", in: scene)
-        let bcFrame = try wallFrame("wall.bc", in: scene)
+        let abFrame = try Oracle.frame(named: "wall.ab", in: scene)
+        let bcFrame = try Oracle.frame(named: "wall.bc", in: scene)
         assertDeclaredWallVolume(ab, frame: abFrame, boxes: [])
         assertDeclaredWallVolume(bc, frame: bcFrame, boxes: [])
         let abExtents = Probe.localExtents(of: ab.mesh, frame: abFrame)
@@ -770,8 +617,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let opening = try hosted("opening.door", offset: 24, width: 36, head: 84, kind: doorKind())
         let scene = try singleWallScene([])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let boxes = [Probe.Box.hosted(declared(opening), thickness: frame.thickness)]
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(opening), thickness: frame.thickness)]
         let mismatches = Probe.declaredOccupancyMismatches(frame: frame, boxes: boxes, mesh: volume.mesh)
         XCTAssertFalse(mismatches.isEmpty, "the no-cutout wall must fail the occupancy probes")
         let jambs = Probe.lineTransitions(from: -0.05, to: 3.098, at: { u in frame.point(u: u, v: 0, h: 1.0668) }, in: volume.mesh)
@@ -784,8 +631,8 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         let opening = try hosted("opening.door", offset: 24, width: 36, head: 84, kind: doorKind())
         let scene = try singleWallScene([])
         let volume = try generate(scene, wall: "wall.a")
-        let frame = try wallFrame("wall.a", in: scene)
-        let probe = declared(opening)
+        let frame = try Oracle.frame(named: "wall.a", in: scene)
+        let probe = Oracle.declared(opening)
         let half = frame.thickness / 2
         let corners = [
             frame.point(u: probe.offset, v: half, h: probe.sill),

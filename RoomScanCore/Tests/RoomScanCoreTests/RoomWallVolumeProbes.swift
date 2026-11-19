@@ -324,11 +324,13 @@ enum RoomWallVolumeProbes {
     }
 
     /// Coordinates where occupancy changes along the line from `lower` to `upper`, each bisected to
-    /// about 1e-11 m. `point` maps a coordinate to a world point.
+    /// about 1e-11 m. `point` maps a coordinate to a world point. The grid is `samples` evenly spaced
+    /// points, plus each coordinate in `refinements`, so a feature narrower than one grid step still shows.
     static func lineTransitions(
         from lower: Double,
         to upper: Double,
         samples: Int = 320,
+        refinements: [Double] = [],
         at point: (Double) -> SIMD3<Double>,
         in mesh: RoomNeutralMesh
     ) -> Line {
@@ -340,11 +342,16 @@ enum RoomWallVolumeProbes {
             ambiguous += 1
             return false
         }
+        let denominator: Double = Double(samples) + 0.1234
+        var parameters: [Double] = (1...samples).map { (Double($0) + 0.1234) / denominator }
+        let span: Double = upper - lower
+        let extra: [Double] = refinements.map { ($0 - lower) / span }
+        parameters += extra.filter { $0 > 0 && $0 < 1 }
+        parameters.sort()
         var coordinates: [Double] = []
         var previous = 0.0
         var previousState = occupied(0)
-        for index in 1...samples {
-            let parameter = (Double(index) + 0.1234) / (Double(samples) + 0.1234)
+        for parameter in parameters {
             let state = occupied(parameter)
             if state != previousState {
                 var low = previous
@@ -557,9 +564,14 @@ extension XCTestCase {
                 let expected = Probe.expectedChanges(boundaries) { u in
                     Probe.declaredSolid(u: u, v: v, h: band, frame: frame, boxes: boxes)
                 }
+                // A sample at the middle of each gap between predicted features shows a sliver that is
+                // narrower than one grid step, such as the miter wedge beside a jamb near a face.
+                let sorted = boundaries.sorted()
+                let gaps = zip(sorted, sorted.dropFirst()).map { ($0 + $1) / 2 }
                 let measured = Probe.lineTransitions(
                     from: range.lower - 0.05,
                     to: range.upper + 0.05,
+                    refinements: gaps,
                     at: { u in frame.point(u: u, v: v, h: band) },
                     in: mesh
                 )

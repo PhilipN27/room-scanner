@@ -40,11 +40,12 @@ public struct RoomArchitecturalWallVolume: Equatable, Sendable {
 ///
 /// A wall is the strip between its two nodes, from its base to its base plus height. Each end is cut
 /// by the shared miter plane at a node where exactly two walls both declare a miter. That plane
-/// bisects the angle between the walls, so the two wall ends meet face to face at any angle. Every
-/// other end, including a butt join, a free end, and a node with three or more walls, keeps the
-/// square cut at its node. An opening removes the full thickness of wall between its sill and head,
-/// and the reveals that line the cut have the wall thickness. An opening also removes any part of a
-/// neighboring wall that its void reaches, so no wall volume fills a declared opening.
+/// passes through the inner corner where the wall faces meet, so the two wall ends meet face to face
+/// at any angle and any thickness. Every other end, including a butt join, a free end, and a node
+/// with three or more walls, keeps the square cut at its node. An opening removes the full thickness
+/// of wall between its sill and head, and the reveals that line the cut have the wall thickness. An
+/// opening also removes any part of a neighboring wall that its void reaches, so no wall volume fills
+/// a declared opening.
 public enum RoomArchitecturalWallVolumes {
     /// One volume per wall in scene order. An invalid wall or opening fails the whole call.
     public static func volumes(for scene: RoomArchitecturalScene) throws -> [RoomArchitecturalWallVolume] {
@@ -121,8 +122,9 @@ public enum RoomArchitecturalWallVolumes {
     }
 
     /// The miter cut of every wall end at a node shared by exactly two walls, when both walls declare
-    /// a miter there. Both walls use one plane through the node. Its normal is the difference of the
-    /// two wall directions, so the plane bisects the angle between them.
+    /// a miter there. Both walls use one plane through the node, and that plane passes through the
+    /// inner corner where the faces of the two walls meet. Unequal thicknesses move that corner off the
+    /// centerline bisector, so the corner comes from the faces, not from the centerlines.
     static func sharedMiterCuts(
         scene: RoomArchitecturalScene,
         positions: [RoomArchitecturalIdentifier: RoomArchitecturalPlanPoint]
@@ -139,8 +141,8 @@ public enum RoomArchitecturalWallVolumes {
             let joins = ends.map { $0.isStart ? $0.wall.startJoin : $0.wall.endJoin }
             guard joins.allSatisfy({ $0 == .miter }) else { continue }
 
-            // Unit direction from the node into each wall, in the plan.
-            var bodies: [SIMD3<Double>] = []
+            // Unit direction from the node into each wall, in the plan, with the wall's half thickness.
+            var legs: [MiterLeg] = []
             for end in ends {
                 let other = end.isStart ? end.wall.endNodeID : end.wall.startNodeID
                 guard let otherPoint = positions[other] else {
@@ -152,18 +154,17 @@ public enum RoomArchitecturalWallVolumes {
                 guard length > RoomArchitecturalPlanGeometry.lengthTolerance else {
                     throw RoomWallVolumeError.degenerateWall(wall: end.wall.id.rawValue)
                 }
-                bodies.append(SIMD3<Double>(dx / length, 0, dz / length))
+                legs.append(MiterLeg(
+                    direction: SIMD2<Double>(dx / length, dz / length),
+                    halfThickness: end.wall.thicknessMeters / 2
+                ))
             }
-            let difference = bodies[1] - bodies[0]
-            let size = (difference * difference).sum().squareRoot()
-            guard size > 1e-9 else {
-                throw RoomWallVolumeError.degenerateWall(wall: ends[0].wall.id.rawValue)
-            }
-            let shared = difference / size
+            let shared = try miterNormal(legs, wall: ends[0].wall.id.rawValue)
 
             for (index, end) in ends.enumerated() {
                 // The plane keeps each wall's own body: its direction points to the kept side.
-                let keep = (bodies[index] * shared).sum() > 0 ? shared : -shared
+                let body = SIMD3<Double>(legs[index].direction.x, 0, legs[index].direction.y)
+                let keep = (body * shared).sum() > 0 ? shared : -shared
                 let wall = end.wall
                 guard let start = positions[wall.startNodeID], let finish = positions[wall.endNodeID] else {
                     throw RoomWallVolumeError.missingFloorNode(wall: wall.id.rawValue)
@@ -180,6 +181,51 @@ public enum RoomArchitecturalWallVolumes {
             }
         }
         return cuts
+    }
+
+    /// One wall leaving a node: its unit plan direction from the node, and its half thickness.
+    private struct MiterLeg {
+        let direction: SIMD2<Double>
+        let halfThickness: Double
+    }
+
+    /// The world normal, in (x, 0, z), of the miter plane at a node where two walls meet. The plane
+    /// passes through the inner corner and, by symmetry, through the outer corner on the other side of
+    /// the node. Walls with no inner corner, because their legs are parallel or they have no thickness,
+    /// use the centerline difference. That difference is perpendicular to the walls when they run
+    /// straight through, and it is undefined when they overlap.
+    private static func miterNormal(_ legs: [MiterLeg], wall: String) throws -> SIMD3<Double> {
+        if let inner = innerCorner(legs[0], legs[1]) {
+            let length = (inner * inner).sum().squareRoot()
+            if length > 1e-12 {
+                return SIMD3<Double>(-inner.y / length, 0, inner.x / length)
+            }
+        }
+        let first = SIMD3<Double>(legs[0].direction.x, 0, legs[0].direction.y)
+        let second = SIMD3<Double>(legs[1].direction.x, 0, legs[1].direction.y)
+        let difference = second - first
+        let size = (difference * difference).sum().squareRoot()
+        guard size > 1e-9 else {
+            throw RoomWallVolumeError.degenerateWall(wall: wall)
+        }
+        return difference / size
+    }
+
+    /// The inner corner of a miter, relative to the node. Each leg contributes the face that faces the
+    /// other leg, and the corner is where those two faces meet. Nil when the legs are parallel.
+    private static func innerCorner(_ a: MiterLeg, _ b: MiterLeg) -> SIMD2<Double>? {
+        let normalA = SIMD2<Double>(-a.direction.y, a.direction.x)
+        let normalB = SIMD2<Double>(-b.direction.y, b.direction.x)
+        let determinant = normalA.x * normalB.y - normalA.y * normalB.x
+        guard abs(determinant) > 1e-9 else { return nil }
+        // A face lies on the side of its leg that points toward the other leg.
+        let offsetA = ((normalA * b.direction).sum() > 0 ? 1.0 : -1.0) * a.halfThickness
+        let offsetB = ((normalB * a.direction).sum() > 0 ? 1.0 : -1.0) * b.halfThickness
+        // Cramer's rule for normalA . p = offsetA and normalB . p = offsetB.
+        return SIMD2<Double>(
+            (offsetA * normalB.y - normalA.y * offsetB) / determinant,
+            (normalA.x * offsetB - offsetA * normalB.x) / determinant
+        )
     }
 
     private static func volume(

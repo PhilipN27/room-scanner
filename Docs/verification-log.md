@@ -7569,3 +7569,45 @@ Limits:
 - Normal and roughness maps are resampled from 2K sources to 1024 x 1024. The maple veneer albedo is re-encoded from the 2K diffuse download, so it is not byte-identical to its interim JPEG.
 - The sips reference uses a different resampling kernel from the encoder. The kernel-matched check is the stronger evidence for resampled maps.
 - Albedo PNGs carry no ICC profile, so the sRGB interpretation is declared by convention, as before.
+
+## 2026-11-19, ArchViz Milestone 2 M2-B02 wall join and void fix (`m2-wall-join-and-void-fix`)
+
+Scope: dated reconciliation for two defects in the M2-B02 wall volumes (`RoomArchitecturalWallVolumes`, `RoomScanCore`). A new independent face-intersection oracle found both. The existing controls did not. Earlier entries are unchanged.
+
+1. Neighbor void cut. An opening void that overlapped a neighboring wall by a positive area of 2^-35 m² (about 2.9e-11 m²) left that neighbor solid. The overlap test compared the area with `sideTolerance` (1e-10), so it discarded the overlap. It now compares with `RoomArchitecturalPlanGeometry.areaTolerance` (1e-12 m², about one square micrometre). Tangent and zero-area contact still create no cut.
+2. Miter planes from centerlines. The shared miter plane bisected the centerline directions. With unequal thicknesses, the wall faces did not meet at the joint and left exposed shoulders. The plane now passes through the inner corner where the two wall faces meet, computed from each leg's half thickness. Equal thicknesses give the same plane as before. Butt joins keep square ends. The Milestone 1 centerline clearance model is unchanged.
+
+Changes:
+
+- `RoomArchitecturalWallCells.swift`: `RoomWallPlanCells.overlaps` uses the area tolerance.
+- `RoomArchitecturalWallVolumes.swift`: `sharedMiterCuts` derives the miter normal from the inner corner (`MiterLeg`, `miterNormal`, `innerCorner`). It falls back to the centerline difference only when the inner corner is degenerate (parallel legs or zero thickness).
+- `RoomWallVolumeOracle.swift` (new test helper): an independent face-intersection oracle and shared assertions.
+- `RoomArchitecturalWallJoinRegressionTests.swift` (new, 8 tests): the 2^-35 m² witness and its acute variant, through the probes and the public generator; offsets h-d, h, and h+d through the public generator; unequal-thickness obtuse and acute joins against matching face intersections; equal-thickness right, acute, and obtuse controls; and an obtuse unequal butt join that keeps square ends.
+- `RoomArchitecturalWallVolumeTests.swift`: private oracle copies replaced by the shared oracle. All 23 existing controls remain.
+- `RoomWallVolumeProbes.swift` (test probe): jamb sampling adds midpoints between predicted boundaries. The earlier 320-point grid missed narrow slivers, including a right-angle witness about 7.6e-6 m wide. A temporary scratch probe confirmed the mesh was correct, and it was deleted before the commit.
+
+Commands and results (repository root, macOS host, Swift package tests; evidence files are in `room-scanner-archviz-readiness/m2-wall-join-and-void-fix/`, outside the repository):
+
+- Red, before the source fix (new tests only): `swift test --filter 'RoomArchitecturalWall(JoinRegression|Volume)Tests'`. `RoomArchitecturalWallJoinRegressionTests` ran 8 tests, and 6 failed with 42 assertion failures (`red-join-regressions-1.log`). The failures were the 2^-35 m² witness, its public-generator path, the acute overlap, the near-miss offsets, and both unequal-thickness joins. The equal-thickness controls and the unequal butt control passed.
+- Intermediate, after the source fix but before the probe sampling change: 31 tests, 6 failures, all in the 2^-35 jamb sampling (`focused-after-fix-1.log`). The mesh was correct. The probe grid missed the sliver.
+- Green, after the probe sampling change: `RoomArchitecturalWallJoinRegressionTests` 8 of 8 and `RoomArchitecturalWallVolumeTests` 23 of 23 passed, 31 tests, 0 failures (`focused-after-probe-fix-2.log`).
+- Mutation controls. Each fixed source was saved, mutated, tested, and restored. Each restore was checked byte for byte against its saved copy before the final doc-comment reflow of `RoomArchitecturalWallVolumes.swift`.
+  - Positive-overlap discard restored to `sideTolerance`: 4 positive-overlap tests failed, with 6 assertion failures (near-miss, 2^-35 witness, its public-generator path, acute). The tangent, butt, and equal-thickness controls passed (`mutation-discard.log`).
+  - Centerline-only miter: the 2 unequal-thickness tests failed, with 30 assertion failures. All other tests passed (`mutation-bisector.log`).
+  - Restored: 31 of 31 passed (`mutation-restored.log`).
+- Full Core suite, after the last Swift edit: `swift test` executed 1367 tests, 0 failures, exit 0, 1151 s (`full-core-2.log`, `full-core-2.exit`). The compile log shows `RoomArchitecturalWallVolumes.swift` compiled after its last edit. The 1351-test count in the 2026-11-19 PNG entry is a different run, so it is not a baseline here.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: static structure passed.
+- `python3 -B Scripts/verify_agent_guides.py`: PASS, 9 tracked guides, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: Ran 166 tests, OK.
+- `git diff --check`: exit 0.
+- Unsigned iOS build (`xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`, derived data outside the repository): BUILD SUCCEEDED, 0 `error:` lines (`unsigned-ios-build-1.log`).
+
+Evidence tier: macOS host Swift package tests (geometry occupancy and face-intersection checks), Python static verifiers, and an unsigned iOS device-SDK compile. This is not Simulator, physical-device, or visual 3D evidence.
+
+Limits:
+
+- No Simulator run and no visual review of the joined walls for this feature.
+- The 1e-12 m² overlap threshold is a numerical choice in Core. It sits far below any architectural overlap and above the floating-point residue of zero-area contact. It is not derived from a measured building tolerance. The inner-corner length check uses the same 1e-12 m scale.
+- The new witnesses cover the disclosed 2^-35 m² overlap, its acute variant, and the listed unequal and equal joins. Other overlap sizes were not swept.
+- No new test targets nodes with three or more walls. Those keep the square cut by code path only.
+- The Milestone 1 centerline clearance model was not changed. It is covered only by the full Core suite run.

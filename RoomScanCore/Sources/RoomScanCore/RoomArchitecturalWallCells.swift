@@ -62,7 +62,7 @@ enum RoomWallPlanCells {
         polygon.reduce(Point.zero, +) / Double(polygon.count)
     }
 
-    /// True when two convex counterclockwise polygons share a region of positive area.
+    /// True when two convex counterclockwise polygons share a region larger than the plan area tolerance.
     static func overlaps(_ subject: [Point], _ clip: [Point]) -> Bool {
         var current = subject
         for (a, b) in edges(of: clip) {
@@ -81,7 +81,7 @@ enum RoomWallPlanCells {
             current = next
             if current.count < 3 { return false }
         }
-        return area(current) > sideTolerance
+        return area(current) > RoomArchitecturalPlanGeometry.areaTolerance
     }
 
     /// True when `point` is strictly inside a convex counterclockwise polygon.
