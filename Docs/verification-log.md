@@ -8095,13 +8095,13 @@ Changes:
 Tests:
 
 - Added `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRetrievalOracles.swift` (test-owned triangle, containment, and occupancy oracles).
-- Added `RoomPharmacyRxCounterRetrievalGeometryTests.swift` (9 tests) and `RoomPharmacyWaitingRetrievalGeometryTests.swift` (7 tests).
+- Added `RoomPharmacyRxCounterRetrievalGeometryTests.swift` (8 tests) and `RoomPharmacyWaitingRetrievalGeometryTests.swift` (9 tests).
 - Updated `RoomPharmacyRxCounterAssemblyTests` (return-leg Z now at the back line) and `RoomPharmacyFixtureClinicalAssemblyTests` (consultation panel and glazing counts, full-height glazing from 80 inches, will-call shelf and numeral counts).
 
 Commands and results, all on the final code (evidence root `<readiness>` = `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-rx-accessible-retrieval-geometry-fix/`):
 
-- Red, before the production fix: `swift test --filter 'RoomPharmacyRxCounterRetrievalGeometryTests|RoomPharmacyWaitingRetrievalGeometryTests'`: exit 1, "Executed 16 tests, with 122 failures (3 unexpected)" (`red-focused-1.log`). The failures were behavioral: inverted storage box, return leg at the customer line, sealed and single-glass fronts, filled bays, detached rails, and missing numerals.
-- Focused green: the same filter: exit 0, "Executed 16 tests, with 0 failures (0 unexpected)" (`green-focused-2.log`).
+- Red, before the production fix: `swift test --filter 'RoomPharmacyRxCounterRetrievalGeometryTests|RoomPharmacyWaitingRetrievalGeometryTests'`: exit 1, "Executed 16 tests, with 122 failures (3 unexpected)" (`red-focused-1.log`). The 16 tests were 7 Rx and 9 Waiting; the knee-height Rx test was added later. The failures were behavioral: inverted storage box, return leg at the customer line, sealed and single-glass fronts, filled bays, detached rails, and missing numerals.
+- Focused green: the same filter, before the knee-height test was added: exit 0, "Executed 16 tests, with 0 failures (0 unexpected)" (`green-focused-2.log`).
 - Rx and clinical set: `swift test --filter 'RoomPharmacyRxCounter|RoomPharmacyFixtureClinical|RoomPharmacyFixtureVariant|RoomPharmacyFixtureAssembly|RoomPharmacyFixtureScene|RoomPharmacyWaiting'`: exit 0, "Executed 92 tests, with 0 failures" (`rx-clinical-5.log`).
 - Full Core suite: `swift test` with no filter: exit 0, "Executed 1484 tests, with 0 failures (0 unexpected)", "Test Suite 'All tests' passed" (`full-core-6.log`).
 - `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`scaffold-6.log`).
