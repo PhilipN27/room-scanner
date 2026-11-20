@@ -7652,3 +7652,64 @@ Limits (partial):
 - d = 2^-33: the generator throws `RoomWallVolumeError.solidVerificationFailed(wall: "wall.pa")` on the host wall. This is a typed, fail-closed error. It was not checked against HEAD.
 - Deviation: the sub-tolerance acute area assertion tolerance was widened from 1e-6 to 1e-4 after the intermediate failure. The probe's floating-point clipping gives about 6e-6 relative error at this scale, while the analytic area is exact. The occupancy and closedness assertions do not depend on this tolerance. A 1e-4 bound still rejects a factor-of-3 formula error, such as √3 against 1/√3.
 - The unsigned iOS build was not run. This change is Core-internal and touches private helpers only. The Core suite compiles it.
+
+## 2026-11-19, ArchViz Milestone 2 positive-area cut closure reconciliation (`m2-wall-positive-area-cut-closure-fix`)
+
+Scope: dated reconciliation that completes M2-B02 for every positive-area neighbor cut, and supersedes the partial status of the entry above for the wall solids. The partial entry is kept as a record of its own run. Its limit about thin cuts at d = 2^-34, 2^-35, 2^-36, 2^-40, and d = 2^-33 throwing `solidVerificationFailed` no longer holds. The requirement is unchanged: every positive-area cut counts, and only exact zero-area contact is excluded. There is no minimum cut size and no narrowing of the supported domain.
+
+Changes:
+
+- `RoomWallExactArrangement.swift` (new): exact homogeneous wall-plan points built from stored doubles with the `RoomClearanceExactArithmetic` expansions. A line splits a cell only where the cell has vertices strictly on both sides. Each crossing is one interned exact vertex shared by both children. Containment, orientation, boundary, and face-slot decisions are exact predicates. `overlaps` decides positive area exactly. Zero-area contact, shared edges and corners, and separated gaps give false. Positive slivers and containment give true.
+- `RoomArchitecturalWallLattice.swift`: builds one wall solid from the exact arrangement. Each arrangement vertex is rounded once to world XZ. Vertices with identical rounded positions share one realized vertex, so the mesh emits each position once. When rounding flattens a cell, a corner within 1 nm of its predecessor merges into it. A cell that still cannot keep positive world area is removed, which enlarges the void and never refills it. Each triangulation must keep positive area in world XZ. The closure, orientation, and volume checks are unchanged, with the volume tolerance `1e-9 * max(1, |volume|)`.
+- `RoomArchitecturalWallVolumes.swift`: the neighbor cut plan is mapped host to world to neighbor in exact expansion arithmetic, then filtered by exact `overlaps`. The `RoomArchitecturalWallPlacement.plan` helper, which was rounded, is removed in favor of `exactPlan`.
+- `RoomNeutralMesh.swift`: `WeldKey` is exact Double bit identity, with negative zero folded into zero. The nanometer quantization is removed. Exact duplicates still weld, and a one-ulp displacement does not.
+- `RoomArchitecturalWallCells.swift`: deleted. Its role is in the lattice and arrangement files.
+- Tests (test-owned oracles):
+  - `RoomArchitecturalWallJoinRegressionTests.swift` (14 tests). Right and acute matrices at d = 2^-20, 2^-30, 2^-33, 2^-34, 2^-35, 2^-36, and 2^-40. Both walls, wall.pa and wall.pb, must generate as closed solids through `RoomNeutralSceneGenerator.generate`, which throws on any failed solid, so nothing is suppressed. The right-angle removed area is checked as exactly d^2 / 2 in expansion arithmetic. The acute stored area is clipped from the stored doubles. The interim `1e-4` acute tolerance is removed.
+  - `RoomWallStoredOverlap.swift` (new test helper): a 38-digit decimal clip of the stored doubles, plus an exact expansion clip that gives the homogeneous corners.
+  - `RoomWallExactArrangementTests.swift` (new, 2 tests). Containment uses the exact vertices, not a rounded centroid, on a cell whose third vertex is inside the cut by exactly 2^-53. A triple concurrence shares one vertex for all six cut orders, and repeated cuts change nothing.
+  - `RoomNeutralMeshTests.swift`: `testWeldIdentityIsExactBitIdentityWithNegativeZeroFolded` (1 new test). A `-0` copy still welds, and a `nextUp` copy does not.
+  - `RoomWallVolumeProbes.swift` (test probe): Double-filtered side tests with an exact fallback. Occupancy is nil unless the directions agree.
+
+Commands and results (repository root, macOS host, Swift package tests, debug):
+
+- Red control, before the lattice rewrite: the red d = 2^-20 right and acute public-generator witnesses from the partial entry were kept. Their failures are in that entry.
+- Volume suite after the sliver merge: `swift test --filter RoomArchitecturalWallVolumeTests` exit 0, 23 tests, 0 failures (`vol6.log`, not retained). The obtuse neighbor test that failed at 6 assertions before the merge passed.
+- Focused: `swift test --filter 'RoomArchitecturalWall(JoinRegression|Volume)Tests|RoomNeutralMeshTests|RoomNeutralSceneGenerator|RoomWallExactArrangementTests'` exit 0, 66 tests, 0 failures (`focus-final.log`). Per suite: JoinRegression 14, Volume 23, NeutralMesh 7, NeutralSceneGeneratorFailure 10, NeutralSceneGenerator 10, WallExactArrangement 2.
+- Full Core suite, no filter: `swift test` exit 0, 1376 tests, 0 failures, 1227.8 s (`full-core.log`, `full-core.exit`). The previous entry's full run reported 1371. The difference is 5 new tests: 2 matrix tests, 1 weld test, and 2 arrangement tests.
+- Killing mutations, final inventory of 66 tests (`mutation-campaign-final/`, driver `mutate3.py`, one mutation applied at a time, each restored and checked by SHA-256 against pristine copies). The control ran 66 tests with 0 failures and restored byte-identical.
+
+| Mutation | Failures in the 66-test inventory |
+| --- | --- |
+| Side classification with a 1e-9 m tolerance | 49 |
+| Side classification with the HEAD `sideTolerance` of 1e-10 m (`mutation-side-tolerance-1e-10.log`) | 34 (2 unexpected) |
+| Nanometer `PositionKey` for representative merging | 15 |
+| Nanometer `WeldKey` in the neutral mesh | 9 (includes `testWeldIdentityIsExactBitIdentityWithNegativeZeroFolded`) |
+| Rounded crossing-only provenance | 6 |
+| Rounded centroid in `contains` | 1 (`testContainmentUsesExactVerticesNotTheRoundedCentroid`) |
+| Tolerant corner orientation, 1e-12 | 8 |
+| Rounded host-world-neighbor mapping | 1 |
+| Removed conservative realization (sliver merge and world-area check) | 3 |
+| Area tolerance in the overlap classifier, 1e-12 m^2 | 11 |
+| Wrong acute factor (no sqrt 3) in the test oracle | 9 |
+
+  - Earlier campaign (`mutation-campaign-initial/`): the rounded-centroid mutation did not compile, because the compiler could not type-check the expression. Its rewritten form compiled and passed all tests, so it survived until `RoomWallExactArrangementTests` was added. Both results are kept.
+- Structural checks, all run after the final source edits:
+  - `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`scaffold-reconciliation.log`).
+  - `python3 -B Scripts/verify_agent_guides.py`: exit 0, PASS, 9 tracked guides, 0 findings (`agent-guides-reconciliation.log`).
+  - `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: Ran 166 tests, OK (`python-unittest-reconciliation.log`).
+  - `git diff --check`: exit 0 for tracked changes. The three new untracked Swift files were checked with `git diff --no-index --check -- /dev/null <file>`, and printed no whitespace errors.
+- Restored sources: the five production and test files that the campaign mutated match their pristine SHA-256 values (`pristine-sha256.txt`), compared as sorted sets.
+
+Evidence tier: macOS host Swift package tests (XCTest, debug, geometry and occupancy probes), and Python static verifiers. Not Simulator, not physical device, and no unsigned iOS build was run for this round, since the change is Core-internal.
+
+Evidence file note: `full-core.log` and `full-core.exit` in the readiness directory held the earlier partial run's full-suite evidence. This run overwrote them. The earlier entry's counts (1371 tests, 0 failures) stand as written, but the raw files for that run are no longer retained.
+
+Limits:
+
+- Acute area check: the stored area is clipped exactly in 38-digit decimal from the stored doubles. Its comparison with the ideal 60 degree formula uses the bound `16 * 2^-52 / d`. That bound is an analytic estimate of how input rounding moves the overlap, with a factor of 16 margin. It is not a machine-checked interval. The wrong `sqrt 3` factor gives a ratio of 0.577, far outside the bound, and the mutation is killed.
+- Mesh identity: tangent h and separated h + d meshes are asserted equal to the no-opening baseline. Butt and miter controls are checked by geometry assertions (end caps and face intersections), not by byte comparison with HEAD meshes.
+- Vertex identity: arrangement vertices merge only by exact identity. Realized vertices merge only when their rounded Double positions are identical, which the mesh welding requires. The sliver merge is limited to 1 nm.
+- Per-island and local-volume work is not part of this change and remains separate.
+- Timing: the volume suite runs in about 55 s and the join suite in about 16 s in debug.
+- Not run: Simulator, physical device, the unsigned iOS build, and any visual review of the joined walls.

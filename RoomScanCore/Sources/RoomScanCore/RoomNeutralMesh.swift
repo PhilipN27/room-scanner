@@ -116,10 +116,23 @@ public struct RoomNeutralClosedSolidReport: Equatable, Sendable {
 }
 
 public enum RoomNeutralMeshValidator {
+    /// The exact identity of a position: the bit patterns of its coordinates, with negative zero folded into zero. Two
+    /// positions weld only when every coordinate is the same double.
     private struct WeldKey: Hashable {
-        let x: Int64
-        let y: Int64
-        let z: Int64
+        let x: UInt64
+        let y: UInt64
+        let z: UInt64
+
+        init(_ p: SIMD3<Double>) {
+            x = RoomNeutralMeshValidator.canonicalBits(p.x)
+            y = RoomNeutralMeshValidator.canonicalBits(p.y)
+            z = RoomNeutralMeshValidator.canonicalBits(p.z)
+        }
+    }
+
+    /// The bit pattern of a coordinate, with negative zero stored as positive zero.
+    private static func canonicalBits(_ value: Double) -> UInt64 {
+        (value == 0 ? 0 : value).bitPattern
     }
 
     private struct Edge: Hashable {
@@ -134,11 +147,7 @@ public enum RoomNeutralMeshValidator {
         var welded: [Int] = []
         welded.reserveCapacity(mesh.positions.count)
         for p in mesh.positions {
-            let key = WeldKey(
-                x: Int64((p.x * 1e9).rounded()),
-                y: Int64((p.y * 1e9).rounded()),
-                z: Int64((p.z * 1e9).rounded())
-            )
+            let key = WeldKey(p)
             if let id = weldIDs[key] {
                 welded.append(id)
             } else {

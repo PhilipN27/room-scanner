@@ -4,11 +4,13 @@ import XCTest
 
 /// Regression coverage for neighbor voids that overlap a wall by a positive area, and for miter joins
 /// with unequal thicknesses. Scenes use public inputs and the public generators. Expected values come
-/// from the analytic witnesses or from `RoomWallVolumeOracle`, which derives every miter from wall faces.
+/// from the analytic witnesses, from `RoomWallVolumeOracle`, which derives every miter from wall faces, and from
+/// `RoomWallStoredOverlap`, which clips the stored Double geometry in decimal arithmetic.
 final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
     private typealias Fixtures = RoomArchitecturalSceneFixtures
     private typealias Probe = RoomWallVolumeProbes
     private typealias Oracle = RoomWallVolumeOracle
+    private typealias Stored = RoomWallStoredOverlap
 
     /// Wall height of every witness, in meters. Every opening is below it.
     private let wallHeight = 3.0
@@ -19,6 +21,8 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
     /// The sub-tolerance shortfall d = 2^-20 m. A void that starts at h - d overlaps by d^2 / 2 = 2^-41 m^2, which is
     /// below the former 1e-12 m^2 area cutoff.
     private let subToleranceShortfall = 0x1p-20
+    /// The shortfalls of the positive-overlap matrix. Each is a power of two, so d and d^2 / 2 are exact in binary.
+    private let shortfallMatrix: [Double] = [0x1p-20, 0x1p-30, 0x1p-33, 0x1p-34, 0x1p-35, 0x1p-36, 0x1p-40]
     /// The 6 inch thickness of the equal-thickness controls, in meters.
     private let sixInches = 0.1524
     private let root3 = 3.0.squareRoot()
@@ -110,9 +114,18 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
         )
     }
 
-    /// The exact area of the acute overlap: the part of the void's corner triangle on the wall side of the miter.
+    /// The ideal area of the acute overlap: the part of the void's corner triangle on the wall side of the miter. It is
+    /// the exact value for ideal 60 degree geometry. The stored geometry differs from it by the input rounding bounded below.
     private func acuteOverlapArea(_ shortfall: Double) -> Double {
         shortfall * shortfall / (2 * 3.0.squareRoot())
+    }
+
+    /// The relative error that the stored acute area may carry against the ideal formula. The node positions, the frame
+    /// directions, and the offset are doubles with rounding of at most 2^-52 each, and a perturbation of size e moves the
+    /// overlap corner by about e. Dividing by the shortfall d gives a relative area error of order 2^-52 / d. The factor 16
+    /// covers the geometry constants, and the wrong-factor check is far above it: an overlap off by sqrt(3) fails.
+    private func acuteAreaBound(_ shortfall: Double) -> Double {
+        16 * 0x1p-52 / shortfall
     }
 
     /// The acute 60 degree joint. "wall.pa" carries a portal whose void starts `shortfall` before the inner corner.
@@ -140,6 +153,13 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
         return try XCTUnwrap(output.meshes.first { $0.kind == .wall && $0.mesh.name == name }).mesh
     }
 
+    /// Every wall mesh of a scene, from the public generator. A failed solid throws, so the test fails rather than
+    /// skipping a wall.
+    private func generatedWalls(_ scene: RoomArchitecturalScene) throws -> [RoomNeutralMesh] {
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        return output.meshes.filter { $0.kind == .wall }.map(\.mesh)
+    }
+
     private func assertClosed(_ mesh: RoomNeutralMesh, file: StaticString = #filePath, line: UInt = #line) {
         let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
         XCTAssertEqual(report.boundaryEdgeCount, 0, "open edges in \(mesh.name)", file: file, line: line)
@@ -163,6 +183,49 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
                 line: line
             )
         }
+    }
+
+    /// One matrix case. Both walls of the scene generate as closed solids from the public generator, and every witness
+    /// point is outside both of them, so the void stays empty in each wall.
+    private func assertMatrixCase(
+        _ scene: RoomArchitecturalScene,
+        witnesses: [SIMD3<Double>],
+        label: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let walls = try generatedWalls(scene)
+        XCTAssertEqual(walls.map(\.name).sorted(), ["wall.pa", "wall.pb"], label, file: file, line: line)
+        for mesh in walls {
+            assertClosed(mesh, file: file, line: line)
+            for point in witnesses {
+                XCTAssertEqual(
+                    Probe.occupancy(point, in: mesh),
+                    false,
+                    "\(mesh.name) is solid at \(point) (\(label))",
+                    file: file,
+                    line: line
+                )
+            }
+        }
+    }
+
+    /// The stored-geometry acute area must be positive, and within the input-rounding bound of the ideal formula.
+    private func assertStoredAcuteArea(
+        _ stored: Stored.Result,
+        shortfall d: Double,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertGreaterThan(stored.area, 0, "the acute overlap at d = \(d) must have positive area", file: file, line: line)
+        let ratio = Stored.double(stored.area / Stored.decimal(acuteOverlapArea(d)))
+        XCTAssertLessThanOrEqual(
+            abs(ratio - 1),
+            acuteAreaBound(d),
+            "stored acute area ratio \(ratio) at d = \(d) exceeds the input-rounding bound",
+            file: file,
+            line: line
+        )
     }
 
     /// The analytic overlap of an opening's void with a neighbor wall. The area is the exact plan area of
@@ -199,8 +262,9 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
     func testPositiveOverlapOfTwoToMinus35SquareMetersLeavesNeighborEmpty() throws {
         let scene = try rightAngleScene(offset: half - shortfall)
         let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
-        let witness = try overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
-        XCTAssertEqual(witness.area, 0x1p-35, accuracy: 1e-16)
+        let corners = try Stored.exactOverlapCorners(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+        XCTAssertTrue(Stored.exactlyHalfSquare(corners, shortfall: shortfall), "the right-angle overlap is exactly d^2 / 2")
+        let witness = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
         assertUnoccupied(witness.point, in: volumes)
         // The exact point of the derivation: inside wall.pb, inside the void, and clear of both faces.
         assertUnoccupied(SIMD3<Double>(half - shortfall / 2, 1, half - shortfall / 4), in: volumes)
@@ -222,10 +286,10 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
     func testPositiveOverlapAtAcuteJointLeavesNeighborEmpty() throws {
         let scene = try acuteScene(shortfall: shortfall)
         let volumes = try RoomArchitecturalWallVolumes.volumes(for: scene)
-        let witness = try overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
-        XCTAssertGreaterThan(witness.area, 1e-12, "the acute overlap must exceed the plan area tolerance")
-        XCTAssertLessThan(witness.area, 1e-9, "the acute overlap is a sliver")
-        assertUnoccupied(witness.point, in: volumes)
+        let stored = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+        XCTAssertGreaterThan(Stored.double(stored.area), 1e-12, "the acute overlap must exceed the former plan area tolerance")
+        XCTAssertLessThan(Stored.double(stored.area), 1e-9, "the acute overlap is a sliver")
+        assertUnoccupied(stored.point, in: volumes)
         try assertWallsMatchDeclaredGeometry(scene, volumes: volumes)
         try assertOpeningsStayEmpty(in: scene, volumes: volumes)
     }
@@ -236,9 +300,9 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
     func testSubToleranceOverlapThroughPublicGeneratorCutsNeighborExactly() throws {
         let d = subToleranceShortfall
         let scene = try rightAngleScene(offset: half - d)
-        let witness = try overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
-        XCTAssertLessThan(witness.area, 1e-12, "the witness must sit below the former area tolerance")
-        XCTAssertEqual(witness.area / 0x1p-41, 1, accuracy: 1e-6)
+        let corners = try Stored.exactOverlapCorners(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+        XCTAssertTrue(Stored.exactlyHalfSquare(corners, shortfall: d), "the right-angle overlap is exactly d^2 / 2 = 2^-41 m^2")
+        let witness = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
 
         let analytic = SIMD3<Double>(half - d / 2, 1, half - d / 4)
         let neighbor = try generatedWall(scene, "wall.pb")
@@ -254,46 +318,93 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
 
     /// The acute witness through the public generator. The miter plane through the inner corner clips the
     /// overlap triangle, which leaves a right triangle with legs d and d / sqrt(3). Its area is
-    /// d^2 / (2 sqrt(3)) = 2^-35 / sqrt(3) m^2 for the shortfall d = 2^-17. The neighbor must stay closed and empty
-    /// at its analytic witness.
+    /// d^2 / (2 sqrt(3)) = 2^-35 / sqrt(3) m^2 for the shortfall d = 2^-17. The stored geometry is clipped in decimal
+    /// arithmetic, and it must agree with that ideal within the input-rounding bound. The neighbor must stay closed and
+    /// empty at its stored witness.
     func testAcuteOverlapThroughPublicGeneratorLeavesNeighborClosedAndEmpty() throws {
         let scene = try acuteScene(shortfall: shortfall)
-        let witness = try overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
-        XCTAssertEqual(witness.area / acuteOverlapArea(shortfall), 1, accuracy: 1e-6)
+        let stored = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+        assertStoredAcuteArea(stored, shortfall: shortfall)
         let neighbor = try generatedWall(scene, "wall.pb")
         assertClosed(neighbor)
-        XCTAssertEqual(Probe.occupancy(witness.point, in: neighbor), false)
+        XCTAssertEqual(Probe.occupancy(stored.point, in: neighbor), false)
     }
 
     /// The acute sub-tolerance control, d = 2^-20 m. Its overlap is 2^-41 / sqrt(3) m^2, below the former cutoff.
-    /// The 2^-35 acute witness above stays above it, so this control is the one that exercises the cutoff.
+    /// The stored geometry is clipped in decimal arithmetic, so the area is checked against the ideal formula with the
+    /// input-rounding bound, not with a fixed tolerance.
     func testSubToleranceAcuteOverlapThroughPublicGeneratorLeavesNeighborClosedAndEmpty() throws {
         let scene = try acuteScene(shortfall: subToleranceShortfall)
-        let witness = try overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
-        XCTAssertLessThan(witness.area, 1e-12, "the acute witness must sit below the former area tolerance")
-        // The probe clips in floating point, so a 2^-41 m^2 sliver carries about 6e-6 relative rounding. The
-        // analytic area is exact, and the exact classification is checked by the unit test above.
-        XCTAssertEqual(witness.area / acuteOverlapArea(subToleranceShortfall), 1, accuracy: 1e-4)
+        let stored = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+        XCTAssertLessThan(Stored.double(stored.area), 1e-12, "the acute witness must sit below the former area tolerance")
+        assertStoredAcuteArea(stored, shortfall: subToleranceShortfall)
         let neighbor = try generatedWall(scene, "wall.pb")
         assertClosed(neighbor)
-        XCTAssertEqual(Probe.occupancy(witness.point, in: neighbor), false)
+        XCTAssertEqual(Probe.occupancy(stored.point, in: neighbor), false)
+    }
+
+    // MARK: Positive-overlap matrix
+
+    /// Right angle, every shortfall in the matrix. Both walls generate closed through the public generator, which must
+    /// not throw, and the overlap is empty in both. The area is exactly d^2 / 2.
+    func testRightAnglePositiveOverlapMatrixGeneratesClosedWallsEmptyInTheVoid() throws {
+        for d in shortfallMatrix {
+            let scene = try rightAngleScene(offset: half - d)
+            let corners = try Stored.exactOverlapCorners(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+            XCTAssertTrue(Stored.exactlyHalfSquare(corners, shortfall: d), "the right-angle overlap at d = \(d) is exactly d^2 / 2")
+            let witness = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+            let analytic = SIMD3<Double>(half - d / 2, 1, half - d / 4)
+            try assertMatrixCase(scene, witnesses: [analytic, witness.point], label: "right angle, d = \(d)")
+        }
+    }
+
+    /// Acute angle, every shortfall in the matrix. The stored-geometry area agrees with the ideal formula within the
+    /// input-rounding bound, both walls generate closed, and the overlap is empty in both.
+    func testAcutePositiveOverlapMatrixGeneratesClosedWallsEmptyInTheVoid() throws {
+        for d in shortfallMatrix {
+            let scene = try acuteScene(shortfall: d)
+            let stored = try Stored.overlap(of: "opening.pa.void", inWall: "wall.pb", in: scene)
+            assertStoredAcuteArea(stored, shortfall: d)
+            try assertMatrixCase(scene, witnesses: [stored.point], label: "acute, d = \(d)")
+        }
     }
 
     // MARK: Exact positive-area classification
 
-    /// `RoomWallPlanCells.overlaps` decides positive area exactly. A 2^-41 m^2 sliver counts. A shared edge, a
-    /// shared corner, and a 2^-41 m gap do not. The answer does not depend on argument order.
+    /// `RoomWallExactSign.overlaps` decides positive area exactly. A 2^-41 m^2 sliver counts, and so does a contained
+    /// triangle or sliver. A shared edge, a shared corner, a 2^-41 m gap, a contained point, and a contained segment do
+    /// not. The answer does not depend on argument order.
     func testOverlapClassificationIsExactForSubToleranceSliversAndZeroAreaContact() {
-        let unit: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)]
-        func shifted(_ dx: Double, _ dy: Double) -> [SIMD2<Double>] {
-            unit.map { SIMD2($0.x + dx, $0.y + dy) }
+        func polygon(_ corners: [(Double, Double)]) -> [RoomWallExactPoint] {
+            corners.map { RoomWallExactPoint(u: $0.0, v: $0.1) }
         }
-        XCTAssertTrue(RoomWallPlanCells.overlaps(unit, shifted(1 - 0x1p-41, 0)), "a 2^-41 m^2 sliver is positive area")
-        XCTAssertTrue(RoomWallPlanCells.overlaps(shifted(1 - 0x1p-41, 0), unit), "the sliver is symmetric")
-        XCTAssertTrue(RoomWallPlanCells.overlaps(unit, shifted(0.25, 0.25)), "a contained overlap is positive area")
-        XCTAssertFalse(RoomWallPlanCells.overlaps(unit, shifted(1, 0)), "a shared edge has zero area")
-        XCTAssertFalse(RoomWallPlanCells.overlaps(unit, shifted(1, 1)), "a shared corner has zero area")
-        XCTAssertFalse(RoomWallPlanCells.overlaps(unit, shifted(1 + 0x1p-41, 0)), "a gap is not an overlap")
+        let unit: [(Double, Double)] = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        func shifted(_ dx: Double, _ dy: Double) -> [RoomWallExactPoint] {
+            polygon(unit.map { ($0.0 + dx, $0.1 + dy) })
+        }
+        let square = polygon(unit)
+        XCTAssertTrue(RoomWallExactSign.overlaps(square, shifted(1 - 0x1p-41, 0)), "a 2^-41 m^2 sliver is positive area")
+        XCTAssertTrue(RoomWallExactSign.overlaps(shifted(1 - 0x1p-41, 0), square), "the sliver is symmetric")
+        XCTAssertTrue(RoomWallExactSign.overlaps(square, shifted(0.25, 0.25)), "a contained overlap is positive area")
+        XCTAssertTrue(
+            RoomWallExactSign.overlaps(square, polygon([(0.25, 0.25), (0.5, 0.25), (0.25, 0.5)])),
+            "a contained triangle is positive area"
+        )
+        XCTAssertTrue(
+            RoomWallExactSign.overlaps(square, polygon([(0, 0), (0x1p-20, 0), (0, 0x1p-20)])),
+            "a contained sliver at a corner is positive area"
+        )
+        XCTAssertFalse(RoomWallExactSign.overlaps(square, shifted(1, 0)), "a shared edge has zero area")
+        XCTAssertFalse(RoomWallExactSign.overlaps(square, shifted(1, 1)), "a shared corner has zero area")
+        XCTAssertFalse(RoomWallExactSign.overlaps(square, shifted(1 + 0x1p-41, 0)), "a gap is not an overlap")
+        XCTAssertFalse(
+            RoomWallExactSign.overlaps(square, polygon([(0.25, 0.25), (0.25, 0.25), (0.25, 0.25)])),
+            "a contained point has zero area"
+        )
+        XCTAssertFalse(
+            RoomWallExactSign.overlaps(square, polygon([(0.25, 0.5), (0.75, 0.5), (0.5, 0.5)])),
+            "a contained line segment has zero area"
+        )
     }
 
     // MARK: Near-miter offsets

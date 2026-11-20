@@ -290,8 +290,24 @@ enum RoomWallVolumeProbes {
         return values
     }
 
-    /// Number of mesh triangles a ray from `origin` crosses for t > 0 (Moller-Trumbore).
-    static func hitCount(from origin: SIMD3<Double>, along direction: SIMD3<Double>, in mesh: RoomNeutralMesh) -> Int {
+    /// Number of mesh triangles that a ray from `origin` crosses for t > 0, decided exactly. A triangle is crossed when
+    /// the ray line passes through its interior, which the signs of three Pluecker side products decide, and when the
+    /// crossing lies ahead of the origin, which an exact plane sign decides. A side product that lies clear of its rounding
+    /// bound takes its sign from doubles, and exact expansions decide the rest. Nil when a side or plane sign is exactly
+    /// zero: the ray then meets an edge, a vertex, or a plane, and the count is not decided. No determinant cutoff is used.
+    static func hitCount(from origin: SIMD3<Double>, along direction: SIMD3<Double>, in mesh: RoomNeutralMesh) -> Int? {
+        typealias Exact = RoomClearanceExactArithmetic
+        let moment = vectorCross(origin, direction)
+        let originScale = vectorLength(origin) * vectorLength(direction)
+        let directionLength = vectorLength(direction)
+        func side(_ p: SIMD3<Double>, _ q: SIMD3<Double>) -> Int {
+            let edge = q - p
+            let value = vectorDot(direction, vectorCross(p, q)) + vectorDot(edge, moment)
+            let bound = 1e-13 * (directionLength * vectorLength(p) * vectorLength(q) + vectorLength(edge) * originScale)
+            if value > bound { return 1 }
+            if value < -bound { return -1 }
+            return exactSide(p, q, origin: origin, direction: direction)
+        }
         var count = 0
         var index = 0
         while index + 2 < mesh.indices.count {
@@ -299,28 +315,91 @@ enum RoomWallVolumeProbes {
             let b = mesh.positions[Int(mesh.indices[index + 1])]
             let c = mesh.positions[Int(mesh.indices[index + 2])]
             index += 3
-            let edge1 = b - a
-            let edge2 = c - a
-            let p = cross(direction, edge2)
-            let determinant = dot(edge1, p)
-            guard abs(determinant) > 1e-14 else { continue }
-            let inverse = 1 / determinant
-            let s = origin - a
-            let barycentricU = dot(s, p) * inverse
-            guard barycentricU >= 0, barycentricU <= 1 else { continue }
-            let q = cross(s, edge1)
-            let barycentricV = dot(direction, q) * inverse
-            guard barycentricV >= 0, barycentricU + barycentricV <= 1 else { continue }
-            // A point can sit a few 1e-13 m from a face after bisection, so the test is t > 0, not t > eps.
-            if dot(edge2, q) * inverse > 0 { count += 1 }
+            let ab = side(a, b)
+            let bc = side(b, c)
+            let ca = side(c, a)
+            let positive = ab > 0 || bc > 0 || ca > 0
+            let negative = ab < 0 || bc < 0 || ca < 0
+            if positive && negative { continue }
+            if ab == 0 || bc == 0 || ca == 0 { return nil }
+            let va = ExactVector(a)
+            let normal = (ExactVector(b) - va).cross(ExactVector(c) - va)
+            let facing = Exact.sign(normal.dot(ExactVector(direction)))
+            let planeSide = Exact.sign(normal.dot(va - ExactVector(origin)))
+            guard facing != 0, planeSide != 0 else { return nil }
+            if facing == planeSide { count += 1 }
         }
         return count
     }
 
-    /// True or false when both directions agree, nil when they disagree.
+    /// The exact sign of the Pluecker side product of the ray line against the directed edge from `p` to `q`.
+    private static func exactSide(_ p: SIMD3<Double>, _ q: SIMD3<Double>, origin: SIMD3<Double>, direction: SIMD3<Double>) -> Int {
+        typealias Exact = RoomClearanceExactArithmetic
+        let ray = ExactVector(direction)
+        let moment = ExactVector(origin).cross(ray)
+        let start = ExactVector(p)
+        let end = ExactVector(q)
+        return Exact.sign(Exact.sum(ray.dot(start.cross(end)), (end - start).dot(moment)))
+    }
+
+    private static func vectorDot(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        (a * b).sum()
+    }
+
+    private static func vectorCross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+        SIMD3<Double>(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    }
+
+    private static func vectorLength(_ a: SIMD3<Double>) -> Double {
+        vectorDot(a, a).squareRoot()
+    }
+
+    /// True or false when both directions decide the same parity. Nil when either direction is undecided or they disagree.
     static func occupancy(_ point: SIMD3<Double>, in mesh: RoomNeutralMesh) -> Bool? {
-        let parities = directions.map { hitCount(from: point, along: $0, in: mesh) % 2 == 1 }
-        return parities[0] == parities[1] ? parities[0] : nil
+        let parities = directions.map { hitCount(from: point, along: $0, in: mesh).map { $0 % 2 == 1 } }
+        guard let first = parities[0], parities[1] == first else { return nil }
+        return first
+    }
+
+    /// Exact three-vectors, so the side and plane signs above never round.
+    private struct ExactVector {
+        typealias Exact = RoomClearanceExactArithmetic
+
+        let x: Exact.Expansion
+        let y: Exact.Expansion
+        let z: Exact.Expansion
+
+        init(_ vector: SIMD3<Double>) {
+            x = Exact.expansion(vector.x)
+            y = Exact.expansion(vector.y)
+            z = Exact.expansion(vector.z)
+        }
+
+        init(x: Exact.Expansion, y: Exact.Expansion, z: Exact.Expansion) {
+            self.x = x
+            self.y = y
+            self.z = z
+        }
+
+        static func - (lhs: ExactVector, rhs: ExactVector) -> ExactVector {
+            ExactVector(
+                x: Exact.difference(lhs.x, rhs.x),
+                y: Exact.difference(lhs.y, rhs.y),
+                z: Exact.difference(lhs.z, rhs.z)
+            )
+        }
+
+        func cross(_ other: ExactVector) -> ExactVector {
+            ExactVector(
+                x: Exact.difference(Exact.product(y, other.z), Exact.product(z, other.y)),
+                y: Exact.difference(Exact.product(z, other.x), Exact.product(x, other.z)),
+                z: Exact.difference(Exact.product(x, other.y), Exact.product(y, other.x))
+            )
+        }
+
+        func dot(_ other: ExactVector) -> Exact.Expansion {
+            Exact.sum(Exact.sum(Exact.product(x, other.x), Exact.product(y, other.y)), Exact.product(z, other.z))
+        }
     }
 
     /// Coordinates where occupancy changes along the line from `lower` to `upper`, each bisected to

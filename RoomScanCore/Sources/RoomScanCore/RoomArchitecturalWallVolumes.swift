@@ -237,12 +237,14 @@ public enum RoomArchitecturalWallVolumes {
         let name = wall.id.rawValue
         let ownCuts = try validatedCuts(openings, wall: wall, placement: placement)
         // Only voids that reach this wall are cut into it, so an unrelated opening never changes its solid.
+        let outline = placement.exactPlan
+        let top = RoomClearanceExactArithmetic.expansion(placement.height)
         let neighborCuts = voids
             .filter { $0.hostID != wall.id }
             .sorted { $0.opening.id < $1.opening.id }
             .map { $0.cut(in: placement) }
-            .filter { $0.h1 > RoomArchitecturalPlanGeometry.lengthTolerance && $0.h0 < placement.height - RoomArchitecturalPlanGeometry.lengthTolerance }
-            .filter { RoomWallPlanCells.overlaps(placement.plan, $0.plan) }
+            .filter { RoomClearanceExactArithmetic.sign($0.h1) > 0 && RoomWallExactSign.compare($0.h0, top) < 0 }
+            .filter { RoomWallExactSign.overlaps(outline, $0.plan) }
         let solid = try RoomArchitecturalWallLattice(name: name, placement: placement)
             .build(cuts: ownCuts + neighborCuts)
 
@@ -329,12 +331,23 @@ public enum RoomArchitecturalWallVolumes {
     }
 }
 
-/// The solid one hosted opening removes from its host wall, given by the eight corners of its box in
-/// the host's frame. Its cut in any wall is the convex plan outline of those corners in that wall.
+/// The solid one hosted opening removes from its host wall. Its eight corners are stored exactly, as (u, v, h) in the host's
+/// frame, so the cut in any wall is the exact convex plan outline of those corners in that wall.
 struct RoomWallVoid {
+    typealias Exact = RoomClearanceExactArithmetic
+
+    /// One corner of the box in the host's frame, with exact coordinates.
+    struct Corner {
+        let u: Exact.Expansion
+        let v: Exact.Expansion
+        let h: Exact.Expansion
+    }
+
     let opening: RoomWallOpening
     let hostID: RoomArchitecturalIdentifier
-    let corners: [SIMD3<Double>]
+    /// The host's frame, in which the corners are stored.
+    let host: RoomWallPlacement
+    let corners: [Corner]
 
     init(opening: RoomWallOpening, host: RoomWallPlacement) throws {
         let values = [
@@ -348,48 +361,74 @@ struct RoomWallVoid {
         }
         self.opening = opening
         hostID = opening.hostWallID
-        let us = [opening.startOffsetMeters, opening.startOffsetMeters + opening.widthMeters]
-        let vs = [-host.halfThickness, host.halfThickness]
-        let hs = [opening.sillHeightMeters, opening.headHeightMeters]
-        var corners: [SIMD3<Double>] = []
-        for u in us {
-            for v in vs {
-                for h in hs {
-                    corners.append(host.point(u: u, v: v, h: h))
+        self.host = host
+        let start = Exact.expansion(opening.startOffsetMeters)
+        let end = Exact.sum(start, Exact.expansion(opening.widthMeters))
+        let sides = [Exact.expansion(-host.halfThickness), Exact.expansion(host.halfThickness)]
+        let levels = [Exact.expansion(opening.sillHeightMeters), Exact.expansion(opening.headHeightMeters)]
+        var corners: [Corner] = []
+        for u in [start, end] {
+            for v in sides {
+                for h in levels {
+                    corners.append(Corner(u: u, v: v, h: h))
                 }
             }
         }
         self.corners = corners
     }
 
-    /// The cut this void makes in `placement`'s wall: its plan outline and its height range.
+    /// The cut this void makes in `placement`'s wall: its exact plan outline and its exact height range.
     func cut(in placement: RoomWallPlacement) -> RoomWallVolumeCut {
-        let local = corners.map { placement.local($0) }
-        let plan = RoomWallPlanCells.convexHull(local.map { SIMD2<Double>($0.x, $0.y) })
-        let heights = local.map(\.z)
+        let local = corners.map { localPoint($0, in: placement) }
+        let heights = local.map(\.height)
         return RoomWallVolumeCut(
             name: opening.id.rawValue,
-            plan: plan,
-            h0: heights.min() ?? 0,
-            h1: heights.max() ?? 0
+            plan: RoomWallExactSign.convexHull(local.map(\.plan)),
+            h0: heights.min { RoomWallExactSign.compare($0, $1) < 0 } ?? [],
+            h1: heights.max { RoomWallExactSign.compare($0, $1) < 0 } ?? []
         )
+    }
+
+    /// The exact plan point and height of a host corner in the frame of `placement`. The host maps a corner to the world as
+    /// `origin + along * u + left * v + up * h`, and the placement maps the world back. Both maps are exact.
+    private func localPoint(
+        _ corner: Corner,
+        in placement: RoomWallPlacement
+    ) -> (plan: RoomWallExactPoint, height: Exact.Expansion) {
+        func e(_ value: Double) -> Exact.Expansion {
+            Exact.expansion(value)
+        }
+        let worldX = Exact.sum(
+            Exact.sum(e(host.origin.x), Exact.product(e(host.along.x), corner.u)),
+            Exact.product(e(host.left.x), corner.v)
+        )
+        let worldZ = Exact.sum(
+            Exact.sum(e(host.origin.z), Exact.product(e(host.along.z), corner.u)),
+            Exact.product(e(host.left.z), corner.v)
+        )
+        let worldY = Exact.sum(e(host.origin.y), corner.h)
+        let dx = Exact.difference(worldX, e(placement.origin.x))
+        let dz = Exact.difference(worldZ, e(placement.origin.z))
+        let along = Exact.sum(Exact.product(dx, e(placement.along.x)), Exact.product(dz, e(placement.along.z)))
+        let across = Exact.sum(Exact.product(dx, e(placement.left.x)), Exact.product(dz, e(placement.left.z)))
+        return (RoomWallExactPoint(x: along, z: across), Exact.difference(worldY, e(placement.origin.y)))
     }
 
     /// The cut of an own opening in its host's frame: the full thickness between sill and head.
     static func ownCut(_ opening: RoomWallOpening, in placement: RoomWallPlacement) -> RoomWallVolumeCut {
-        let start = opening.startOffsetMeters
-        let end = start + opening.widthMeters
+        let start = Exact.expansion(opening.startOffsetMeters)
+        let end = Exact.sum(start, Exact.expansion(opening.widthMeters))
         let half = placement.halfThickness
         return RoomWallVolumeCut(
             name: opening.id.rawValue,
             plan: [
-                SIMD2<Double>(start, -half),
-                SIMD2<Double>(end, -half),
-                SIMD2<Double>(end, half),
-                SIMD2<Double>(start, half)
+                RoomWallExactPoint(x: start, z: Exact.expansion(-half)),
+                RoomWallExactPoint(x: end, z: Exact.expansion(-half)),
+                RoomWallExactPoint(x: end, z: Exact.expansion(half)),
+                RoomWallExactPoint(x: start, z: Exact.expansion(half))
             ],
-            h0: opening.sillHeightMeters,
-            h1: min(opening.headHeightMeters, placement.height)
+            h0: Exact.expansion(opening.sillHeightMeters),
+            h1: Exact.expansion(min(opening.headHeightMeters, placement.height))
         )
     }
 }

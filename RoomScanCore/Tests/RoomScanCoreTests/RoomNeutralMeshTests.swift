@@ -73,6 +73,30 @@ final class RoomNeutralMeshTests: XCTestCase {
         XCTAssertEqual(a.digest, b.digest)
         XCTAssertEqual(a.digest.count, 64)
     }
+
+    /// Welding is exact bit identity. Negative zero is the same position as zero, so a copy written as -0 still welds. A copy
+    /// moved by one ulp is a distinct position, however small the step, so its faces no longer close.
+    func testWeldIdentityIsExactBitIdentityWithNegativeZeroFolded() throws {
+        let box = try RoomNeutralMeshBuilder.box(
+            name: "box.weld",
+            materialSlot: 0,
+            min: SIMD3<Double>(0, 0, 0),
+            max: SIMD3<Double>(1, 1, 1)
+        )
+        XCTAssertTrue(RoomNeutralMeshValidator.closedSolidReport(box).isClosedManifold)
+
+        var signedZero = box
+        let zero = try XCTUnwrap(signedZero.positions.firstIndex { $0.x == 0 })
+        signedZero.positions[zero].x = -0.0
+        XCTAssertTrue(RoomNeutralMeshValidator.closedSolidReport(signedZero).isClosedManifold)
+
+        var displaced = box
+        let corner = try XCTUnwrap(displaced.positions.firstIndex { $0.x == 1 })
+        displaced.positions[corner].x = (1.0).nextUp
+        let report = RoomNeutralMeshValidator.closedSolidReport(displaced)
+        XCTAssertFalse(report.isClosedManifold)
+        XCTAssertGreaterThan(report.boundaryEdgeCount, 0)
+    }
 }
 
 /// Mutation controls: deliberately break a valid mesh so the closed-solid checks can be proven.

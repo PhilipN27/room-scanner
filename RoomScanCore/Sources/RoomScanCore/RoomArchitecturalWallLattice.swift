@@ -1,15 +1,15 @@
 import Foundation
 
-/// A convex region removed from one wall between two heights. The plan outline is in the wall's
-/// `(u, v)` coordinates: `u` runs along the centerline from the start node, and `v` runs across the
-/// thickness toward the left face. A hosted opening removes the full thickness. An opening on a
-/// neighboring wall removes whatever part of this wall its void reaches, at any angle.
+/// A convex region removed from one wall between two heights. Its plan is exact, in the wall's `(u, v)` coordinates: `u`
+/// runs along the centerline from the start node, and `v` runs across the thickness toward the left face. A hosted opening
+/// removes the full thickness. An opening on a neighboring wall removes whatever part of this wall its void reaches.
 struct RoomWallVolumeCut {
     let name: String
-    /// Convex corners, counterclockwise.
-    let plan: [SIMD2<Double>]
-    let h0: Double
-    let h1: Double
+    /// Exact convex corners, counterclockwise.
+    let plan: [RoomWallExactPoint]
+    /// The exact height range, in meters above the base.
+    let h0: RoomWallExactPoint.Expansion
+    let h1: RoomWallExactPoint.Expansion
 }
 
 /// One wall's solid, with the volume of the cells that make it.
@@ -19,65 +19,219 @@ struct RoomWallSolid {
     let volume: Double
 }
 
+extension RoomWallPlacement {
+    /// The exact outline, counterclockwise. Each end cut is the line `u = offset + slope * v`, evaluated exactly on the
+    /// stored doubles, so no corner is rounded before the arrangement is built.
+    var exactPlan: [RoomWallExactPoint] {
+        typealias Exact = RoomClearanceExactArithmetic
+        func corner(_ cut: RoomWallEndCut, v: Double) -> RoomWallExactPoint {
+            let u = Exact.sum(Exact.expansion(cut.offset), Exact.product(Exact.expansion(cut.slope), Exact.expansion(v)))
+            return RoomWallExactPoint(x: u, z: Exact.expansion(v))
+        }
+        return [
+            corner(startCut, v: -halfThickness),
+            corner(endCut, v: -halfThickness),
+            corner(endCut, v: halfThickness),
+            corner(startCut, v: halfThickness)
+        ]
+    }
+}
+
 /// Builds one wall's solid from plan cells stacked between height levels.
 ///
-/// The wall outline and every cut edge divide the plan into convex cells, and the heights of every
-/// cut divide the wall into slabs. A cell and slab is either solid or removed. Each face between a
-/// solid and an empty block becomes one planar polygon, so neighbors share whole edges and the
-/// surface is closed by construction. The two outer sides of the outline are the wall faces. Every
-/// other face is a wall end, top, bottom, sill, header, reveal, or the face of a notch.
+/// The wall outline and every cut edge divide the plan into convex cells, and the heights of every cut divide the wall into
+/// slabs. Every decision is exact: a cell is inside a cut or outside it, a slab is inside a cut or outside it, and a face
+/// lies on a side of the outline. Each cell and slab is either solid or removed.
+///
+/// Realization comes last. Each arrangement vertex is rounded once. Vertices that round to one world position become one
+/// realized vertex, so the mesh emits each position once. A cell that cannot be triangulated with area in world is removed,
+/// which enlarges the void and never refills it. Each face between a solid and an empty block becomes one planar polygon over
+/// realized vertices, so neighbors share whole edges and the surface is closed by construction.
 struct RoomArchitecturalWallLattice {
     let name: String
     let placement: RoomWallPlacement
 
+    private typealias Exact = RoomClearanceExactArithmetic
+    private typealias Expansion = Exact.Expansion
+
+    /// One corner of a realized cell, with the arrangement edge that leaves it.
+    private struct Corner {
+        let vertex: Int
+        let start: Int
+        let end: Int
+    }
+
     private struct EdgeUse {
         let cell: Int
-        let start: SIMD2<Double>
-        let end: SIMD2<Double>
+        /// The arrangement vertices of this cell's edge. Exact tests read these.
+        let start: Int
+        let end: Int
+        /// The realized vertices of this edge. The mesh uses these.
+        let from: Int
+        let to: Int
+        /// Unit direction of the edge in `(u, v)`.
+        let unit: SIMD2<Double>
         /// Unit normal in `(u, v)` that points out of `cell` across this edge.
         let outward: SIMD2<Double>
     }
 
-    func build(cuts: [RoomWallVolumeCut]) throws -> RoomWallSolid {
-        let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
-        let cells = RoomWallPlanCells.arrange(
-            boundary: placement.plan,
-            lines: cuts.flatMap { RoomWallPlanCells.edges(of: $0.plan) }
-        )
-        let heights = Self.grid(0, placement.height, cuts.flatMap { [$0.h0, $0.h1] }, tolerance: tolerance)
-        let rows = heights.count - 1
-        let centroids = cells.map(RoomWallPlanCells.centroid)
+    /// An undirected edge between two realized vertices.
+    private struct EdgeKey: Hashable {
+        let low: Int
+        let high: Int
 
-        // A cell is inside a cut or outside it entirely, because every cut edge is a cell edge.
-        let remaining: [[Bool]] = cells.indices.map { cell in
-            (0..<rows).map { row in
-                let middle = (heights[row] + heights[row + 1]) / 2
-                return !cuts.contains { cut in
-                    middle > cut.h0 && middle < cut.h1 && RoomWallPlanCells.contains(cut.plan, centroids[cell])
+        init(_ a: Int, _ b: Int) {
+            low = min(a, b)
+            high = max(a, b)
+        }
+    }
+
+    /// The bit identity of a rounded world position, with negative zero folded into zero.
+    private struct PositionKey: Hashable {
+        let x: UInt64
+        let z: UInt64
+
+        init(_ position: SIMD2<Double>) {
+            x = (position.x == 0 ? 0 : position.x).bitPattern
+            z = (position.y == 0 ? 0 : position.y).bitPattern
+        }
+    }
+
+    func build(cuts: [RoomWallVolumeCut]) throws -> RoomWallSolid {
+        let outline = placement.exactPlan
+        var arrangement = RoomWallArrangement()
+        guard let root = arrangement.cell(outline) else {
+            throw RoomWallVolumeError.degenerateWall(wall: name)
+        }
+        var cells = [root]
+        var cutCells: [RoomWallArrangement.Cell?] = []
+        for cut in cuts {
+            let cutCell = arrangement.cell(cut.plan)
+            cutCells.append(cutCell)
+            for edge in cutCell?.edges ?? [] {
+                cells = cells.flatMap { arrangement.split($0, by: edge) }
+            }
+        }
+        let plan = arrangement
+
+        // Heights: every cut bound, clamped to the wall, in exact order. Adjacent levels that round to one double form no slab.
+        let top = Exact.expansion(placement.height)
+        var levels: [Expansion] = [[], top]
+        for cut in cuts {
+            levels.append(Self.clamp(cut.h0, top: top))
+            levels.append(Self.clamp(cut.h1, top: top))
+        }
+        levels = Self.sortedDistinct(levels)
+
+        // Exact world-to-plan mapping of the wall frame, expanded once.
+        let ox = Exact.expansion(placement.origin.x)
+        let oz = Exact.expansion(placement.origin.z)
+        let ax = Exact.expansion(placement.along.x)
+        let az = Exact.expansion(placement.along.z)
+        let lx = Exact.expansion(placement.left.x)
+        let lz = Exact.expansion(placement.left.z)
+        // Each exact point rounds once per coordinate: world x and z are the exact rational `(o * w + a * x + l * z) / w`.
+        func world(_ point: RoomWallExactPoint) -> SIMD2<Double> {
+            let x = Exact.sum(Exact.sum(Exact.product(ox, point.w), Exact.product(ax, point.x)), Exact.product(lx, point.z))
+            let z = Exact.sum(Exact.sum(Exact.product(oz, point.w), Exact.product(az, point.x)), Exact.product(lz, point.z))
+            return SIMD2(RoomWallExactSign.roundedQuotient(x, point.w), RoomWallExactSign.roundedQuotient(z, point.w))
+        }
+        func planPoint(_ point: RoomWallExactPoint) -> SIMD2<Double> {
+            SIMD2(RoomWallExactSign.roundedQuotient(point.x, point.w), RoomWallExactSign.roundedQuotient(point.z, point.w))
+        }
+        let worldXZ = plan.points.map(world)
+        let planUV = plan.points.map(planPoint)
+
+        // The rounded height of every level, once per level. Rounding never moves a level down.
+        let baseY = Exact.expansion(placement.origin.y)
+        var heights: [Double] = []
+        for level in levels {
+            heights.append(max(Exact.rounded(Exact.sum(baseY, level)), heights.last ?? -.infinity))
+        }
+        // A slab is the pair of adjacent levels that round to distinct heights.
+        let slabLows = levels.indices.dropLast().filter { heights[$0] < heights[$0 + 1] }
+        guard !slabLows.isEmpty else {
+            throw RoomWallVolumeError.wallConsumedByOpenings(wall: name)
+        }
+
+        // A slab is inside a cut when its exact midpoint lies strictly between the cut's exact bounds.
+        let two = Exact.expansion(2)
+        func covers(_ cut: RoomWallVolumeCut, slabLow: Int) -> Bool {
+            let twice = Exact.sum(levels[slabLow], levels[slabLow + 1])
+            let above = Exact.sign(Exact.difference(twice, Exact.product(cut.h0, two))) > 0
+            let below = Exact.sign(Exact.difference(Exact.product(cut.h1, two), twice)) > 0
+            return above && below
+        }
+        // A cell is inside a cut or outside it entirely, because every cut edge is a line of the arrangement.
+        var remaining: [[Bool]] = cells.indices.map { cellIndex in
+            slabLows.map { slabLow in
+                !cuts.indices.contains { cutIndex in
+                    guard let cutCell = cutCells[cutIndex], covers(cuts[cutIndex], slabLow: slabLow) else { return false }
+                    return plan.contains(cells[cellIndex], polygon: cutCell.vertices)
                 }
             }
+        }
+
+        // Realization. Arrangement vertices that round to one world position are one realized vertex. The first such
+        // vertex represents the rest, so every face that uses the position uses the same rounded value.
+        var representative = Self.representatives(worldXZ)
+        var forced = Set<Int>()
+        var runs = cells.map { Self.realizedCorners(of: $0, representative: representative) }
+        var triangulations = runs.map { Self.realizedTriangles($0.map(\.vertex), plan: plan, worldXZ: worldXZ) }
+        // Rounding can flatten or reverse a cell that still has area. A corner that sits within a nanometer of its predecessor
+        // then merges into it, for every cell at once, so the cells keep sharing corners. A cell that stays flat is removed.
+        while let index = triangulations.indices.first(where: { triangulations[$0] == nil && !forced.contains($0) }) {
+            if runs[index].count >= 4, let merge = Self.sliverMerge(runs[index], worldXZ: worldXZ) {
+                for vertex in representative.indices where representative[vertex] == merge.from {
+                    representative[vertex] = merge.into
+                }
+                runs = cells.map { Self.realizedCorners(of: $0, representative: representative) }
+                triangulations = runs.map { Self.realizedTriangles($0.map(\.vertex), plan: plan, worldXZ: worldXZ) }
+            } else {
+                forced.insert(index)
+            }
+        }
+        let realized = runs.map { $0.map(\.vertex) }
+        // A removed cell enlarges the void and never refills it.
+        let collapsed = cells.indices.map { triangulations[$0] == nil || forced.contains($0) }
+        for index in cells.indices where collapsed[index] {
+            remaining[index] = remaining[index].map { _ in false }
         }
         guard remaining.contains(where: { $0.contains(true) }) else {
             throw RoomWallVolumeError.wallConsumedByOpenings(wall: name)
         }
 
-        // Every plan edge is used by one cell on the outline, or by two cells that meet inside it.
-        var edgeOrder: [RoomWallPlanCells.EdgeKey] = []
-        var edgeUses: [RoomWallPlanCells.EdgeKey: [EdgeUse]] = [:]
-        for (cellIndex, cell) in cells.enumerated() {
-            for (a, b) in RoomWallPlanCells.edges(of: cell) {
-                let direction = b - a
-                let length = (direction * direction).sum().squareRoot()
-                let key = RoomWallPlanCells.EdgeKey(a, b)
+        // Every realized edge of a kept cell is used by one kept cell on the outline or beside a removed cell, or by two kept
+        // cells that meet inside it. Removed cells own no faces, but their edges are recorded so a reveal beside them is valid.
+        var edgeOrder: [EdgeKey] = []
+        var edgeUses: [EdgeKey: [EdgeUse]] = [:]
+        var collapsedEdges: Set<EdgeKey> = []
+        for (cellIndex, run) in runs.enumerated() {
+            for index in run.indices {
+                let corner = run[index]
+                let next = run[(index + 1) % run.count]
+                let key = EdgeKey(corner.vertex, next.vertex)
+                guard !collapsed[cellIndex] else {
+                    collapsedEdges.insert(key)
+                    continue
+                }
                 if edgeUses[key] == nil {
                     edgeOrder.append(key)
                 }
+                let unit = Self.unitDirection(
+                    planUV[next.vertex] - planUV[corner.vertex],
+                    start: plan.points[corner.start],
+                    end: plan.points[corner.end]
+                )
                 edgeUses[key, default: []].append(
                     EdgeUse(
                         cell: cellIndex,
-                        start: a,
-                        end: b,
-                        outward: SIMD2<Double>(direction.y, -direction.x) / length
+                        start: corner.start,
+                        end: corner.end,
+                        from: corner.vertex,
+                        to: next.vertex,
+                        unit: unit,
+                        outward: SIMD2<Double>(unit.y, -unit.x)
                     )
                 )
             }
@@ -88,41 +242,49 @@ struct RoomArchitecturalWallLattice {
                 throw RoomWallVolumeError.solidVerificationFailed(wall: name)
             }
             if uses.count == 1 {
-                let mid = (uses[0].start + uses[0].end) / 2
-                guard RoomWallPlanCells.isOnBoundary(mid, of: placement.plan) else {
+                let use = uses[0]
+                let onOutline = Self.lies(plan.points[use.start], plan.points[use.end], onOutline: outline)
+                guard onOutline || collapsedEdges.contains(key) else {
                     throw RoomWallVolumeError.solidVerificationFailed(wall: name)
                 }
             }
         }
 
+        // Volume: each remaining cell, times each remaining slab, from the realized positions the mesh uses.
         var volume = 0.0
-        for (cellIndex, cell) in cells.enumerated() {
-            let area = RoomWallPlanCells.area(cell)
-            for row in 0..<rows where remaining[cellIndex][row] {
-                volume += area * (heights[row + 1] - heights[row])
+        for cellIndex in cells.indices where !collapsed[cellIndex] {
+            var height = 0.0
+            for (slab, slabLow) in slabLows.enumerated() where remaining[cellIndex][slab] {
+                height += heights[slabLow + 1] - heights[slabLow]
             }
+            guard height > 0 else { continue }
+            volume += Self.area(realized[cellIndex], worldXZ: worldXZ) * height
         }
 
         var builder = RoomArchitecturalWallMeshBuilder()
         let up = SIMD3<Double>(0, 1, 0)
         let half = placement.halfThickness
-        func world(_ point: SIMD2<Double>, _ height: Double) -> SIMD3<Double> {
-            placement.point(u: point.x, v: point.y, h: height)
+        func position(_ vertex: Int, _ height: Double) -> SIMD3<Double> {
+            SIMD3(worldXZ[vertex].x, height, worldXZ[vertex].y)
         }
         func worldDirection(_ plan: SIMD2<Double>) -> SIMD3<Double> {
             placement.along * plan.x + placement.left * plan.y
         }
+        // Boundary `b` is the bottom of slab `b`, or the top of the slab before it.
+        func boundaryHeight(_ boundary: Int) -> Double {
+            boundary == 0 ? heights[slabLows[0]] : heights[slabLows[boundary - 1] + 1]
+        }
 
         // Tops and bottoms: every cell face where the solid changes between two levels.
-        for (cellIndex, cell) in cells.enumerated() {
-            let triangles = RoomWallPlanCells.triangulate(cell)
-            for level in 0...rows {
-                let below = level > 0 && remaining[cellIndex][level - 1]
-                let above = level < rows && remaining[cellIndex][level]
+        for cellIndex in cells.indices where !collapsed[cellIndex] {
+            guard let triangles = triangulations[cellIndex] else { continue }
+            for boundary in 0...slabLows.count {
+                let below = boundary > 0 && remaining[cellIndex][boundary - 1]
+                let above = boundary < slabLows.count && remaining[cellIndex][boundary]
                 guard below != above else { continue }
                 builder.addPolygon(
                     .edge,
-                    cell.map { world($0, heights[level]) },
+                    realized[cellIndex].map { position($0, boundaryHeight(boundary)) },
                     triangles: triangles,
                     normal: below ? up : -up,
                     uAxis: placement.along,
@@ -131,33 +293,32 @@ struct RoomArchitecturalWallLattice {
             }
         }
 
-        // Walls, ends, and reveals: each plan edge, for each slab where the solid changes across it.
+        // Walls, ends, and reveals: each realized edge, for each slab where the solid changes across it.
         for key in edgeOrder {
             let uses = edgeUses[key] ?? []
-            for row in 0..<rows {
+            for (slab, slabLow) in slabLows.enumerated() {
                 let solidSide: EdgeUse
                 if uses.count == 2 {
-                    let first = remaining[uses[0].cell][row]
-                    let second = remaining[uses[1].cell][row]
+                    let first = remaining[uses[0].cell][slab]
+                    let second = remaining[uses[1].cell][slab]
                     guard first != second else { continue }
                     solidSide = first ? uses[0] : uses[1]
                 } else {
-                    guard remaining[uses[0].cell][row] else { continue }
+                    guard remaining[uses[0].cell][slab] else { continue }
                     solidSide = uses[0]
                 }
-                let slot = Self.slot(for: solidSide, uses: uses, half: half)
-                let direction = solidSide.end - solidSide.start
-                let unitDirection = worldDirection(direction / (direction * direction).sum().squareRoot())
+                let bottom = heights[slabLow]
+                let top = heights[slabLow + 1]
                 builder.addQuad(
-                    slot,
+                    Self.slot(for: solidSide, uses: uses, plan: plan, half: half),
                     [
-                        world(solidSide.start, heights[row]),
-                        world(solidSide.end, heights[row]),
-                        world(solidSide.end, heights[row + 1]),
-                        world(solidSide.start, heights[row + 1])
+                        position(solidSide.from, bottom),
+                        position(solidSide.to, bottom),
+                        position(solidSide.to, top),
+                        position(solidSide.from, top)
                     ],
                     normal: worldDirection(solidSide.outward),
-                    uAxis: unitDirection,
+                    uAxis: worldDirection(solidSide.unit),
                     vAxis: up
                 )
             }
@@ -165,31 +326,172 @@ struct RoomArchitecturalWallLattice {
         return RoomWallSolid(mesh: try builder.mesh(name: name), volume: volume)
     }
 
-    /// The material slot of a side face. An outline edge on the left or right face takes that face's
-    /// slot. Every other edge is a wall end, a reveal, or a notch, and takes the edge slot.
-    private static func slot(for use: EdgeUse, uses: [EdgeUse], half: Double) -> RoomArchitecturalWallSlot {
+    /// The realized vertex of each arrangement vertex: the first arrangement vertex with the same rounded world position.
+    private static func representatives(_ worldXZ: [SIMD2<Double>]) -> [Int] {
+        var first: [PositionKey: Int] = [:]
+        var representative: [Int] = []
+        for vertex in worldXZ.indices {
+            let owner = first[PositionKey(worldXZ[vertex]), default: vertex]
+            first[PositionKey(worldXZ[vertex])] = owner
+            representative.append(owner)
+        }
+        return representative
+    }
+
+    /// The corners of a cell after rounding. Consecutive corners that round to one realized vertex merge into one corner, which
+    /// keeps the arrangement edge that leaves the run. Each edge still names its exact arrangement endpoints.
+    private static func realizedCorners(of cell: RoomWallArrangement.Cell, representative: [Int]) -> [Corner] {
+        var corners: [Corner] = []
+        for index in cell.vertices.indices {
+            let start = cell.vertices[index]
+            let end = cell.vertices[(index + 1) % cell.vertices.count]
+            let corner = Corner(vertex: representative[start], start: start, end: end)
+            if let last = corners.last, last.vertex == corner.vertex {
+                corners[corners.count - 1] = corner
+            } else {
+                corners.append(corner)
+            }
+        }
+        while corners.count > 1, corners.first?.vertex == corners.last?.vertex {
+            corners.removeLast()
+        }
+        return corners
+    }
+
+    /// The longest step, in meters, that a sliver merge may take. Rounding moves a corner by far less than this when it flattens a
+    /// cell, so the limit only admits the sub-nanometer corrections that rounding itself causes.
+    private static let sliverLimit = 1e-9
+
+    /// The corner of a cell that lies closest to its predecessor, when that step is within `sliverLimit`. Merging it into the
+    /// predecessor removes the sliver that rounding has folded. Nil when no step is that short.
+    private static func sliverMerge(_ run: [Corner], worldXZ: [SIMD2<Double>]) -> (from: Int, into: Int)? {
+        var best: (from: Int, into: Int, distance: Double)?
+        for index in run.indices {
+            let previous = run[(index + run.count - 1) % run.count].vertex
+            let current = run[index].vertex
+            guard previous != current else { continue }
+            let offset = worldXZ[current] - worldXZ[previous]
+            let distance = (offset * offset).sum().squareRoot()
+            guard distance < sliverLimit else { continue }
+            if let chosen = best, chosen.distance <= distance {
+                continue
+            }
+            best = (current, previous, distance)
+        }
+        return best.map { ($0.from, $0.into) }
+    }
+
+    /// The triangles that realize a cell's realized corners, or nil when no triangulation keeps positive area in world. Ear
+    /// clipping in the exact plan comes first. When rounding flattens one of its triangles, each fan from a corner is tried in
+    /// turn, and the first whose triangles all keep positive area is used. The mesh uses the rounded world positions, and the
+    /// wall frame maps the plan with determinant one, so a counterclockwise triangle must stay counterclockwise in world.
+    private static func realizedTriangles(
+        _ vertices: [Int],
+        plan: RoomWallArrangement,
+        worldXZ: [SIMD2<Double>]
+    ) -> [(Int, Int, Int)]? {
+        let count = vertices.count
+        guard count >= 3, Set(vertices).count == count else {
+            return nil
+        }
+        func keepsArea(_ triangles: [(Int, Int, Int)]) -> Bool {
+            triangles.count == count - 2 && triangles.allSatisfy { triangle in
+                let corners = [triangle.0, triangle.1, triangle.2].map { index -> RoomWallExactPoint in
+                    let position = worldXZ[vertices[index]]
+                    return RoomWallExactPoint(u: position.x, v: position.y)
+                }
+                return RoomWallExactSign.orientation(corners[0], corners[1], corners[2]) > 0
+            }
+        }
+        let ears = plan.triangles(of: vertices)
+        if keepsArea(ears) {
+            return ears
+        }
+        for root in 0..<count {
+            let fan = (1..<(count - 1)).map { k in (root, (root + k) % count, (root + k + 1) % count) }
+            if keepsArea(fan) {
+                return fan
+            }
+        }
+        return nil
+    }
+
+    /// The unit direction of a realized edge in the plan. The rounded difference gives it. When rounding has made the two corners
+    /// equal in the plan, the exact arrangement edge gives it instead, and its sign is exact.
+    private static func unitDirection(
+        _ rounded: SIMD2<Double>,
+        start: RoomWallExactPoint,
+        end: RoomWallExactPoint
+    ) -> SIMD2<Double> {
+        let length = (rounded * rounded).sum().squareRoot()
+        if length > 0 {
+            return rounded / length
+        }
+        // The exact difference of the two points, scaled by the positive product of their denominators.
+        let sign = Double(Exact.sign(start.w) * Exact.sign(end.w))
+        let du = Exact.difference(Exact.product(end.x, start.w), Exact.product(start.x, end.w))
+        let dv = Exact.difference(Exact.product(end.z, start.w), Exact.product(start.z, end.w))
+        let exact = SIMD2<Double>(sign * Exact.rounded(du), sign * Exact.rounded(dv))
+        return exact / (exact * exact).sum().squareRoot()
+    }
+
+    /// The area of a cell from its realized positions, measured from its first corner.
+    private static func area(_ vertices: [Int], worldXZ: [SIMD2<Double>]) -> Double {
+        let origin = worldXZ[vertices[0]]
+        var twice = 0.0
+        for index in 1..<(vertices.count - 1) {
+            let p = worldXZ[vertices[index]] - origin
+            let q = worldXZ[vertices[index + 1]] - origin
+            twice += p.x * q.y - p.y * q.x
+        }
+        return twice / 2
+    }
+
+    /// True when both exact points lie on one edge line of the convex outline, which makes the segment a boundary edge.
+    private static func lies(_ a: RoomWallExactPoint, _ b: RoomWallExactPoint, onOutline outline: [RoomWallExactPoint]) -> Bool {
+        outline.indices.contains { index in
+            let start = outline[index]
+            let end = outline[(index + 1) % outline.count]
+            return RoomWallExactSign.orientation(start, end, a) == 0 && RoomWallExactSign.orientation(start, end, b) == 0
+        }
+    }
+
+    /// The material slot of a side face. An outline edge on the left or right face takes that face's slot. Every other edge
+    /// is a wall end, a reveal, or a notch, and takes the edge slot. Each test is exact.
+    private static func slot(for use: EdgeUse, uses: [EdgeUse], plan: RoomWallArrangement, half: Double) -> RoomArchitecturalWallSlot {
         guard uses.count == 1 else { return .edge }
-        let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
-        if abs(use.start.y - half) <= tolerance, abs(use.end.y - half) <= tolerance {
+        let ends = [plan.points[use.start], plan.points[use.end]]
+        func lies(on v: Double) -> Bool {
+            ends.allSatisfy { RoomWallExactSign.compare($0.z, Exact.product(Exact.expansion(v), $0.w)) == 0 }
+        }
+        if lies(on: half) {
             return .leftFace
         }
-        if abs(use.start.y + half) <= tolerance, abs(use.end.y + half) <= tolerance {
+        if lies(on: -half) {
             return .rightFace
         }
         return .edge
     }
 
-    /// Sorted grid coordinates from `lower` to `upper`. Values outside the range are clamped to it, and
-    /// a value within `tolerance` of an earlier one is dropped, so no slab is thinner than the tolerance.
-    static func grid(_ lower: Double, _ upper: Double, _ values: [Double], tolerance: Double) -> [Double] {
-        var points = [lower]
-        for value in values.map({ min(max($0, lower), upper) }).sorted() {
-            if value - points[points.count - 1] > tolerance, upper - value > tolerance {
-                points.append(value)
-            }
+    /// Clamps an exact height to the wall: values below the base become zero, and values above the top become the top.
+    private static func clamp(_ value: Expansion, top: Expansion) -> Expansion {
+        if Exact.sign(value) < 0 {
+            return []
         }
-        points.append(upper)
-        return points
+        if RoomWallExactSign.compare(value, top) > 0 {
+            return top
+        }
+        return value
+    }
+
+    /// The exact values in ascending order, with equal values kept once.
+    private static func sortedDistinct(_ values: [Expansion]) -> [Expansion] {
+        let sorted = values.sorted { RoomWallExactSign.compare($0, $1) < 0 }
+        var result: [Expansion] = []
+        for value in sorted where result.last.map({ RoomWallExactSign.compare($0, value) != 0 }) ?? true {
+            result.append(value)
+        }
+        return result
     }
 }
 

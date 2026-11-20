@@ -91,16 +91,6 @@ struct RoomWallPlacement {
         }
     }
 
-    /// The wall outline as a convex counterclockwise polygon in `(u, v)`.
-    var plan: [SIMD2<Double>] {
-        [
-            SIMD2<Double>(startCut.u(atV: -halfThickness), -halfThickness),
-            SIMD2<Double>(endCut.u(atV: -halfThickness), -halfThickness),
-            SIMD2<Double>(endCut.u(atV: halfThickness), halfThickness),
-            SIMD2<Double>(startCut.u(atV: halfThickness), halfThickness)
-        ]
-    }
-
     /// The world point at `u` along the centerline, `v` across it toward the left face, and `h`
     /// above the base.
     func point(u: Double, v: Double, h: Double) -> SIMD3<Double> {
