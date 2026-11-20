@@ -44,8 +44,8 @@ extension RoomWallPlacement {
 /// lies on a side of the outline. Each cell and slab is either solid or removed.
 ///
 /// Realization comes last. Each arrangement vertex is rounded once. Vertices that round to one world position become one
-/// realized vertex, so the mesh emits each position once. A cell that cannot be triangulated with area in world is removed,
-/// which enlarges the void and never refills it. Each face between a solid and an empty block becomes one planar polygon over
+/// realized vertex, so the mesh emits each position once. A rounding-level step that flattens a cell merges its two corners
+/// first. A cell that still cannot be triangulated with area in world is removed, which enlarges the void and never refills it. Each face between a solid and an empty block becomes one planar polygon over
 /// realized vertices, so neighbors share whole edges and the surface is closed by construction.
 struct RoomArchitecturalWallLattice {
     let name: String
@@ -178,10 +178,11 @@ struct RoomArchitecturalWallLattice {
         var forced = Set<Int>()
         var runs = cells.map { Self.realizedCorners(of: $0, representative: representative) }
         var triangulations = runs.map { Self.realizedTriangles($0.map(\.vertex), plan: plan, worldXZ: worldXZ) }
-        // Rounding can flatten or reverse a cell that still has area. A corner that sits within a nanometer of its predecessor
-        // then merges into it, for every cell at once, so the cells keep sharing corners. A cell that stays flat is removed.
+        // Rounding can reverse or flatten a corner of a cell that still has exact area. The shortest rounding-level step of
+        // that cell then merges into its predecessor for every cell at once, so the cells keep sharing corners, and every
+        // triangulation is checked again. A cell with no such step is removed, which enlarges the void and never refills it.
         while let index = triangulations.indices.first(where: { triangulations[$0] == nil && !forced.contains($0) }) {
-            if runs[index].count >= 4, let merge = Self.sliverMerge(runs[index], worldXZ: worldXZ) {
+            if let merge = Self.roundingMerge(runs[index], worldXZ: worldXZ) {
                 for vertex in representative.indices where representative[vertex] == merge.from {
                     representative[vertex] = merge.into
                 }
@@ -192,8 +193,8 @@ struct RoomArchitecturalWallLattice {
             }
         }
         let realized = runs.map { $0.map(\.vertex) }
-        // A removed cell enlarges the void and never refills it.
-        let collapsed = cells.indices.map { triangulations[$0] == nil || forced.contains($0) }
+        // A removed cell enlarges the void and never refills it. Its edges are recorded below, so neighbors close against it.
+        let collapsed = cells.indices.map { triangulations[$0] == nil }
         for index in cells.indices where collapsed[index] {
             remaining[index] = remaining[index].map { _ in false }
         }
@@ -358,13 +359,14 @@ struct RoomArchitecturalWallLattice {
         return corners
     }
 
-    /// The longest step, in meters, that a sliver merge may take. Rounding moves a corner by far less than this when it flattens a
-    /// cell, so the limit only admits the sub-nanometer corrections that rounding itself causes.
-    private static let sliverLimit = 1e-9
+    /// The longest step, in meters, that a rounding merge may take. Rounding moves an exact corner by a few units in the last
+    /// place, far below this limit, so only a rounding-level step merges. One picometer.
+    private static let roundingLimit = 1e-12
 
-    /// The corner of a cell that lies closest to its predecessor, when that step is within `sliverLimit`. Merging it into the
-    /// predecessor removes the sliver that rounding has folded. Nil when no step is that short.
-    private static func sliverMerge(_ run: [Corner], worldXZ: [SIMD2<Double>]) -> (from: Int, into: Int)? {
+    /// The step of a cell that rounding shortens: its two realized corners, the shortest distinct pair within `roundingLimit`.
+    /// The later corner merges into its predecessor. Nil when the cell has no such pair or has too few corners to spare one.
+    private static func roundingMerge(_ run: [Corner], worldXZ: [SIMD2<Double>]) -> (from: Int, into: Int)? {
+        guard run.count >= 4 else { return nil }
         var best: (from: Int, into: Int, distance: Double)?
         for index in run.indices {
             let previous = run[(index + run.count - 1) % run.count].vertex
@@ -372,7 +374,7 @@ struct RoomArchitecturalWallLattice {
             guard previous != current else { continue }
             let offset = worldXZ[current] - worldXZ[previous]
             let distance = (offset * offset).sum().squareRoot()
-            guard distance < sliverLimit else { continue }
+            guard distance < roundingLimit else { continue }
             if let chosen = best, chosen.distance <= distance {
                 continue
             }

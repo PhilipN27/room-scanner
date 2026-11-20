@@ -46,6 +46,11 @@ enum RoomWallExactSign {
             && compare(Exact.product(a.z, b.w), Exact.product(b.z, a.w)) == 0
     }
 
+    /// The exact sign of `x / xw - y / yw` for nonzero denominators, so that points order by their plane coordinates.
+    private static func quotientOrder(_ x: Expansion, _ xw: Expansion, _ y: Expansion, _ yw: Expansion) -> Int {
+        compare(Exact.product(x, yw), Exact.product(y, xw)) * Exact.sign(xw) * Exact.sign(yw)
+    }
+
     /// The exact crossing of the line through the stored corners `s0` and `e0` with the line through `s1` and `e1`. The
     /// crossing is `s0 + d0 * t` with `t = num / den`, so its homogeneous form is `(s0 * den + d0 * num, den)`. The lines
     /// must not be parallel, which makes `den` nonzero.
@@ -89,8 +94,8 @@ enum RoomWallExactSign {
     /// reduced to one. The result is empty or degenerate when the points do not span an area.
     static func convexHull(_ points: [Point]) -> [Point] {
         let sorted = points.sorted { a, b in
-            let order = compare(a.x, b.x)
-            return order != 0 ? order < 0 : compare(a.z, b.z) < 0
+            let order = quotientOrder(a.x, a.w, b.x, b.w)
+            return order != 0 ? order < 0 : quotientOrder(a.z, a.w, b.z, b.w) < 0
         }
         var unique: [Point] = []
         for point in sorted where unique.last.map({ !coincides($0, point) }) ?? true {

@@ -2,183 +2,318 @@ import Foundation
 import XCTest
 @testable import RoomScanCore
 
-/// The plan overlap of an opening's void with a neighbor wall, clipped from the stored Double frames in 38-digit decimal
-/// arithmetic. Each stored Double converts to a decimal with relative error below 1e-37, and every sign decision is made on
-/// those decimals. The clipping does not use the wall's Double outline, and it does not assume the ideal 60 degree formula.
-/// Its accuracy is far below the shortfalls that the join tests use, so the area it returns is the stored-geometry area.
+/// The plan overlap of an opening's void with a neighbor wall, computed exactly from the stored Double inputs that the
+/// generator reads: each wall's frame, its length and thickness, and its miter cuts from
+/// `RoomArchitecturalWallVolumes.sharedMiterCuts`. Every stored double is an exact expansion, and every clip, crossing,
+/// and area is exact, so no decimal or floating-point rounding enters a sign or an area. The closed form reaches the same
+/// region by a different route: it intersects the same exact half-planes by vertex enumeration instead of clipping.
 enum RoomWallStoredOverlap {
-    typealias Probe = RoomWallVolumeProbes
-    typealias Oracle = RoomWallVolumeOracle
+    typealias Exact = RoomClearanceExactArithmetic
+    typealias Expansion = Exact.Expansion
+    typealias Point = RoomWallExactPoint
 
-    /// The clipped plan area in square meters, and a witness point at mid-height strictly inside the overlap.
+    /// The exact overlap corners, counterclockwise in the neighbor's frame, and a witness point at mid-height. The witness
+    /// is the average of the rounded corners, so it lies inside a positive-area overlap.
     struct Result {
-        let area: Decimal
+        let corners: [Point]
         let point: SIMD3<Double>
     }
 
-    /// A plan point in decimal (x, z).
-    private struct Point {
-        var x: Decimal
-        var z: Decimal
-    }
+    /// An exact line `a * x + b * z + c * w = 0` on homogeneous plan points. Its kept side is `>= 0`.
+    private struct Line {
+        let a: Expansion
+        let b: Expansion
+        let c: Expansion
 
-    /// A half-plane `normal . p >= offset` in plan coordinates.
-    private struct Plane {
-        let normal: Point
-        let offset: Decimal
+        /// The exact value `a * x + b * z + c * w` at a homogeneous point.
+        func value(_ p: Point) -> Expansion {
+            Exact.sum(Exact.sum(Exact.product(a, p.x), Exact.product(b, p.z)), Exact.product(c, p.w))
+        }
+
+        var negated: Line {
+            Line(a: Exact.negated(a), b: Exact.negated(b), c: Exact.negated(c))
+        }
     }
 
     /// The overlap of the void of `openingName` with the outline of `neighbor`, both taken from `scene`.
     static func overlap(of openingName: String, inWall neighbor: String, in scene: RoomArchitecturalScene) throws -> Result {
         let opening = try XCTUnwrap(scene.wallOpenings.first { $0.id.rawValue == openingName })
-        let host = try Oracle.frame(named: opening.hostWallID.rawValue, in: scene)
-        let frame = try Oracle.frame(named: neighbor, in: scene)
-        let declared = Oracle.declared(opening)
-
-        // The void is the rectangle of the host's plan between its offset and its end, across the full thickness.
-        let halfHost = decimal(host.thickness / 2)
-        let start = decimal(declared.offset)
-        let end = start + decimal(declared.width)
-        let corners = [(start, -halfHost), (end, -halfHost), (end, halfHost), (start, halfHost)]
-        let polygon = corners.map { neighborPoint(host: host, u: $0.0, v: $0.1, frame: frame) }
-        let planes = frame.planes.map { plane in
-            Plane(normal: Point(x: decimal(plane.normal.x), z: decimal(plane.normal.y)), offset: decimal(plane.offset))
+        let frame = try placement(named: neighbor, in: scene)
+        let corners = try exactOverlapCorners(of: openingName, inWall: neighbor, in: scene)
+        guard corners.count >= 3 else {
+            return Result(corners: corners, point: .zero)
         }
-        let clipped = planes.reduce(polygon) { clip($0, by: $1) }
-        let area = magnitude(signedArea(clipped))
-
-        let count = Decimal(clipped.count)
-        let centerU = clipped.reduce(Decimal(0)) { $0 + $1.x } / count
-        let centerV = clipped.reduce(Decimal(0)) { $0 + $1.z } / count
-        let low = max(declared.sill, 0)
-        let high = min(declared.head, frame.height)
-        return Result(area: area, point: frame.point(u: double(centerU), v: double(centerV), h: (low + high) / 2))
+        let low = max(opening.sillHeightMeters, 0)
+        let high = min(opening.headHeightMeters, frame.height)
+        let plan = corners.map(planPoint)
+        let center = plan.reduce(SIMD2<Double>.zero, +) / Double(plan.count)
+        return Result(corners: corners, point: frame.point(u: center.x, v: center.y, h: (low + high) / 2))
     }
 
-    /// The plan point of a host-frame coordinate, expressed in the neighbor's frame, all in decimal.
-    private static func neighborPoint(host: Probe.Frame, u: Decimal, v: Decimal, frame: Probe.Frame) -> Point {
-        let worldX = decimal(host.origin.x) + decimal(host.along.x) * u + decimal(host.left.x) * v
-        let worldZ = decimal(host.origin.z) + decimal(host.along.z) * u + decimal(host.left.z) * v
-        let dx = worldX - decimal(frame.origin.x)
-        let dz = worldZ - decimal(frame.origin.z)
-        return Point(
-            x: dx * decimal(frame.along.x) + dz * decimal(frame.along.z),
-            z: dx * decimal(frame.left.x) + dz * decimal(frame.left.z)
+    /// The stored placement of the wall named `name`, built as the generator builds it from the same stored inputs.
+    static func placement(named name: String, in scene: RoomArchitecturalScene) throws -> RoomWallPlacement {
+        let wall = try XCTUnwrap(scene.walls.first { $0.id.rawValue == name })
+        let positions = Dictionary(scene.floorNodes.map { ($0.id, $0.position) }, uniquingKeysWith: { first, _ in first })
+        let cuts = try RoomArchitecturalWallVolumes.sharedMiterCuts(scene: scene, positions: positions)
+        return try RoomWallPlacement(
+            wall: wall,
+            start: try XCTUnwrap(positions[wall.startNodeID]),
+            end: try XCTUnwrap(positions[wall.endNodeID]),
+            startCut: cuts[RoomArchitecturalWallVolumes.WallEnd(wallID: wall.id, isStart: true)],
+            endCut: cuts[RoomArchitecturalWallVolumes.WallEnd(wallID: wall.id, isStart: false)]
         )
     }
 
-    /// Sutherland-Hodgman clip of a convex polygon by one half-plane.
-    private static func clip(_ polygon: [Point], by plane: Plane) -> [Point] {
-        var output: [Point] = []
-        for index in polygon.indices {
-            let a = polygon[index]
-            let b = polygon[(index + 1) % polygon.count]
-            let gapA = gap(a, plane)
-            let gapB = gap(b, plane)
-            if gapA >= 0 {
-                output.append(a)
-            }
-            if (gapA > 0 && gapB < 0) || (gapA < 0 && gapB > 0) {
-                let t = gapA / (gapA - gapB)
-                output.append(Point(x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t))
-            }
-        }
-        return output
-    }
-
-    private static func gap(_ point: Point, _ plane: Plane) -> Decimal {
-        plane.normal.x * point.x + plane.normal.z * point.z - plane.offset
-    }
-
-    private static func signedArea(_ polygon: [Point]) -> Decimal {
-        var twice: Decimal = 0
-        for index in polygon.indices {
-            let a = polygon[index]
-            let b = polygon[(index + 1) % polygon.count]
-            twice += a.x * b.z - b.x * a.z
-        }
-        return twice / 2
-    }
-
-    /// The exact binary value of a normal double, as a decimal with about 38 significant digits.
-    static func decimal(_ value: Double) -> Decimal {
-        guard value != 0 else { return 0 }
-        precondition(value.isNormal, "stored geometry is normal")
-        let bits = (UInt64(1) << 52) | value.magnitude.significandBitPattern
-        let result = (Decimal(string: String(bits)) ?? 0) * power2(Int(value.magnitude.exponent) - 52)
-        return value < 0 ? -result : result
-    }
-
-    /// The nearest double to a decimal, for reporting and for points.
-    static func double(_ value: Decimal) -> Double {
-        NSDecimalNumber(decimal: value).doubleValue
-    }
-
-    private static func power2(_ exponent: Int) -> Decimal {
-        var result: Decimal = 1
-        if exponent >= 0 {
-            for _ in 0..<exponent {
-                result *= 2
-            }
-        } else {
-            for _ in 0..<(-exponent) {
-                result /= 2
-            }
-        }
-        return result
-    }
-
-    /// The overlap of the void of `openingName` with the outline of `neighbor` as exact homogeneous corners. The void and the
-    /// outline planes are taken from the stored Double frame and opening, and each clip is done in expansion arithmetic, so
-    /// no crossing is rounded. The crossing of a segment with a plane is the projective point `gb * a - ga * b`, which lies on
-    /// both lines without a division.
+    /// The exact overlap corners of the void with the outline of `neighbor`, in the neighbor's frame: the void's plan
+    /// rectangle, mapped exactly into that frame, then clipped by the neighbor's exact half-planes. No crossing is rounded.
     static func exactOverlapCorners(
         of openingName: String,
         inWall neighbor: String,
         in scene: RoomArchitecturalScene
-    ) throws -> [RoomWallExactPoint] {
-        typealias Exact = RoomClearanceExactArithmetic
-        func e(_ value: Double) -> Exact.Expansion {
-            Exact.expansion(value)
-        }
+    ) throws -> [Point] {
         let opening = try XCTUnwrap(scene.wallOpenings.first { $0.id.rawValue == openingName })
-        let host = try Oracle.frame(named: opening.hostWallID.rawValue, in: scene)
-        let frame = try Oracle.frame(named: neighbor, in: scene)
-        let declared = Oracle.declared(opening)
-
-        let u0 = e(declared.offset)
-        let u1 = Exact.sum(e(declared.offset), e(declared.width))
-        let v0 = e(-host.thickness / 2)
-        let v1 = e(host.thickness / 2)
-        var polygon: [RoomWallExactPoint] = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)].map { u, v in
-            let worldX = Exact.sum(Exact.sum(e(host.origin.x), Exact.product(e(host.along.x), u)), Exact.product(e(host.left.x), v))
-            let worldZ = Exact.sum(Exact.sum(e(host.origin.z), Exact.product(e(host.along.z), u)), Exact.product(e(host.left.z), v))
-            let dx = Exact.difference(worldX, e(frame.origin.x))
-            let dz = Exact.difference(worldZ, e(frame.origin.z))
-            return RoomWallExactPoint(
-                x: Exact.sum(Exact.product(dx, e(frame.along.x)), Exact.product(dz, e(frame.along.z))),
-                z: Exact.sum(Exact.product(dx, e(frame.left.x)), Exact.product(dz, e(frame.left.z)))
-            )
+        let host = try placement(named: opening.hostWallID.rawValue, in: scene)
+        let frame = try placement(named: neighbor, in: scene)
+        let start = s(opening.startOffsetMeters)
+        let end = Exact.sum(start, s(opening.widthMeters))
+        let low = s(-host.halfThickness)
+        let high = s(host.halfThickness)
+        let rectangle = [(start, low), (end, low), (end, high), (start, high)]
+        var polygon: [Point] = rectangle.map { u, v in
+            let mapped = world(u: u, v: v, in: host)
+            return localPoint(Point(x: mapped.x, z: mapped.z), in: frame)
         }
-        for plane in frame.planes {
-            polygon = clipExact(polygon, normalX: e(plane.normal.x), normalZ: e(plane.normal.y), offset: e(plane.offset))
+        for half in outline(of: frame) {
+            polygon = clipExact(polygon, normalX: half.nx, normalZ: half.nz, offset: half.c)
         }
         return polygon
     }
 
+    /// The exact closed form of the overlap, derived without clipping. It is the intersection of eight exact half-planes in
+    /// world plan coordinates. Four come from the sides of the void, each through two adjacent corners. Four come from the
+    /// neighbor's boundaries, written from its stored frame: its two faces, its start miter cut, and its end miter cut. The
+    /// overlap is convex and bounded, so each of its corners is the exact crossing of two of these lines that lies on the
+    /// kept side of all eight. The corners are reduced to their convex hull and written in the neighbor's frame.
+    static func closedFormOverlap(
+        of openingName: String,
+        inWall neighbor: String,
+        in scene: RoomArchitecturalScene
+    ) throws -> [Point] {
+        let opening = try XCTUnwrap(scene.wallOpenings.first { $0.id.rawValue == openingName })
+        let host = try placement(named: opening.hostWallID.rawValue, in: scene)
+        let frame = try placement(named: neighbor, in: scene)
+        let zero = s(0)
+        let one = s(1)
+        let start = s(opening.startOffsetMeters)
+        let end = Exact.sum(start, s(opening.widthMeters))
+        let low = s(-host.halfThickness)
+        let high = s(host.halfThickness)
+        let voidCorners = [
+            world(u: start, v: low, in: host),
+            world(u: end, v: low, in: host),
+            world(u: end, v: high, in: host),
+            world(u: start, v: high, in: host)
+        ]
+        // The kept side of each void side is the side that holds the centroid, which is the corner sum over four.
+        let sumX = voidCorners.reduce(zero) { Exact.sum($0, $1.x) }
+        let sumZ = voidCorners.reduce(zero) { Exact.sum($0, $1.z) }
+        let centroid = Point(x: sumX, z: sumZ, w: s(4))
+        var lines: [Line] = []
+        for index in voidCorners.indices {
+            let p = voidCorners[index]
+            let q = voidCorners[(index + 1) % voidCorners.count]
+            let dx = Exact.difference(q.x, p.x)
+            let dz = Exact.difference(q.z, p.z)
+            let side = Line(
+                a: Exact.negated(dz),
+                b: dx,
+                c: Exact.difference(Exact.product(dz, p.x), Exact.product(dx, p.z))
+            )
+            lines.append(Exact.sign(side.value(centroid)) < 0 ? side.negated : side)
+        }
+        // The neighbor's boundaries in its own frame, each as `p * u + q * v - r >= 0`, with `u = (W - origin) . along` and
+        // `v = (W - origin) . left`. The faces are `v = +h` and `v = -h`. The start cut keeps `u >= offset + slope * v`, and the
+        // end cut keeps `u <= offset + slope * v`.
+        let half = s(frame.halfThickness)
+        let startCut = frame.startCut
+        let endCut = frame.endCut
+        let boundaries: [(p: Expansion, q: Expansion, r: Expansion)] = [
+            (zero, one, Exact.negated(half)),
+            (zero, Exact.negated(one), Exact.negated(half)),
+            (one, Exact.negated(s(startCut.slope)), s(startCut.offset)),
+            (Exact.negated(one), s(endCut.slope), Exact.negated(s(endCut.offset)))
+        ]
+        for boundary in boundaries {
+            // `p u + q v - r = a . W + c`, with `a = p along + q left` and `c = -(a . origin) - r`.
+            let ax = Exact.sum(Exact.product(boundary.p, s(frame.along.x)), Exact.product(boundary.q, s(frame.left.x)))
+            let az = Exact.sum(Exact.product(boundary.p, s(frame.along.z)), Exact.product(boundary.q, s(frame.left.z)))
+            let originTerm = Exact.sum(Exact.product(ax, s(frame.origin.x)), Exact.product(az, s(frame.origin.z)))
+            lines.append(Line(a: ax, b: az, c: Exact.difference(Exact.negated(originTerm), boundary.r)))
+        }
+        var candidates: [Point] = []
+        for i in lines.indices {
+            for j in lines.indices where j > i {
+                let p = lines[i]
+                let q = lines[j]
+                // The crossing of two lines is their cross product, with denominator `a1 b2 - b1 a2`.
+                let w = Exact.difference(Exact.product(p.a, q.b), Exact.product(p.b, q.a))
+                guard Exact.sign(w) != 0 else { continue }
+                let x = Exact.difference(Exact.product(p.b, q.c), Exact.product(p.c, q.b))
+                let z = Exact.difference(Exact.product(p.c, q.a), Exact.product(p.a, q.c))
+                let crossing = Exact.sign(w) < 0
+                    ? Point(x: Exact.negated(x), z: Exact.negated(z), w: Exact.negated(w))
+                    : Point(x: x, z: z, w: w)
+                guard lines.allSatisfy({ Exact.sign($0.value(crossing)) >= 0 }) else { continue }
+                candidates.append(crossing)
+            }
+        }
+        return RoomWallExactSign.convexHull(candidates.map { localPoint($0, in: frame) })
+    }
+
+    /// Twice the signed area of a polygon of exact homogeneous corners, as the fraction `numerator / denominator`. The shoelace
+    /// term of corners `p` and `q` is `(p.x q.z - q.x p.z) / (p.w q.w)`, and the terms are summed over a common denominator.
+    static func twiceArea(_ corners: [Point]) -> (numerator: Expansion, denominator: Expansion) {
+        var numerator: Expansion = []
+        var denominator = Exact.expansion(1)
+        for index in corners.indices {
+            let p = corners[index]
+            let q = corners[(index + 1) % corners.count]
+            let term = Exact.difference(Exact.product(p.x, q.z), Exact.product(q.x, p.z))
+            let termDenominator = Exact.product(p.w, q.w)
+            numerator = Exact.sum(Exact.product(numerator, termDenominator), Exact.product(term, denominator))
+            denominator = Exact.product(denominator, termDenominator)
+        }
+        return (numerator, denominator)
+    }
+
+    /// The sign of `area - value`, decided exactly, for the area of an exact polygon. Zero means the area is exactly `value`.
+    static func compareArea(_ corners: [Point], to value: Double) -> Int {
+        let twice = twiceArea(corners)
+        let magnitudeNumerator = Exact.product(twice.numerator, Exact.expansion(Double(Exact.sign(twice.numerator))))
+        let magnitudeDenominator = Exact.product(twice.denominator, Exact.expansion(Double(Exact.sign(twice.denominator))))
+        let difference = Exact.difference(magnitudeNumerator, Exact.product(Exact.expansion(2 * value), magnitudeDenominator))
+        return Exact.sign(difference)
+    }
+
+    /// True when the exact polygon has positive area. It is decided by orientation predicates, which stay shallow enough to
+    /// be exact at every shortfall, unlike the deep products of a shoelace over stored clip corners.
+    static func hasPositiveArea(_ corners: [Point]) -> Bool {
+        RoomWallExactSign.hasPositiveArea(corners)
+    }
+
+    /// True when two exact convex polygons enclose the same region: each corner of either lies in the other. Their corners
+    /// then agree up to collinear points on edges, so they have the same exact area.
+    static func sameRegion(_ first: [Point], _ second: [Point]) -> Bool {
+        hasPositiveArea(first) && hasPositiveArea(second)
+            && first.allSatisfy { contains(second, $0) }
+            && second.allSatisfy { contains(first, $0) }
+    }
+
+    /// True when `point` lies in the closed convex polygon `polygon`, whichever way the polygon winds.
+    static func contains(_ polygon: [Point], _ point: Point) -> Bool {
+        guard let sense = winding(polygon) else { return false }
+        for index in polygon.indices {
+            let a = polygon[index]
+            let b = polygon[(index + 1) % polygon.count]
+            guard !RoomWallExactSign.coincides(a, b) else { continue }
+            if RoomWallExactSign.orientation(a, b, point) * sense < 0 {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// The winding of a convex polygon, from its first non-collinear triple in cyclic order: `+1` counterclockwise, `-1`
+    /// clockwise, or `nil` when it has no area.
+    private static func winding(_ polygon: [Point]) -> Int? {
+        guard polygon.count >= 3 else { return nil }
+        for i in 1..<polygon.count {
+            for j in (i + 1)..<polygon.count {
+                let sense = RoomWallExactSign.orientation(polygon[0], polygon[i], polygon[j])
+                if sense != 0 {
+                    return sense
+                }
+            }
+        }
+        return nil
+    }
+
+    /// True when a triangle with exact homogeneous corners has area exactly `shortfall^2 / 2`. Twice the signed area is
+    /// `S / W`, where `W` is the product of the three w and `S` is the sum of each cross product times the opposite w.
+    /// Then `S - d^2 W = 0` (or `S + d^2 W = 0` for the opposite orientation) is the exact equality, with no rounding.
+    static func exactlyHalfSquare(_ corners: [Point], shortfall d: Double) -> Bool {
+        guard corners.count == 3 else { return false }
+        let a = corners[0]
+        let b = corners[1]
+        let c = corners[2]
+        func cross(_ p: Point, _ q: Point) -> Expansion {
+            Exact.difference(Exact.product(p.x, q.z), Exact.product(q.x, p.z))
+        }
+        let numerator = Exact.sum(
+            Exact.sum(Exact.product(cross(a, b), c.w), Exact.product(cross(b, c), a.w)),
+            Exact.product(cross(c, a), b.w)
+        )
+        let denominator = Exact.product(Exact.product(a.w, b.w), c.w)
+        guard Exact.sign(denominator) != 0 else { return false }
+        let square = Exact.product(Exact.product(s(d), s(d)), denominator)
+        return Exact.sign(Exact.difference(numerator, square)) == 0 || Exact.sign(Exact.sum(numerator, square)) == 0
+    }
+
+    /// The plan point of an exact corner, rounded once per coordinate.
+    static func planPoint(_ point: Point) -> SIMD2<Double> {
+        SIMD2(RoomWallExactSign.roundedQuotient(point.x, point.w), RoomWallExactSign.roundedQuotient(point.z, point.w))
+    }
+
+    /// The exact expansion of one stored double.
+    private static func s(_ value: Double) -> Expansion {
+        Exact.expansion(value)
+    }
+
+    /// The exact world (x, z) of the frame point `(u, v)`, from the stored origin, along, and left of `frame`.
+    private static func world(u: Expansion, v: Expansion, in frame: RoomWallPlacement) -> (x: Expansion, z: Expansion) {
+        (
+            x: Exact.sum(Exact.sum(s(frame.origin.x), Exact.product(s(frame.along.x), u)), Exact.product(s(frame.left.x), v)),
+            z: Exact.sum(Exact.sum(s(frame.origin.z), Exact.product(s(frame.along.z), u)), Exact.product(s(frame.left.z), v))
+        )
+    }
+
+    /// The homogeneous frame coordinates of a homogeneous world point: `u = (W - origin) . along` and `v = (W - origin) . left`,
+    /// each times the same `w`, so the map is exact for points of any denominator.
+    private static func localPoint(_ p: Point, in frame: RoomWallPlacement) -> Point {
+        let dx = Exact.difference(p.x, Exact.product(s(frame.origin.x), p.w))
+        let dz = Exact.difference(p.z, Exact.product(s(frame.origin.z), p.w))
+        return Point(
+            x: Exact.sum(Exact.product(dx, s(frame.along.x)), Exact.product(dz, s(frame.along.z))),
+            z: Exact.sum(Exact.product(dx, s(frame.left.x)), Exact.product(dz, s(frame.left.z))),
+            w: p.w
+        )
+    }
+
+    /// The outline of a placement as exact half-planes `nx * u + nz * v >= c` in its own frame. They are the two faces and the
+    /// start and end cuts with their kept sides, `u >= offset + slope * v` and `u <= offset + slope * v`.
+    private static func outline(of frame: RoomWallPlacement) -> [(nx: Expansion, nz: Expansion, c: Expansion)] {
+        let start = frame.startCut
+        let end = frame.endCut
+        return [
+            (nx: s(0), nz: s(1), c: s(-frame.halfThickness)),
+            (nx: s(0), nz: s(-1), c: s(-frame.halfThickness)),
+            (nx: s(1), nz: s(-start.slope), c: s(start.offset)),
+            (nx: s(-1), nz: s(end.slope), c: s(-end.offset))
+        ]
+    }
+
     /// Sutherland-Hodgman clip of a homogeneous polygon by `nx * x + nz * z >= c`, decided exactly.
     private static func clipExact(
-        _ polygon: [RoomWallExactPoint],
-        normalX: RoomClearanceExactArithmetic.Expansion,
-        normalZ: RoomClearanceExactArithmetic.Expansion,
-        offset: RoomClearanceExactArithmetic.Expansion
-    ) -> [RoomWallExactPoint] {
-        typealias Exact = RoomClearanceExactArithmetic
+        _ polygon: [Point],
+        normalX: Expansion,
+        normalZ: Expansion,
+        offset: Expansion
+    ) -> [Point] {
         // The plane function is linear in homogeneous coordinates, and its real sign is its sign times the sign of w.
-        func g(_ p: RoomWallExactPoint) -> Exact.Expansion {
+        func g(_ p: Point) -> Expansion {
             Exact.difference(Exact.sum(Exact.product(normalX, p.x), Exact.product(normalZ, p.z)), Exact.product(offset, p.w))
         }
-        var output: [RoomWallExactPoint] = []
+        var output: [Point] = []
         for index in polygon.indices {
             let a = polygon[index]
             let b = polygon[(index + 1) % polygon.count]
@@ -190,42 +325,16 @@ enum RoomWallStoredOverlap {
                 output.append(a)
             }
             if sideA * sideB < 0 {
-                output.append(RoomWallExactPoint(
+                output.append(Point(
                     x: Exact.difference(Exact.product(gb, a.x), Exact.product(ga, b.x)),
                     z: Exact.difference(Exact.product(gb, a.z), Exact.product(ga, b.z)),
                     w: Exact.difference(Exact.product(gb, a.w), Exact.product(ga, b.w))
                 ))
             }
         }
-        return output.indices.compactMap { index -> RoomWallExactPoint? in
+        return output.indices.compactMap { index -> Point? in
             let next = output[(index + 1) % output.count]
             return RoomWallExactSign.coincides(output[index], next) && output.count > 1 ? nil : output[index]
         }
-    }
-
-    /// True when a triangle with exact homogeneous corners has area exactly `shortfall^2 / 2`. Twice the signed area is
-    /// `S / W`, where `W` is the product of the three w and `S` is the sum of each cross product times the opposite w.
-    /// Then `S - d^2 W = 0` (or `S + d^2 W = 0` for the opposite orientation) is the exact equality, with no rounding.
-    static func exactlyHalfSquare(_ corners: [RoomWallExactPoint], shortfall d: Double) -> Bool {
-        guard corners.count == 3 else { return false }
-        typealias Exact = RoomClearanceExactArithmetic
-        let a = corners[0]
-        let b = corners[1]
-        let c = corners[2]
-        func cross(_ p: RoomWallExactPoint, _ q: RoomWallExactPoint) -> Exact.Expansion {
-            Exact.difference(Exact.product(p.x, q.z), Exact.product(q.x, p.z))
-        }
-        let numerator = Exact.sum(
-            Exact.sum(Exact.product(cross(a, b), c.w), Exact.product(cross(b, c), a.w)),
-            Exact.product(cross(c, a), b.w)
-        )
-        let denominator = Exact.product(Exact.product(a.w, b.w), c.w)
-        guard Exact.sign(denominator) != 0 else { return false }
-        let square = Exact.product(Exact.expansion(d * d), denominator)
-        return Exact.sign(Exact.difference(numerator, square)) == 0 || Exact.sign(Exact.sum(numerator, square)) == 0
-    }
-
-    private static func magnitude(_ value: Decimal) -> Decimal {
-        value < 0 ? -value : value
     }
 }

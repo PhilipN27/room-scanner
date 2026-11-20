@@ -7751,3 +7751,67 @@ The reconciliation above says no unsigned iOS build was run for this round. One 
 - `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: exit 0, `** BUILD SUCCEEDED **`. The log is kept in the readiness folder at `m2-wall-positive-area-cut-closure-fix/identity-vs-head/unsigned-ios-build.log`.
 - The log has 0 errors and 1 warning. The warning is an AppIntents metadata-extraction notice from the app target, not from RoomScanCore sources.
 - Evidence tier: unsigned generic iOS device build (compile and link only). Not Simulator, not device run, and no code signing. The iPhone and iPad Simulator schemes were not run.
+
+## 2026-11-19, ArchViz Milestone 2 positive-area cut closure, exact oracle and rounding merge (`m2-wall-positive-area-cut-closure-fix`, round 2 reconciliation)
+
+Scope: second dated reconciliation for M2-B02. It follows the positive-area cut closure reconciliation above, and earlier entries are unchanged. This round supersedes three statements in that reconciliation:
+
+- The acute oracle. It no longer uses a 38-digit decimal clip checked against the ideal 60 degree formula with a `16 * 2^-52 / d` bound. The stored clip and the closed form are both exact expansion arithmetic. No bound or ratio tolerance remains.
+- The realization merge limit. It is 1 pm (`roundingLimit = 1e-12` m), not 1 nm. It runs only for a cell whose realized triangulation fails.
+- The mutation row "wrong acute factor (no sqrt 3)". It is replaced. The mutation now halves the start-cut slope term in the exact closed form.
+
+Changes:
+
+- `RoomWallStoredOverlap.swift` (test oracle, rewritten on the production `RoomWallPlacement` and its stored miter cuts):
+  - `exactOverlapCorners` clips the void rectangle, mapped exactly into the neighbor frame, with exact Sutherland-Hodgman clipping over expansions.
+  - `closedFormOverlap` enumerates the vertices of eight exact homogeneous half-planes: four void sides, and four neighbor boundaries (two faces, the start cut, and the end cut). It keeps each crossing that satisfies every line, then takes the convex hull with exact predicates.
+  - `sameRegion` decides whether two convex regions are equal by orientation predicates: each corner of either region lies inside the other. `compareArea` compares areas exactly. The earlier cross-product `sameArea` is removed.
+  - Finding: the expansion shoelace of the stored clip reaches magnitudes near 1e-300 with deep tails. The earlier Swift cross-product comparison of those tails gave false mismatches for polygons that were in fact equal. A temporary exact-fraction check in Python gave equal exact twice-areas for the stored clip and the closed form. That script was removed after use. The region gate uses orientation predicates, so it does not depend on those products.
+- `RoomWallExactArrangement.swift`: `convexHull` orders points by the exact quotients `x / w`, then `z / w` (`quotientOrder`). It previously compared raw numerators. Current callers all use `w = 1`, so their results do not change. A new test covers homogeneous ordering.
+- `RoomArchitecturalWallLattice.swift`:
+  - `roundingMerge` replaces `sliverMerge`. For a cell whose triangulation fails, it merges the shortest distinct corner step under 1 pm into its predecessor, for every cell at once. Then it recomputes all triangulations.
+  - A cell is removed only if its triangulation is still nil after all merges (`collapsed` is `triangulations == nil`). A cell marked forced earlier is kept if a later merge makes it triangulable.
+  - The obtuse-corner volume regression, `testOpeningOnObtuseNeighborSubtractsTrueVoidAtCorner`, passes with these changes. All 23 volume tests pass.
+  - Limit: at d = 2^-40 (about 9.1e-13 m), a genuine sliver step can be under 1 pm, so a rounding-flattened corner can move by up to 1 pm. The 2^-40 witness is still empty and both walls close. This entry does not show conservative realization below 1 pm.
+- Tests:
+  - `RoomArchitecturalWallJoinRegressionTests.swift`: 18 tests, up from 14 in the earlier reconciliation. Added: `testBinaryExactAcuteTangentLeavesNeighborBitIdenticalToNoOpening`, `testBinaryExactAcuteSeparatedOffsetLeavesNeighborBitIdenticalToNoOpening`, `testBinaryExactAcutePositiveOverlapMatrixGeneratesClosedWallsEmptyInTheVoid`, and `testRegionGateRejectsOneCornerMovedBySubPicometerAmount`.
+  - `RoomWallExactArrangementTests.swift`: 3 tests. Added `testConvexHullOrdersHomogeneousPointsByTheirPlaneCoordinates`.
+  - `RoomNeutralMeshTests.swift`: unchanged, 7 tests.
+- Binary-exact acute control: node.b = (3, 4), half-thickness 0.125, direction (0.6, 0.8), miter slope 2, inner jamb (0.25, 0.125), opening offset 0.25. The exact tangent leaves wall.pb bit-identical to its no-opening mesh, and it stays closed. Offset 0.25 + 2^-17 is separated and also bit-identical. The matrix at d = 2^-20, 2^-30, 2^-33, 2^-34, 2^-35, 2^-36, and 2^-40 generates both walls closed, with the stored witness empty. The expected acute overlap is the exact clip of the stored Doubles, not the ideal triangle. The sqrt-3 acute witnesses from earlier entries are kept.
+
+Commands and results (repository root, macOS host; logs are in `room-scanner-archviz-readiness/m2-wall-positive-area-cut-closure-fix/`, outside the repository):
+
+- Focused: `swift test --filter 'RoomArchitecturalWall(JoinRegression|Volume)Tests|RoomNeutralMeshTests|RoomNeutralSceneGenerator|RoomWallExactArrangementTests'`: exit 0, 71 tests, 0 failures (`focused-5.log`). Per suite: JoinRegression 18, Volume 23, NeutralMesh 7, NeutralSceneGeneratorFailure 10, NeutralSceneGenerator 10, WallExactArrangement 3.
+- Focused rerun after two comment and whitespace edits in `RoomArchitecturalWallLattice.swift` (a doc-comment rewrap and one blank line): exit 0, 71 tests, 0 failures (`focused-6.log`). `git diff --check`: exit 0.
+- Full Core suite, no filter: `swift test`: exit 0, 1381 tests, 0 failures, 1222.8 s (`full-core-final.log`, `full-core-final.exit`). The earlier entry reported 1376. The five new tests are four join regression tests and one exact arrangement test. This run started before the two comment and whitespace edits above. The full suite was not repeated after them, and the focused rerun covers the edited file.
+- Mutation campaign: `mutate3.py` on the 71-test focused inventory, one mutation at a time, with the control first. Each mutated file was restored and compared with its pre-mutation SHA-256 value, and every restore matched (`mutation-campaign-3/summary.txt`). The control ran 71 tests with 0 failures. The HEAD side tolerance was run as its own single mutation with `mutate-side-1e10.py` (`mutation-campaign-side-1e-10/summary.txt`), with a byte-identical restore.
+
+| Mutation | Failures (failing tests) |
+| --- | --- |
+| Restored HEAD `sideTolerance`, 1e-10 m | 35 (8) |
+| Side classification with a 1e-9 m tolerance | 55 (8) |
+| Nanometer `PointKey` | 20 (3) |
+| Nanometer `WeldKey` | 10 (9) |
+| Rounded crossing-only provenance | 7 (7) |
+| Rounded centroid in `contains` | 1 (1) |
+| Tolerant corner orientation, 1e-12 | 16 (8) |
+| Rounded host-world-neighbor mapping | 1 (1) |
+| Removed conservative realization (rounding merge and world-area check) | 3 (3) |
+| Area tolerance in the positive-area test, 2e-12 on twice the area | 18 (12) |
+| Wrong acute factor (start-cut slope halved in the exact closed form) | 18 (6) |
+
+- The two single-failure kills are `testContainmentUsesExactVerticesNotTheRoundedCentroid` (rounded centroid) and `testAcutePositiveOverlapMatrixGeneratesClosedWallsEmptyInTheVoid` (rounded host-world-neighbor).
+- The earlier campaign's rounded-centroid mutation did not compile. The rewritten mutation in this round compiles and fails one test. Both results are kept (`mutation-campaign-initial/`, `mutation-campaign-3/`).
+
+- Structural checks, run after this entry was appended: `python3 -B Scripts/verify_xcode_scaffold.py` exit 0, "static structure passed" (`scaffold-final3.log`). `python3 -B Scripts/verify_agent_guides.py` exit 0, PASS, 9 tracked guides, 0 findings (`agent-guides-final3.log`). `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` exit 0, Ran 166 tests, OK (`python-unittest-final3.log`). The unittest output also printed `Node 24.15.0 version probe could not start`, and the run still reported OK. `git diff --check` exit 0 (`diff-check-final3.log`).
+
+Limits:
+
+- The production frame and miter slope are still Double computations. `RoomArchitecturalWallVolumes.sharedMiterCuts` uses `squareRoot`, direction normalization, the guards `1e-12` and `1e-9`, and `abs(determinant) > 1e-9` in `innerCorner`. `RoomWallEndCut.slope` is a Double. The exact oracle is exact for these stored values, not for ideal rational geometry. For the binary control, the stored direction and slope are the nearest Doubles to (0.6, 0.8) and 2.
+- Volume validation in `RoomArchitecturalWallVolumes` still uses `1e-9 * max(1, |volume|)`. This round did not change it.
+- Test-side bounds: the `compareArea` thresholds of 1e-12 and 1e-9 in the two sub-tolerance acute tests check only the expected sliver magnitude. They do not decide overlap. Existing controls keep their 1e-9 and 1e-12 accuracy assertions.
+- The 1 pm rounding merge is described above. No witness covers realized geometry below 1 pm.
+- The identity-vs-HEAD addendum above describes the 2cd9c96 tree. I did not rerun that 12-scene dump for this round, so meshes changed by the rounding merge may differ from its table. The in-tree tangent, separated, butt, and miter controls pass.
+- Not run in this round: unsigned iOS build, Simulator, and device. The last unsigned build is recorded above for 2cd9c96.
+
+Evidence tier: macOS host Swift package tests (XCTest, debug), the mutation campaign on the same host, and Python static verifiers. Not Simulator, not physical device, and no visual review.

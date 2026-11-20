@@ -31,6 +31,32 @@ final class RoomWallExactArrangementTests: XCTestCase {
         XCTAssertFalse(arrangement.contains(outside, polygon: outer.vertices))
     }
 
+    /// The hull orders points by their plane coordinates, not by their numerators. The unit square is written with the
+    /// denominators 2, -3, 2, and 4, and the interior point (0.5, 0.5) is written with 4. Only the four corners remain.
+    func testConvexHullOrdersHomogeneousPointsByTheirPlaneCoordinates() {
+        func homogeneous(_ x: Double, _ z: Double, _ w: Double) -> Point {
+            Point(
+                x: RoomClearanceExactArithmetic.expansion(x),
+                z: RoomClearanceExactArithmetic.expansion(z),
+                w: RoomClearanceExactArithmetic.expansion(w)
+            )
+        }
+        let corners = [
+            homogeneous(0, 0, 2),
+            homogeneous(-3, 0, -3),
+            homogeneous(2, 2, 2),
+            homogeneous(0, 4, 4)
+        ]
+        let center = homogeneous(2, 2, 4)
+        let hull = RoomWallExactSign.convexHull(corners + [center])
+        XCTAssertEqual(hull.count, 4)
+        XCTAssertTrue(RoomWallExactSign.hasPositiveArea(hull))
+        for corner in corners {
+            XCTAssertTrue(hull.contains { RoomWallExactSign.coincides($0, corner) }, "every corner stays on the hull")
+        }
+        XCTAssertFalse(hull.contains { RoomWallExactSign.coincides($0, center) }, "the interior point is not a hull corner")
+    }
+
     /// Three lines through (0.5, 0.5) meet at one vertex. For every order of cuts, the square makes six cells, the center
     /// is one interned vertex, and cutting again by any line changes nothing. Each order gives the same cell sizes.
     func testTripleConcurrenceSharesOneVertexForEveryCutOrder() throws {
