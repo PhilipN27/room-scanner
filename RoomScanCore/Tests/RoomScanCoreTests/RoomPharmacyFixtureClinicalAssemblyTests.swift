@@ -8,10 +8,10 @@ final class RoomPharmacyFixtureClinicalAssemblyTests: XCTestCase {
 
     func testConsultationHasEnclosureDeskGlazingAndSeatsForEveryCount() throws {
         let half = try Support.parts(.rxConsultation)
-        XCTAssertEqual(Support.meshes(half, .partitionPanels).count, 4, "back, two sides, and a front band")
-        XCTAssertEqual(Support.select(half, component: .frostedGlassScreen, slot: .glass).count, 1)
+        XCTAssertEqual(Support.meshes(half, .partitionPanels).count, 5, "back, two sides, and two front jambs around the entrance")
+        XCTAssertEqual(Support.select(half, component: .frostedGlassScreen, slot: .glass).count, 2, "one pane beside each jamb")
         let frosted = try XCTUnwrap(Support.envelope(half, .frostedGlassScreen))
-        XCTAssertEqual(frosted.lo.y, try Support.inch(36), accuracy: Support.tolerance, "glazing starts above the front band")
+        XCTAssertEqual(frosted.lo.y, try Support.inch(36), accuracy: Support.tolerance, "glazing starts above the jambs")
         let desk = try XCTUnwrap(Support.envelope(Support.select(half, component: .consultationDesk, slot: .counterTop).map(\.mesh)))
         XCTAssertEqual(desk.hi.y, try Support.inch(30), accuracy: Support.tolerance)
         XCTAssertEqual(Support.meshes(half, .seatingPair).count, 6 * 2, "seat, back, and four legs per seat")
@@ -20,19 +20,22 @@ final class RoomPharmacyFixtureClinicalAssemblyTests: XCTestCase {
             .rxConsultation,
             variant: try Support.standard(.rxConsultation, height: 84, options: ["enclosure": .choice("full-height"), "seatCount": .count(1)])
         )
-        XCTAssertEqual(Support.meshes(full, .partitionPanels).count, 3)
-        XCTAssertEqual(try XCTUnwrap(Support.envelope(full, .frostedGlassScreen)).lo.y, 0, accuracy: Support.tolerance)
+        XCTAssertEqual(Support.meshes(full, .partitionPanels).count, 6, "back, two sides, two jambs, and one door leaf")
+        XCTAssertEqual(Support.select(full, component: .frostedGlassScreen, slot: .glass).count, 1, "one privacy pane above the door")
+        XCTAssertEqual(try XCTUnwrap(Support.envelope(full, .frostedGlassScreen)).lo.y, try Support.inch(80), accuracy: Support.tolerance, "glazing starts at the door head")
         XCTAssertEqual(Support.meshes(full, .seatingPair).count, 6)
     }
 
     func testWillCallCubbiesFollowRowsAndWidthAndRailsFollowTheirCount() throws {
         let standard = try Support.parts(.rxWillCall)
-        XCTAssertEqual(Support.select(standard, component: .numberedCubbies, slot: .interior).count, 4 * 8, "four rows of eight 12-inch columns")
+        XCTAssertEqual(Support.select(standard, component: .numberedCubbies, slot: .trim).count, 4 * 8, "one numeral per bay of four rows of eight 12-inch columns")
+        XCTAssertEqual(Support.select(standard, component: .numberedCubbies, slot: .interior).count, 4 + 1, "a floor under each row and a crown over the top")
         let wide = try Support.parts(
             .rxWillCall,
             variant: try Support.standard(.rxWillCall, width: 144, options: ["cubbyRows": .count(6), "hangingBagRailCount": .count(3)])
         )
-        XCTAssertEqual(Support.select(wide, component: .numberedCubbies, slot: .interior).count, 6 * 12)
+        XCTAssertEqual(Support.select(wide, component: .numberedCubbies, slot: .trim).count, 6 * 12)
+        XCTAssertEqual(Support.select(wide, component: .numberedCubbies, slot: .interior).count, 6 + 1)
         XCTAssertEqual(Support.meshes(wide, .hangingBagRails).count, 3)
         XCTAssertFalse(Support.meshes(standard, .pickupLedge).isEmpty)
     }

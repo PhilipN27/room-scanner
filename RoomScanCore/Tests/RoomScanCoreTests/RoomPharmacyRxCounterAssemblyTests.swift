@@ -149,14 +149,16 @@ final class RoomPharmacyRxCounterAssemblyTests: XCTestCase {
     func testLShapedReturnLegExtendsFromTheRunEndAwayFromTheAccessibleSection() throws {
         let counter = try variant(shape: .lShaped, run: 120, returnLength: 48, depth: 24)
         let parts = try parts(counter)
-        let returnFrontZ = try inches(48) - counter.depthMeters / 2
+        // The return leg stands behind the far end of the run, from the back line to the back line plus its length.
+        let returnBackZ = counter.depthMeters / 2 + (try inches(48))
         let returnLeg = try XCTUnwrap(Support.envelope(
             Support.select(parts, component: .transactionTop, slot: .counterTop)
                 .map(\.mesh)
-                .filter { abs(Support.maxZ($0) - returnFrontZ) < Support.tolerance }
+                .filter { abs(Support.maxZ($0) - returnBackZ) < Support.tolerance }
         ))
         XCTAssertEqual(returnLeg.hi.x, counter.runLengthMeters / 2, accuracy: Support.tolerance)
         XCTAssertEqual(returnLeg.lo.x, counter.runLengthMeters / 2 - counter.depthMeters, accuracy: Support.tolerance)
+        XCTAssertEqual(returnLeg.lo.z, counter.depthMeters / 2, accuracy: Support.tolerance, "return leg starts at the back line")
         XCTAssertGreaterThanOrEqual(
             returnLeg.lo.x,
             counter.accessibleSection.startMeters + counter.accessibleSection.widthMeters - counter.runLengthMeters / 2 - Support.tolerance

@@ -8082,3 +8082,40 @@ Limits:
 - Security glazing still shares clear glass bytes with its tint record. No new texture assets were added.
 - A predating palette receives the storefront record as a derived default, not a stored one. Code that reads `scene.materials` alone will not see it, as the 2026-11-20 material resolution entry records.
 - The aluminum-storefront branch of `doorFrameSlot` is unreachable, because a storefront never has a door profile.
+## 2026-11-20, ArchViz Milestone 2 Rx retrieval, consultation, and will-call geometry (`m2-rx-accessible-retrieval-geometry-fix`)
+
+Scope: M2-B11 accessible Rx counter and M2-B12 consultation and will-call geometry, corrected from the scrutiny finding on `m2-procedural-fixture-assemblies` (VAL-MESH-010, VAL-MESH-015, VAL-CORE-019). Validation rules and the accepted domain are unchanged: 42-inch transaction level, accessible height at most 34 inches, accessible width at least 36 inches, knee height from 27 inches up to the section height.
+
+Changes:
+
+- Rx counter: the L main run reaches the far end, and the return leg stands behind it, matching the clearance body. Storage and the privacy divider sit on the first run, with insets clamped so that 0.5-inch storage and a 1-inch remainder never invert a box. The accessible top is a cap over the knee volume at least one inch thick (34/33 case). When the knee height equals the section height (27/27), no cap fits, so the top stands behind the knee void and the void stays open to the top.
+- Consultation: the half-enclosed front has an 18-inch half-width entrance (36 inches clear) with a 12-inch clear throat. Privacy glazing sits beside the jambs and never crosses the entrance. The full-height front has an 80-inch door with one leaf clear of the jambs, head, and floor, and privacy glazing from the 80-inch head up. The desk sits behind the seats with a 6-inch knee gap.
+- Will-call: bay centers are empty. Boundary shelves form the floor under each row and the crown over the top row, with column dividers and backs. One merged 3-by-5 pixel numeral per bay stands on its floor and reads 1 through N in row and column order from the top left. Hanging rails are full width, flush with the carcass front, and carried by both side frames. The pickup ledge is full width and carried by both side frames.
+
+Tests:
+
+- Added `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRetrievalOracles.swift` (test-owned triangle, containment, and occupancy oracles).
+- Added `RoomPharmacyRxCounterRetrievalGeometryTests.swift` (9 tests) and `RoomPharmacyWaitingRetrievalGeometryTests.swift` (7 tests).
+- Updated `RoomPharmacyRxCounterAssemblyTests` (return-leg Z now at the back line) and `RoomPharmacyFixtureClinicalAssemblyTests` (consultation panel and glazing counts, full-height glazing from 80 inches, will-call shelf and numeral counts).
+
+Commands and results, all on the final code (evidence root `<readiness>` = `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-rx-accessible-retrieval-geometry-fix/`):
+
+- Red, before the production fix: `swift test --filter 'RoomPharmacyRxCounterRetrievalGeometryTests|RoomPharmacyWaitingRetrievalGeometryTests'`: exit 1, "Executed 16 tests, with 122 failures (3 unexpected)" (`red-focused-1.log`). The failures were behavioral: inverted storage box, return leg at the customer line, sealed and single-glass fronts, filled bays, detached rails, and missing numerals.
+- Focused green: the same filter: exit 0, "Executed 16 tests, with 0 failures (0 unexpected)" (`green-focused-2.log`).
+- Rx and clinical set: `swift test --filter 'RoomPharmacyRxCounter|RoomPharmacyFixtureClinical|RoomPharmacyFixtureVariant|RoomPharmacyFixtureAssembly|RoomPharmacyFixtureScene|RoomPharmacyWaiting'`: exit 0, "Executed 92 tests, with 0 failures" (`rx-clinical-5.log`).
+- Full Core suite: `swift test` with no filter: exit 0, "Executed 1484 tests, with 0 failures (0 unexpected)", "Test Suite 'All tests' passed" (`full-core-6.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`scaffold-6.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, "Ran 166 tests", "OK".
+- `git diff --check`: exit 0.
+- Unsigned generic iOS build: `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath <readiness>/derived-data CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: exit 0, "** BUILD SUCCEEDED **" (`unsigned-ios-build-6.log`).
+- Disk gate: important-usage capacity read 53.06 GB, and raw free space read 13 GiB, before the Core suite. Both are above the 40 GB and 10 GiB thresholds.
+
+Mutation and restoration evidence: each suite pairs a control with a mutant in one test. The control passes on the shipped geometry, and the mutant produces failures. Mutants covered: uniform 42-inch accessible top, metadata-only section, set-back 34/33 cap, closed 27/27 knee void, return leg at the customer line, sealed half-enclosed front, sealed full-height front, single-glass full-height front, filled bay, detached rails, and floating ledge.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest (debug), a generic iOS unsigned build, and the static scaffold check. No UI, Simulator, or device check was run for this change.
+- For a knee height equal to the section height, the clearance body still reserves the whole counter rectangle, including the open knee void. The mesh leaves that void open to the top. The footprint oracle allows that difference only inside the void.
+- The consultation and will-call dimensions are design choices within the catalog ranges. The validation contract does not prescribe them.
+- Numerals are 3-by-5 pixel glyphs and read at most two digits, which covers the 72-bay maximum.
+- Scrutiny items out of scope for this feature and still open: cold storage swing, signage mirroring, retail bag well and backer, kiosk and seating floating parts, fixture name collision, and emissive slots.

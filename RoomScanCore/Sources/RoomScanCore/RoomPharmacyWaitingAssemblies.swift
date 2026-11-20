@@ -4,6 +4,21 @@ import Foundation
 enum RoomPharmacyWaitingAssemblies {
     private static let thin = pharmacyInches(0.75)
     private static let panel = pharmacyInches(1.5)
+    private static let glassThickness = pharmacyInches(0.25)
+
+    /// Rows of each numeral digit, top row first, with `#` for a lit pixel. Each digit is three pixels wide and five tall.
+    private static let numeralGlyphs: [[String]] = [
+        ["###", "#.#", "#.#", "#.#", "###"],
+        [".#.", "##.", ".#.", ".#.", "###"],
+        ["###", "..#", "###", "#..", "###"],
+        ["###", "..#", "###", "..#", "###"],
+        ["#.#", "#.#", "###", "..#", "..#"],
+        ["###", "#..", "###", "..#", "###"],
+        ["###", "#..", "###", "#.#", "###"],
+        ["###", "..#", "..#", "..#", "..#"],
+        ["###", "#.#", "###", "#.#", "###"],
+        ["###", "#.#", "###", "..#", "###"],
+    ]
 
     /// Tandem seats with a backrest, a pair of legs per corner, and an arm at every seat boundary.
     static func addSeating(_ input: RoomPharmacyStandardInput, to builder: inout RoomPharmacyPartBuilder) throws {
@@ -130,32 +145,65 @@ enum RoomPharmacyWaitingAssemblies {
         }
     }
 
-    /// A consultation booth: back and side partitions, a front band with glazing above it (or full-height glazing),
-    /// a desk on the back wall, and a seat pair for each seat count.
+    /// A consultation booth: back and side partitions, a front with a 36-inch clear entrance (half-enclosed) or a
+    /// 36-by-80-inch door with one leaf (full-height), privacy glazing beside the entrance or above the door, a desk on
+    /// the back wall, and a seat pair for each seat count. The seats start behind a 12-inch throat that stays clear,
+    /// and the desk starts behind the seats with a 6-inch knee gap.
     static func addConsultation(_ input: RoomPharmacyStandardInput, to builder: inout RoomPharmacyPartBuilder) throws {
         let halfW = input.width / 2
         let halfD = input.depth / 2
         let height = input.height
         let fullHeight = input.choice("enclosure") == "full-height"
         let seats = input.count("seatCount")
+        let entrance = pharmacyInches(18)
+        let door = pharmacyInches(80)
+        let leafGap = pharmacyInches(0.25)
+        let glazeBottom = fullHeight ? door : min(pharmacyInches(36), height - pharmacyInches(12))
+        let frontFace = (-halfD, -halfD + panel)
 
         try builder.box(.partitionPanels, .panel, x: (-halfW, halfW), y: (0, height), z: (halfD - panel, halfD))
         try builder.box(.partitionPanels, .panel, x: (-halfW, -halfW + panel), y: (0, height), z: (-halfD, halfD))
         try builder.box(.partitionPanels, .panel, x: (halfW - panel, halfW), y: (0, height), z: (-halfD, halfD))
-        if !fullHeight {
-            try builder.box(.partitionPanels, .panel, x: (-halfW + panel, halfW - panel), y: (0, pharmacyInches(36)), z: (-halfD, -halfD + panel))
+        try builder.box(.partitionPanels, .panel, x: (-halfW + panel, -entrance), y: (0, glazeBottom), z: frontFace)
+        try builder.box(.partitionPanels, .panel, x: (entrance, halfW - panel), y: (0, glazeBottom), z: frontFace)
+        if fullHeight {
+            // The single leaf hangs in the aperture, clear of both jambs, the head, and the floor.
+            try builder.box(
+                .partitionPanels,
+                .panel,
+                x: (-entrance + leafGap, entrance - leafGap),
+                y: (leafGap, door - leafGap),
+                z: frontFace
+            )
+            try builder.box(
+                .frostedGlassScreen,
+                .glass,
+                x: (-halfW + panel, halfW - panel),
+                y: (door, height),
+                z: (-halfD, -halfD + glassThickness)
+            )
+        } else {
+            // Glazing sits above each jamb, beside the entrance, and never crosses it.
+            try builder.box(
+                .frostedGlassScreen,
+                .glass,
+                x: (-halfW + panel, -entrance),
+                y: (glazeBottom, height),
+                z: (-halfD, -halfD + glassThickness)
+            )
+            try builder.box(
+                .frostedGlassScreen,
+                .glass,
+                x: (entrance, halfW - panel),
+                y: (glazeBottom, height),
+                z: (-halfD, -halfD + glassThickness)
+            )
         }
-        let glazeBottom = fullHeight ? 0 : min(pharmacyInches(36), height - pharmacyInches(12))
-        try builder.box(
-            .frostedGlassScreen,
-            .glass,
-            x: (-halfW + panel, halfW - panel),
-            y: (glazeBottom, height),
-            z: (-halfD, -halfD + pharmacyInches(0.25))
-        )
 
+        let seatFront = -halfD + pharmacyInches(12)
+        let seatRear = seatFront + pharmacyInches(16)
         let deskX = (-halfW + pharmacyInches(12), halfW - pharmacyInches(12))
-        let deskZ = (halfD - pharmacyInches(24), halfD - pharmacyInches(2))
+        let deskZ = (max(halfD - pharmacyInches(22), seatRear + pharmacyInches(6)), halfD - pharmacyInches(2))
         try builder.box(.consultationDesk, .counterTop, x: deskX, y: (pharmacyInches(28.5), pharmacyInches(30)), z: deskZ)
         try builder.box(.consultationDesk, .frame, x: (deskX.0, deskX.0 + panel), y: (0, pharmacyInches(28.5)), z: deskZ)
         try builder.box(.consultationDesk, .frame, x: (deskX.1 - panel, deskX.1), y: (0, pharmacyInches(28.5)), z: deskZ)
@@ -164,67 +212,108 @@ enum RoomPharmacyWaitingAssemblies {
             let center = -halfW + input.width * (Double(seat) + 0.5) / Double(seats)
             let left = center - pharmacyInches(12)
             let right = center + pharmacyInches(12)
-            let front = -halfD + pharmacyInches(10)
-            let rear = -halfD + pharmacyInches(30)
-            try builder.box(.seatingPair, .frame, x: (left, right), y: (pharmacyInches(16), pharmacyInches(18)), z: (front, rear))
-            try builder.box(.seatingPair, .frame, x: (left, right), y: (pharmacyInches(18), pharmacyInches(34)), z: (front, front + pharmacyInches(2)))
+            try builder.box(.seatingPair, .frame, x: (left, right), y: (pharmacyInches(16), pharmacyInches(18)), z: (seatFront, seatRear))
+            try builder.box(.seatingPair, .frame, x: (left, right), y: (pharmacyInches(18), pharmacyInches(34)), z: (seatFront, seatFront + pharmacyInches(2)))
             for legX in [left + pharmacyInches(1.5), right - pharmacyInches(1.5)] {
-                for legZ in [front + thin, rear - thin] {
+                for legZ in [seatFront + thin, seatRear - thin] {
                     try builder.box(.seatingPair, .frame, x: (legX - thin, legX + thin), y: (0, pharmacyInches(16)), z: (legZ - thin, legZ + thin))
                 }
             }
         }
     }
 
-    /// A will-call rack: a carcass, a grid of numbered bins (one per row and 12-inch column), hanging bag rails
-    /// that project from the front, and a pickup ledge.
+    /// A will-call rack: a carcass, a shelf at every row boundary (a floor under each row and a crown over the top
+    /// row), vertical dividers between columns, and open bays. Each bay's numeral stands on its floor and reads 1
+    /// through N from the top left. Hanging rails and the pickup ledge project from the front, flush with the carcass
+    /// face, and are carried by both side frames.
     static func addWillCall(_ input: RoomPharmacyStandardInput, to builder: inout RoomPharmacyPartBuilder) throws {
         let halfW = input.width / 2
         let halfD = input.depth / 2
         let height = input.height
         let rows = input.count("cubbyRows")
         let columns = max(1, pharmacyNearestCount(input.width / pharmacyInches(12)))
-        let innerWidth = input.width - 2 * panel
-        let columnWidth = innerWidth / Double(columns)
+        let innerLeft = -halfW + panel
+        let innerRight = halfW - panel
+        let columnWidth = (innerRight - innerLeft) / Double(columns)
         let areaBottom = pharmacyInches(10)
         let rowHeight = (height - pharmacyInches(20)) / Double(rows)
+        let backFace = halfD - thin
 
         try builder.box(.numberedCubbies, .frame, x: (-halfW, -halfW + panel), y: (0, height), z: (-halfD, halfD))
         try builder.box(.numberedCubbies, .frame, x: (halfW - panel, halfW), y: (0, height), z: (-halfD, halfD))
         try builder.box(.numberedCubbies, .frame, x: (-halfW, halfW), y: (height - panel, height), z: (-halfD, halfD))
         try builder.box(.numberedCubbies, .frame, x: (-halfW, halfW), y: (0, panel), z: (-halfD, halfD))
         try builder.box(.numberedCubbies, .frame, x: (-halfW, halfW), y: (0, height), z: (halfD - thin, halfD))
-        for row in 1..<rows {
-            let y = areaBottom + Double(row) * rowHeight
-            try builder.box(.numberedCubbies, .frame, x: (-halfW + panel, halfW - panel), y: (y - thin / 2, y + thin / 2), z: (-halfD, halfD - thin))
+        for boundary in 0...rows {
+            let y = areaBottom + Double(boundary) * rowHeight
+            try builder.box(
+                .numberedCubbies,
+                .interior,
+                x: (innerLeft, innerRight),
+                y: (y - thin / 2, y + thin / 2),
+                z: (-halfD, backFace)
+            )
         }
         for row in 0..<rows {
-            for column in 0..<columns {
-                let left = -halfW + panel + Double(column) * columnWidth
-                let bottom = areaBottom + Double(row) * rowHeight
+            let bottom = areaBottom + Double(row) * rowHeight + thin / 2
+            let top = areaBottom + Double(row + 1) * rowHeight - thin / 2
+            for column in 1..<columns {
+                let x = innerLeft + Double(column) * columnWidth
                 try builder.box(
                     .numberedCubbies,
-                    .interior,
-                    x: (left + pharmacyInches(1), left + columnWidth - pharmacyInches(1)),
-                    y: (bottom + pharmacyInches(1.5), bottom + rowHeight - pharmacyInches(1.5)),
-                    z: (-halfD + pharmacyInches(1.5), halfD - pharmacyInches(1.5))
+                    .frame,
+                    x: (x - thin / 2, x + thin / 2),
+                    y: (bottom, top),
+                    z: (-halfD, backFace)
                 )
             }
         }
+
+        // One merged numeral per bay, built in reading order so the first numeral is the top-left bay.
+        let pixel = pharmacyInches(0.35)
+        let gap = pharmacyInches(0.15)
+        let advance = pharmacyInches(1.65)
+        let numeralDepth = pharmacyInches(0.25)
+        let inset = pharmacyInches(0.5)
+        for topRow in 0..<rows {
+            let row = rows - 1 - topRow
+            let floorTop = areaBottom + Double(row) * rowHeight + thin / 2
+            for column in 0..<columns {
+                let number = topRow * columns + column + 1
+                let left = innerLeft + Double(column) * columnWidth + inset
+                var pixels: [(lo: SIMD3<Double>, hi: SIMD3<Double>)] = []
+                for (digitIndex, character) in String(number).enumerated() {
+                    guard let digit = character.wholeNumberValue else { continue }
+                    let origin = left + Double(digitIndex) * advance
+                    for (rowIndex, pattern) in numeralGlyphs[digit].enumerated() {
+                        for (columnIndex, mark) in pattern.enumerated() where mark == "#" {
+                            let x = origin + Double(columnIndex) * (pixel + gap)
+                            let y = floorTop + Double(4 - rowIndex) * (pixel + gap)
+                            pixels.append((
+                                lo: SIMD3(x, y, -halfD + inset),
+                                hi: SIMD3(x + pixel, y + pixel, -halfD + inset + numeralDepth)
+                            ))
+                        }
+                    }
+                }
+                try builder.merged(.numberedCubbies, .trim, boxes: pixels)
+            }
+        }
+
         for rail in 0..<input.count("hangingBagRailCount") {
             let y = height - pharmacyInches(8) - Double(rail) * pharmacyInches(5)
             try builder.box(
                 .hangingBagRails,
                 .trim,
-                x: (-halfW + panel, halfW - panel),
+                x: (-halfW, halfW),
                 y: (y, y + thin),
-                z: (-halfD - pharmacyInches(3), -halfD - pharmacyInches(2.25))
+                z: (-halfD - thin, -halfD)
             )
         }
         try builder.box(
             .pickupLedge,
             .trim,
-            x: (-halfW + panel, halfW - panel),
+            x: (-halfW, halfW),
             y: (pharmacyInches(30), pharmacyInches(31.5)),
             z: (-halfD - pharmacyInches(3), -halfD)
         )
