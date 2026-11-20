@@ -212,6 +212,17 @@ struct ArchVizResourceRecord: Decodable, Equatable {
     let format: ArchVizFormat
     let license: ArchVizLicense
     let physicalScale: ArchVizPhysicalScale
+    /// Present on environment maps: the reviewed lighting category and its retained provider metadata.
+    let environmentReview: ArchVizEnvironmentReview?
+}
+
+/// The reviewed lighting category of an HDRI. Surface records do not carry one.
+struct ArchVizEnvironmentReview: Decodable, Equatable {
+    let category: String
+    let setting: String
+    let lightSource: String
+    let timeOfDay: String
+    let providerTags: [String]
 }
 
 struct ArchVizFormat: Decodable, Equatable {

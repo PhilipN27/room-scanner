@@ -89,6 +89,12 @@ ROLE_COLOR_INTERPRETATIONS = {
 APPROVED_SURFACE_CONTAINERS = ("astc", "ktx2", "png")
 SURFACE_EXTENSION = ".png"
 HDRI_EXTENSION = ".hdr"
+EVENING_HDRI_ID = "builtin.hdri.evening-interior-showcase"
+EVENING_CATEGORY = "exterior-natural-light-evening"
+EVENING_TIMES_OF_DAY = ("dusk", "twilight")
+EXCLUDED_EVENING_TAGS = ("indoor", "artificial light", "night")
+# Source assets retired from the library. Their names must not reappear as a current source or inventory entry.
+RETIRED_HDRI_ASSET_IDS = ("warm_restaurant_night",)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_COLOR_TYPE_COMPONENTS = {0: 1, 2: 3}
 PNG_COLOR_TYPES = {"rgb8": 2, "gray8": 0}
@@ -420,11 +426,16 @@ def resource_file_errors(manifest: dict, directory: Path) -> list[str]:
             elif record.get("role") != "hdri":
                 fault = surface_fault(name, data, record)
             else:
+                source = record.get("source", {})
                 geometry = radiance_geometry(data)
                 if isinstance(geometry, str):
                     fault = f"{name}: {geometry}"
                 elif geometry != (record["format"]["width"], record["format"]["height"]):
                     fault = f"{name} is {geometry[0]}x{geometry[1]}, manifest declares {record['format']['width']}x{record['format']['height']}"
+                elif str(source.get("derivation", "")).startswith("byte-identical") and (
+                    hashlib.md5(data).hexdigest() != source.get("sourceMD5")
+                ):
+                    fault = f"{name} MD5 differs from the recorded source MD5 of its byte-identical copy"
             checked[name] = fault
         if checked[name]:
             errors.append(f"{identity}: {checked[name]}")
@@ -532,6 +543,50 @@ def hdri_errors(manifest: dict, core_sources: Path) -> list[str]:
     return errors
 
 
+def environment_review_errors(manifest: dict) -> list[str]:
+    """The evening HDRI must be a reviewed exterior natural-light environment, not the retired indoor night interior."""
+    record = next((item for item in manifest.get("resources", []) if item.get("id") == EVENING_HDRI_ID), None)
+    if record is None:
+        return [f"{EVENING_HDRI_ID} is missing from the manifest"]
+    errors: list[str] = []
+    source = record.get("source", {})
+    asset = str(source.get("assetID", ""))
+    for retired in RETIRED_HDRI_ASSET_IDS:
+        if retired in json.dumps(source):
+            errors.append(f"{EVENING_HDRI_ID} still cites retired indoor source {retired}")
+    if (
+        not asset
+        or not str(source.get("pageURL", "")).endswith(asset)
+        or not str(source.get("downloadURL", "")).endswith(f"{asset}_2k.hdr")
+    ):
+        errors.append(f"{EVENING_HDRI_ID} page and download URLs must name its source asset")
+    review = record.get("environmentReview")
+    if not isinstance(review, dict):
+        errors.append(f"{EVENING_HDRI_ID} lacks an environmentReview category record")
+        return errors
+    if review.get("category") != EVENING_CATEGORY:
+        errors.append(f"{EVENING_HDRI_ID} must carry the {EVENING_CATEGORY} category")
+    if review.get("setting") != "outdoor" or review.get("lightSource") != "natural":
+        errors.append(f"{EVENING_HDRI_ID} must declare an outdoor setting lit by natural light")
+    if review.get("timeOfDay") not in EVENING_TIMES_OF_DAY:
+        errors.append(f"{EVENING_HDRI_ID} must declare a dusk or twilight time of day")
+    tags = review.get("providerTags")
+    tags = tags if isinstance(tags, list) else []
+    if not {"outdoor", "natural light"} <= set(tags):
+        errors.append(f"{EVENING_HDRI_ID} provider tags must include outdoor and natural light")
+    if any(tag in tags for tag in EXCLUDED_EVENING_TAGS):
+        errors.append(f"{EVENING_HDRI_ID} provider tags must not include indoor, artificial light, or night")
+    attributes = review.get("providerAttributes")
+    if (
+        not isinstance(attributes, dict)
+        or attributes.get("environment") != "outdoor"
+        or attributes.get("light_type") != "natural"
+        or attributes.get("sky_view") != "open"
+    ):
+        errors.append(f"{EVENING_HDRI_ID} provider attributes must be outdoor, natural light, with an open sky")
+    return errors
+
+
 def catalog_source_errors(paths: list[Path]) -> list[str]:
     errors: list[str] = []
     for path in paths:
@@ -558,6 +613,9 @@ def dependency_doc_errors(manifest: dict, text: str) -> list[str]:
     for asset in sorted(item for item in asset_ids if item):
         if asset not in section:
             errors.append(f"Docs/dependencies.md omits source asset {asset}")
+    for retired in RETIRED_HDRI_ASSET_IDS:
+        if retired in section:
+            errors.append(f"Docs/dependencies.md still lists retired indoor source {retired}")
     return errors
 
 
@@ -622,6 +680,7 @@ def archviz_resource_errors(
     errors.extend(core_declaration_errors(core_sources))
     errors.extend(core_reference_errors(manifest, core_sources))
     errors.extend(hdri_errors(manifest, core_sources))
+    errors.extend(environment_review_errors(manifest))
     errors.extend(catalog_source_errors(catalog_sources))
     errors.extend(jpeg_reference_errors(dependencies_text, "Docs/dependencies.md"))
     errors.extend(dependency_doc_errors(manifest, dependencies_text))

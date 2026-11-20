@@ -118,7 +118,7 @@ at run time, and it never substitutes a placeholder for a missing or corrupt fil
 | Provider | Assets used | License recorded per file |
 | --- | --- | --- |
 | ambientCG (https://ambientcg.com) | Concrete034, Marble012, Metal009, Metal011, OfficeCeiling001, PaintedPlaster017, Plaster001, Plaster002, Plastic010, Plastic013A, Rubber001, Terrazzo013, Tiles040, WoodFloor051, WoodFloor064 | CC0-1.0 |
-| Poly Haven (https://polyhaven.com) | belfast_sunset, kloofendal_43d_clear, kloofendal_overcast_puresky, qwantani_morning, warm_restaurant_night, white_maple_veneer | CC0-1.0 |
+| Poly Haven (https://polyhaven.com) | belfast_sunset, kloofendal_43d_clear, kloofendal_overcast_puresky, qwantani_dusk_2, qwantani_morning, white_maple_veneer | CC0-1.0 |
 
 Poly Haven states on its license page (https://polyhaven.com/license, fetched 2026-11-18) that all
 of its assets "are licensed as CC0". The five HDRIs are byte-identical copies of the 2K Radiance
@@ -189,7 +189,15 @@ Match notes:
 | `midday-clear` | Midday Clear | `builtin.hdri.midday-clear` | kloofendal_43d_clear | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
 | `overcast-soft` | Overcast Soft | `builtin.hdri.overcast-soft` | kloofendal_overcast_puresky | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
 | `golden-hour` | Golden Hour | `builtin.hdri.golden-hour` | belfast_sunset | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
-| `evening-interior-showcase` | Evening Interior Showcase | `builtin.hdri.evening-interior-showcase` | warm_restaurant_night | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+| `evening-interior-showcase` | Evening Interior Showcase | `builtin.hdri.evening-interior-showcase` | qwantani_dusk_2 | 2048 x 1024 equirectangular Radiance RGBE, 360 x 180 degrees |
+
+The Evening Interior Showcase preset keeps its raw value and resource ID. Its source is an exterior
+natural-light dusk environment: an open hilltop over a lake and dam under a partly cloudy sky. The
+provider page lists the categories outdoor, natural light, skies, and sunrise-sunset, with time of day
+dusk, light type natural, and sky view open. The reviewed category is recorded per file in the manifest
+as `environmentReview`. The HDRI replaces an earlier indoor artificial-night restaurant interior, and the
+manifest records that retirement. The HDRI carries environment geometry only, and its brightness is
+not a physical light fixture.
 
 ### Scale, color, and budget
 

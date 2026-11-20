@@ -1955,8 +1955,8 @@
       "id": "builtin.hdri.evening-interior-showcase",
       "role": "hdri",
       "file": "builtin-hdri-evening-interior-showcase.hdr",
-      "byteCount": 5710994,
-      "sha256": "115fdee7807078798e72277357d40df9671eb65e7667d79ece813f4e06b5d92a",
+      "byteCount": 6456886,
+      "sha256": "7094cf5245937b55c1a64a97438625eaa13a2879950e2e451c5e01a51e0b9f48",
       "format": {
         "container": "radiance-rgbe",
         "width": 2048,
@@ -1966,10 +1966,10 @@
       },
       "source": {
         "provider": "Poly Haven",
-        "assetID": "warm_restaurant_night",
-        "pageURL": "https://polyhaven.com/a/warm_restaurant_night",
-        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/warm_restaurant_night_2k.hdr",
-        "sourceMD5": "204912b76d7756ccbfb87719fd540aa5",
+        "assetID": "qwantani_dusk_2",
+        "pageURL": "https://polyhaven.com/a/qwantani_dusk_2",
+        "downloadURL": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_dusk_2_2k.hdr",
+        "sourceMD5": "6d1822dac44042b5b9c2a5f9a0ee9f5d",
         "sourceMember": "hdri 2k HDR (Radiance RGBE)",
         "attribution": "Poly Haven, authors: Greg Zaal (Photography), Jarod Guest (Processing)",
         "derivation": "byte-identical copy of the 2K Radiance HDR download"
@@ -1985,6 +1985,35 @@
         "horizontalDegrees": 360,
         "verticalDegrees": 180,
         "meterScale": "not applicable; environment map carries no physical size"
+      },
+      "environmentReview": {
+        "category": "exterior-natural-light-evening",
+        "setting": "outdoor",
+        "lightSource": "natural",
+        "timeOfDay": "dusk",
+        "providerCategory": "Mountains & Hills/Hilltops & Viewpoints/Lakeside Hilltops",
+        "providerTags": [
+          "outdoor",
+          "natural light",
+          "nature",
+          "skies",
+          "clear",
+          "low contrast",
+          "sunrise-sunset",
+          "partly cloudy"
+        ],
+        "providerAttributes": {
+          "time_of_day": "dusk",
+          "weather": "partly_cloudy",
+          "light_type": "natural",
+          "contrast": "low",
+          "season": "summer",
+          "environment": "outdoor",
+          "sky_view": "open"
+        },
+        "replaces": "warm_restaurant_night (indoor restaurant interior with artificial night lighting), retired by m2-evening-exterior-hdri-fix",
+        "reviewedOn": "2026-11-20",
+        "reviewBasis": "Provider page categories and attributes retained 2026-11-20. Visual review of the 1024-pixel preview: an open hilltop over a lake and dam under a partly cloudy dusk sky, with no interior or artificial light sources."
       }
     }
   ],

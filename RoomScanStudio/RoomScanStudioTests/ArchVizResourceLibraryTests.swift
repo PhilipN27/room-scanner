@@ -52,7 +52,7 @@ final class ArchVizResourceLibraryTests: XCTestCase {
         ("builtin.hdri.midday-clear", 114432.0, 0.7177460201812691),
         ("builtin.hdri.overcast-soft", 6.703125, 0.8600150270765647),
         ("builtin.hdri.golden-hour", 51.625, 0.6381627445083685),
-        ("builtin.hdri.evening-interior-showcase", 18112.0, 0.5186490573869843),
+        ("builtin.hdri.evening-interior-showcase", 82.75, 0.5980906549501058),
     ]
 
     private func makeCatalog() throws -> ArchVizResourceCatalog {
@@ -231,6 +231,21 @@ final class ArchVizResourceLibraryTests: XCTestCase {
             XCTAssertEqual(image.meanLuminance, expected.meanLuminance, accuracy: expected.meanLuminance * 1e-6)
         }
         XCTAssertEqual(digests.count, 5, "each daylight HDRI must be a distinct file")
+    }
+
+    func testEveningShowcaseHDRIIsReviewedAsExteriorNaturalLightEvening() throws {
+        let catalog = try makeCatalog()
+        let record = try catalog.record(for: "builtin.hdri.evening-interior-showcase")
+        let review = try XCTUnwrap(record.environmentReview)
+        XCTAssertEqual(review.category, "exterior-natural-light-evening")
+        XCTAssertEqual(review.setting, "outdoor")
+        XCTAssertEqual(review.lightSource, "natural")
+        XCTAssertTrue(["dusk", "twilight"].contains(review.timeOfDay), review.timeOfDay)
+        XCTAssertTrue(review.providerTags.contains("outdoor"))
+        XCTAssertTrue(review.providerTags.contains("natural light"))
+        for indoorTag in ["indoor", "artificial light", "night"] {
+            XCTAssertFalse(review.providerTags.contains(indoorTag), indoorTag)
+        }
     }
 
     /// Makes a valid 8x8 JPEG at run time. It is a substitution payload only; no JPEG ships in the bundle.

@@ -8283,3 +8283,74 @@ Limits:
 - The 4 ft and 3 ft repeats are curator-declared, not measured.
 - Finish tint and roughness (B18) and the Evening Interior HDRI (B17) are unchanged.
 - `finish.floor.seamless-clinical-epoxy` keeps its 8 ft (2.4384 m) scale. Core does not reference that resource.
+
+## 2026-11-20, ArchViz Milestone 2 evening exterior HDRI correction (`m2-evening-exterior-hdri-fix`)
+
+Scope: M2-B17. The Evening Interior Showcase HDRI was Poly Haven `warm_restaurant_night`, an indoor restaurant interior lit by artificial night light. This entry replaces only that bundled source with the CC0 exterior natural-light dusk environment Poly Haven `qwantani_dusk_2`. The preset is unchanged: `RoomHDRI.eveningInteriorShowcase`, raw value `evening-interior-showcase`, resource ID `builtin.hdri.evening-interior-showcase`, and filename `builtin-hdri-evening-interior-showcase.hdr` with its existing PBX membership. The other four HDRIs, the five-case Core enum, the surface textures, and the calibration are unchanged. B18 (finish tint and roughness) is outside this entry.
+
+Source and license:
+
+- Poly Haven, https://polyhaven.com/a/qwantani_dusk_2, CC0-1.0. Authors: Greg Zaal (Photography) and Jarod Guest (Processing).
+- Download: https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_dusk_2_2k.hdr, the 2K Radiance RGBE file, copied byte for byte. Provider MD5 `6d1822dac44042b5b9c2a5f9a0ee9f5d` matched the provider info API and the downloaded bytes.
+- 6456886 bytes, SHA-256 `7094cf5245937b55c1a64a97438625eaa13a2879950e2e451c5e01a51e0b9f48`, 2048 x 1024, 360 x 180 degrees.
+- Provider categories retained from the provider info API: "Mountains & Hills/Hilltops & Viewpoints/Lakeside Hilltops". Tags: outdoor, natural light, nature, skies, clear, low contrast, sunrise-sunset, partly cloudy. Attributes: time_of_day dusk, light_type natural, environment outdoor, sky_view open.
+
+Candidates not chosen, all 2K Radiance from Poly Haven: `qwantani_dusk_1` (max 4.265625), `evening_road_01` (max 28.8125; the file carries Photoshop comment lines), and `twilight_sunset` (urban brick and house scene; max 1724.0).
+
+Changes:
+
+- The bundled file keeps its name and changes from 5710994 to 6456886 bytes.
+- Manifest: byte count, SHA-256, and source identity (asset ID, page and download URLs, source MD5). New `environmentReview` record: category `exterior-natural-light-evening`, setting outdoor, light source natural, time of day dusk, provider category and tags, provider attributes, the retired source, reviewedOn 2026-11-20, and the review basis.
+- Verifier (`Scripts/verify_archviz_resources.py`): checks the evening category, outdoor and natural-light tags, and attributes; rejects the retired `warm_restaurant_night` source in the manifest and the dependency inventory; and checks that each byte-identical HDRI matches its recorded source MD5.
+- Python controls (`Scripts/test_verify_archviz_resources.py`): 8 new tests, listed below.
+- Swift catalog: optional `ArchVizResourceRecord.environmentReview` field.
+- App XCTest: evening oracle values updated; new `testEveningShowcaseHDRIIsReviewedAsExteriorNaturalLightEvening`.
+- `Docs/dependencies.md`: Poly Haven asset list, Daylight HDRI row, and a note on the exterior category.
+
+Independent oracle: `oracle_rgbe.py` (NumPy and Pillow, outside the repository, kept in the readiness folder). It decodes Radiance RLE without the app decoder and reports the maximum channel and Rec. 709 mean luminance over the bundled files.
+
+| Case | Maximum channel | Mean luminance |
+| --- | --- | --- |
+| `morning` | 164352.0 | 0.7032729660708108 |
+| `midday-clear` | 114432.0 | 0.7177460201812691 |
+| `overcast-soft` | 6.703125 | 0.8600150270765647 |
+| `golden-hour` | 51.625 | 0.6381627445083685 |
+| `evening-interior-showcase` (new) | 82.75 | 0.5980906549501058 |
+
+The replaced indoor file measured 18112.0 and 0.5186490573869843. The four unchanged cases match their recorded values. The new evening file has upper-hemisphere mean luminance 1.0969 and lower 0.0993. Its brightest pixel sits 4.83 degrees below the horizon at azimuth -15.03 degrees, luminance 77.0. That is a dusk glow in the environment, not a light fixture.
+
+Visual review: the contact sheet (`review-final/hdri-contact-sheet.png`) shows the evening tile as an open dusk landscape with a lake on the horizon and no interior or artificial lights.
+
+Commands and results (evidence in the readiness folder `m2-evening-exterior-hdri/`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `python3 -B oracle_rgbe.py review-final <five bundled HDRIs>` | 0 | Values above; `oracle-stats.json` and contact sheet written. |
+| `python3 -B Scripts/verify_archviz_resources.py` | 0 | `ArchViz resource library passed`. |
+| `python3 -B -m unittest -v Scripts.test_verify_archviz_resources` | 0 | 64 tests, OK, including the 8 new evening controls. |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 184 tests, OK. |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings. |
+| `python3 -B Scripts/select_simulators.py --self-test` | 0 | Self-test passed; selected runtime `com.apple.CoreSimulator.SimRuntime.iOS-26-3`. |
+| Focused app XCTest, `-only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests`, dynamically selected iPhone Simulator, iOS 26.3 | 0 | 17 tests, 0 failures, `** TEST SUCCEEDED **` (`focused-test.log`). |
+| Decode-mismatch control: evening oracle set to the replaced file's values, same focused test | 65 | `XCTAssertEqualWithAccuracy failed: ("82.75") is not equal to ("18112.0")`, and mean luminance `0.598...` against `0.5186...`. The test file was restored; its SHA-256 was identical before and after. |
+| Focused app XCTest on the restored tree | 0 | 17 tests, 0 failures (`focused-restored-test.log`). |
+| `swift test` (unfiltered Core) | 0 | 1526 tests, 0 failures, 0 unexpected, 1429.4 s (`core-swift-test.log`). |
+| Unsigned generic iOS build, `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`, external derived data | 0 | `** BUILD SUCCEEDED **` (`unsigned-build.log`). |
+| `python3 -B Scripts/verify_archviz_resources.py --compiled-app <built app> --report archviz-compiled-report.json` | 0 | 55 compiled files, 133288066 unique bytes (127.11 MiB; not a threshold). |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` (rerun after this entry's docs edit). |
+| `git diff --check` | 0 | No whitespace errors. |
+
+Digest inventory: the manifest, source tree, and compiled app agree for all five HDRIs. The compiled evening file's SHA-256 equals the source file's, `7094cf52...`. The five compiled SHA-256 values are morning `18dad5ed...`, midday-clear `46798c54...`, overcast-soft `312b1b04...`, golden-hour `b065f104...`, and evening-interior-showcase `7094cf52...`. All five are distinct.
+
+Negative controls (Python, new): stale indoor category, artificial-light tag, missing category record, stale `warm_restaurant_night` provenance, the retired source in the dependency inventory, a duplicate digest, and a one-byte alteration with recomputed manifest digests. The alteration fails on the source-MD5 check. The positive control `test_live_evening_exterior_review_passes` passes. The app decode-mismatch control is listed above.
+
+Evidence tier: Simulator XCTest on an iPhone (iOS 26.3), SwiftPM XCTest on macOS, unsigned generic iOS build, compiled-app inventory, independent Python decode and statistics, and visual review of the contact sheet. No physical device, Quick Look, or UI evidence was produced.
+
+Limits:
+
+- Networking was not disabled at host level. That would change the host network, which was not authorized. The decode path is local only. `catalog_source_errors` rejects URLSession, URLRequest, and http tokens in the ArchViz catalog sources, and the catalog reads bundle files only. The validation contract's "app XCTest with networking disabled" is therefore not fully evidenced by a host-level run.
+- The full iPhone and iPad schemes were not run for this feature. The integration-export-worker procedure defers them to milestone close.
+- The HDRI is environment geometry only and has no physical meter scale.
+- The CC0 statement is Poly Haven's license page, fetched 2026-11-18 and recorded in `Docs/dependencies.md`. The asset's category and attributes were read from the provider info API on 2026-11-20.
+- The user-facing preset label "Evening Interior Showcase" is kept. Older spec text still describes the earlier indoor restaurant source.
+- B18 (finish tint and roughness) remains open.

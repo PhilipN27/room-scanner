@@ -25,6 +25,7 @@ PNG_NAME = "builtin-floor-lvp-light-oak.png"
 NORMAL_NAME = "builtin-floor-lvp-light-oak-normal.png"
 ROUGHNESS_NAME = "builtin-floor-lvp-light-oak-roughness.png"
 TERRAZZO_NAME = "builtin-floor-terrazzo.png"
+EVENING_NAME = "builtin-hdri-evening-interior-showcase.hdr"
 CATALOG_NAME = "ArchVizResourceCatalog.swift"
 # A real 8x8 baseline JPEG. It is a substitution payload for the controls only; no JPEG ships.
 JPEG_PAYLOAD = base64.b64decode(
@@ -383,6 +384,63 @@ class ArchVizResourceOracleTests(unittest.TestCase):
         target = next(item for item in manifest["resources"] if item["id"] == "builtin.hdri.midday-clear")
         target["sha256"] = source["sha256"]
         self.assert_error_containing(self.errors(manifest=manifest), "distinct digests")
+
+    def evening_record(self, manifest: dict) -> dict:
+        return next(item for item in manifest["resources"] if item["id"] == archviz.EVENING_HDRI_ID)
+
+    def test_live_evening_exterior_review_passes(self) -> None:
+        self.assertEqual(archviz.environment_review_errors(self.manifest), [])
+
+    def test_stale_indoor_evening_category_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        review = self.evening_record(manifest)["environmentReview"]
+        review["category"] = "interior-artificial-night"
+        review["providerTags"] = ["indoor", "artificial light", "night"]
+        self.assert_error_containing(
+            self.errors(manifest=manifest), "must carry the exterior-natural-light-evening category"
+        )
+
+    def test_evening_hdri_with_artificial_light_tag_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        self.evening_record(manifest)["environmentReview"]["providerTags"].append("artificial light")
+        self.assert_error_containing(
+            self.errors(manifest=manifest), "must not include indoor, artificial light, or night"
+        )
+
+    def test_evening_hdri_without_category_record_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        del self.evening_record(manifest)["environmentReview"]
+        self.assert_error_containing(self.errors(manifest=manifest), "lacks an environmentReview category record")
+
+    def test_stale_indoor_evening_provenance_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        source = self.evening_record(manifest)["source"]
+        source["assetID"] = "warm_restaurant_night"
+        source["pageURL"] = "https://polyhaven.com/a/warm_restaurant_night"
+        source["downloadURL"] = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/warm_restaurant_night_2k.hdr"
+        self.assert_error_containing(
+            self.errors(manifest=manifest), "still cites retired indoor source warm_restaurant_night"
+        )
+
+    def test_retired_indoor_source_in_dependency_inventory_is_rejected(self) -> None:
+        self.assert_error_containing(
+            self.errors(dependencies=self.dependencies + "\nwarm_restaurant_night\n"),
+            "still lists retired indoor source warm_restaurant_night",
+        )
+
+    def test_evening_hdri_duplicating_another_digest_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        other = next(item for item in manifest["resources"] if item["id"] == "builtin.hdri.golden-hour")
+        self.evening_record(manifest)["sha256"] = other["sha256"]
+        self.assert_error_containing(self.errors(manifest=manifest), "distinct digests")
+
+    def test_altered_evening_hdri_bytes_are_rejected(self) -> None:
+        data = bytearray((DIRECTORY / EVENING_NAME).read_bytes())
+        data[-1] ^= 0x01
+        directory, manifest = self.replaced_file(EVENING_NAME, bytes(data))
+        self.assert_error_containing(
+            self.errors(directory=directory, manifest=manifest), "MD5 differs from the recorded source MD5"
+        )
 
     def test_network_token_in_catalog_is_rejected(self) -> None:
         directory = Path(tempfile.mkdtemp(prefix="archviz-catalog-"))
