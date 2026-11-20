@@ -43,6 +43,9 @@ extension RoomWallPlacement {
 /// slabs. Every decision is exact: a cell is inside a cut or outside it, a slab is inside a cut or outside it, and a face
 /// lies on a side of the outline. Each cell and slab is either solid or removed.
 ///
+/// Derived work is bounded before any array grows. The preflight bounds plan cells and height bands from the cut counts,
+/// and each array asks `resources` for its count, or for the bound on it, before it grows.
+///
 /// Realization comes last. Each arrangement vertex is rounded once. Vertices that round to one world position become one
 /// realized vertex, so the mesh emits each position once. A rounding-level step that flattens a cell merges its two corners
 /// first. A cell that still cannot be triangulated with area in world is removed, which enlarges the void and never refills it. Each face between a solid and an empty block becomes one planar polygon over
@@ -50,6 +53,14 @@ extension RoomWallPlacement {
 struct RoomArchitecturalWallLattice {
     let name: String
     let placement: RoomWallPlacement
+    /// The derived-work limits and reservation hook of this build.
+    let resources: RoomGeometryResources
+
+    init(name: String, placement: RoomWallPlacement, resources: RoomGeometryResources = .standard) {
+        self.name = name
+        self.placement = placement
+        self.resources = resources
+    }
 
     private typealias Exact = RoomClearanceExactArithmetic
     private typealias Expansion = Exact.Expansion
@@ -98,6 +109,13 @@ struct RoomArchitecturalWallLattice {
     }
 
     func build(cuts: [RoomWallVolumeCut]) throws -> RoomWallSolid {
+        // Preflight: the plan-cell and height-band bounds come from the cut counts alone. A refused bound stops the build
+        // before the arrangement, the levels, or any array is allocated.
+        let budget = try RoomWallLatticeBudget(cutEdgeCounts: cuts.map { $0.plan.count }, wall: name)
+        try resources.require(.planCells, budget.planCells, wall: name)
+        try resources.require(.heightBands, budget.heightBands, wall: name)
+        try resources.reserve(.planCells, budget.planCells, wall: name)
+        try resources.reserve(.heightBands, budget.heightBands, wall: name)
         let outline = placement.exactPlan
         var arrangement = RoomWallArrangement()
         guard let root = arrangement.cell(outline) else {
@@ -113,6 +131,7 @@ struct RoomArchitecturalWallLattice {
             }
         }
         let plan = arrangement
+        try resources.require(.planCells, cells.count, wall: name)
 
         // Heights: every cut bound, clamped to the wall, in exact order. Adjacent levels that round to one double form no slab.
         let top = Exact.expansion(placement.height)
@@ -150,6 +169,7 @@ struct RoomArchitecturalWallLattice {
         }
         // A slab is the pair of adjacent levels that round to distinct heights.
         let slabLows = levels.indices.dropLast().filter { heights[$0] < heights[$0 + 1] }
+        try resources.require(.heightBands, slabLows.count, wall: name)
         guard !slabLows.isEmpty else {
             throw RoomWallVolumeError.wallConsumedByOpenings(wall: name)
         }
@@ -162,6 +182,15 @@ struct RoomArchitecturalWallLattice {
             let below = Exact.sign(Exact.difference(Exact.product(cut.h1, two), twice)) > 0
             return above && below
         }
+        // The cell-band matrix is reserved at its exact size, from the cells and bands that are now known.
+        let cellBandCount = try RoomWallLatticeBudget.checkedProduct(
+            cells.count,
+            slabLows.count,
+            wall: name,
+            resource: .cellBands
+        )
+        try resources.require(.cellBands, cellBandCount, wall: name)
+        try resources.reserve(.cellBands, cellBandCount, wall: name)
         // A cell is inside a cut or outside it entirely, because every cut edge is a line of the arrangement.
         var remaining: [[Bool]] = cells.indices.map { cellIndex in
             slabLows.map { slabLow in
@@ -204,6 +233,13 @@ struct RoomArchitecturalWallLattice {
 
         // Every realized edge of a kept cell is used by one kept cell on the outline or beside a removed cell, or by two kept
         // cells that meet inside it. Removed cells own no faces, but their edges are recorded so a reveal beside them is valid.
+        // Every cell corner is one edge use, so the edge tables are reserved at their exact size before they grow.
+        var edgeUseCount = 0
+        for run in runs {
+            edgeUseCount = try RoomWallLatticeBudget.checkedSum(edgeUseCount, run.count, wall: name, resource: .edges)
+        }
+        try resources.require(.edges, edgeUseCount, wall: name)
+        try resources.reserve(.edges, edgeUseCount, wall: name)
         var edgeOrder: [EdgeKey] = []
         var edgeUses: [EdgeKey: [EdgeUse]] = [:]
         var collapsedEdges: Set<EdgeKey> = []
@@ -262,6 +298,57 @@ struct RoomArchitecturalWallLattice {
             volume += Self.area(realized[cellIndex], worldXZ: worldXZ) * height
         }
 
+        // A face is counted by the same predicates that emit it, so the reserved vertices and indices match the mesh exactly.
+        func faceBoundaries(_ cellIndex: Int) -> [Int] {
+            (0...slabLows.count).filter { boundary in
+                let below = boundary > 0 && remaining[cellIndex][boundary - 1]
+                let above = boundary < slabLows.count && remaining[cellIndex][boundary]
+                return below != above
+            }
+        }
+        func solidUse(_ key: EdgeKey, slab: Int) -> EdgeUse? {
+            let uses = edgeUses[key] ?? []
+            if uses.count == 2 {
+                let first = remaining[uses[0].cell][slab]
+                let second = remaining[uses[1].cell][slab]
+                guard first != second else { return nil }
+                return first ? uses[0] : uses[1]
+            }
+            guard remaining[uses[0].cell][slab] else { return nil }
+            return uses[0]
+        }
+        var faceVertices = 0
+        var faceIndices = 0
+        for cellIndex in cells.indices where !collapsed[cellIndex] {
+            guard let triangles = triangulations[cellIndex] else { continue }
+            for _ in faceBoundaries(cellIndex) {
+                faceVertices = try RoomWallLatticeBudget.checkedSum(
+                    faceVertices, realized[cellIndex].count, wall: name, resource: .vertices
+                )
+                let cornerIndices = try RoomWallLatticeBudget.checkedProduct(
+                    3, triangles.count, wall: name, resource: .indices
+                )
+                faceIndices = try RoomWallLatticeBudget.checkedSum(faceIndices, cornerIndices, wall: name, resource: .indices)
+            }
+        }
+        var sideQuads = 0
+        for key in edgeOrder {
+            for slab in slabLows.indices where solidUse(key, slab: slab) != nil {
+                sideQuads += 1
+            }
+        }
+        let sideVertices = try RoomWallLatticeBudget.checkedProduct(4, sideQuads, wall: name, resource: .vertices)
+        let vertexCount = try RoomWallLatticeBudget.checkedSum(faceVertices, sideVertices, wall: name, resource: .vertices)
+        let sideIndices = try RoomWallLatticeBudget.checkedProduct(6, sideQuads, wall: name, resource: .indices)
+        let indexCount = try RoomWallLatticeBudget.checkedSum(faceIndices, sideIndices, wall: name, resource: .indices)
+        try resources.require(.vertices, vertexCount, wall: name)
+        try resources.require(.indices, indexCount, wall: name)
+        guard RoomWallLatticeBudget.indicesFit(vertexCount: vertexCount) else {
+            throw RoomWallVolumeError.vertexIndexOverflow(wall: name, vertexCount: vertexCount)
+        }
+        try resources.reserve(.vertices, vertexCount, wall: name)
+        try resources.reserve(.indices, indexCount, wall: name)
+
         var builder = RoomArchitecturalWallMeshBuilder()
         let up = SIMD3<Double>(0, 1, 0)
         let half = placement.halfThickness
@@ -279,10 +366,8 @@ struct RoomArchitecturalWallLattice {
         // Tops and bottoms: every cell face where the solid changes between two levels.
         for cellIndex in cells.indices where !collapsed[cellIndex] {
             guard let triangles = triangulations[cellIndex] else { continue }
-            for boundary in 0...slabLows.count {
+            for boundary in faceBoundaries(cellIndex) {
                 let below = boundary > 0 && remaining[cellIndex][boundary - 1]
-                let above = boundary < slabLows.count && remaining[cellIndex][boundary]
-                guard below != above else { continue }
                 builder.addPolygon(
                     .edge,
                     realized[cellIndex].map { position($0, boundaryHeight(boundary)) },
@@ -298,16 +383,7 @@ struct RoomArchitecturalWallLattice {
         for key in edgeOrder {
             let uses = edgeUses[key] ?? []
             for (slab, slabLow) in slabLows.enumerated() {
-                let solidSide: EdgeUse
-                if uses.count == 2 {
-                    let first = remaining[uses[0].cell][slab]
-                    let second = remaining[uses[1].cell][slab]
-                    guard first != second else { continue }
-                    solidSide = first ? uses[0] : uses[1]
-                } else {
-                    guard remaining[uses[0].cell][slab] else { continue }
-                    solidSide = uses[0]
-                }
+                guard let solidSide = solidUse(key, slab: slab) else { continue }
                 let bottom = heights[slabLow]
                 let top = heights[slabLow + 1]
                 builder.addQuad(

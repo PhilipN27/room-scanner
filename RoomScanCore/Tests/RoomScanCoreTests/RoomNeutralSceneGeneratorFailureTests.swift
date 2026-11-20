@@ -227,6 +227,30 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
 
     // MARK: Injected stage faults and failed regeneration
 
+    /// The output a caller keeps between regenerations. Only a successful generation replaces the held value.
+    private struct HeldOutput {
+        private(set) var output: RoomNeutralSceneOutput
+        /// The digest recorded when `output` was accepted, so a comparison checks the held value itself.
+        private(set) var acceptedDigest: String
+
+        init(_ output: RoomNeutralSceneOutput) {
+            self.output = output
+            acceptedDigest = output.digest
+        }
+
+        /// Runs one regeneration. A failure keeps the held value and returns its error.
+        mutating func regenerate(_ attempt: () throws -> RoomNeutralSceneOutput) -> Error? {
+            do {
+                let next = try attempt()
+                output = next
+                acceptedDigest = next.digest
+                return nil
+            } catch {
+                return error
+            }
+        }
+    }
+
     func testInjectedStageFaultReturnsItsTypedErrorAtEveryStage() throws {
         let scene = try pharmacy()
         let faults: [RoomNeutralSceneStage: RoomNeutralSceneError] = [
@@ -251,27 +275,44 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
 
     func testFailedRegenerationPreservesPriorOutputAndDigest() throws {
         let valid = try pharmacy()
-        let prior = try RoomNeutralSceneGenerator.generate(valid)
-        let digest = prior.digest
-        let attempts: [() throws -> RoomNeutralSceneOutput] = [
-            {
+        let otherScene = try wallScene(openings: [])
+        var held = HeldOutput(try RoomNeutralSceneGenerator.generate(valid))
+        let priorOutput = held.output
+        let priorDigest = held.acceptedDigest
+        let failures: [(String, () throws -> RoomNeutralSceneOutput)] = [
+            ("casing overhang", {
                 try RoomNeutralSceneGenerator.generate(
                     try self.wallScene(openings: [try self.portal("opening.portal", offset: 0, width: 36, casing: 3.5)])
                 )
-            },
-            {
+            }),
+            ("injected shell fault", {
                 try RoomNeutralSceneGenerator.generate(valid, faults: { stage in
                     stage == .shell ? .shell(.nonFiniteValue(name: "injected")) : nil
                 })
-            }
+            }),
+            ("wall over its plan-cell limit", {
+                try RoomNeutralSceneGenerator.generate(valid, resources: RoomGeometryResources(limits: [.planCells: 1]))
+            }),
+            ("refused cell-band buffer", {
+                try RoomNeutralSceneGenerator.generate(
+                    valid,
+                    resources: RoomGeometryResources(allocator: { resource, _ in resource != .cellBands })
+                )
+            })
         ]
-        for attempt in attempts {
-            XCTAssertThrowsError(try attempt())
-            XCTAssertEqual(prior.digest, digest)
+        for (label, attempt) in failures {
+            XCTAssertNotNil(held.regenerate(attempt), label)
+            XCTAssertEqual(held.output, priorOutput, label)
+            XCTAssertEqual(held.output.digest, priorDigest, label)
+            XCTAssertEqual(held.acceptedDigest, priorDigest, label)
         }
-        let regenerated = try RoomNeutralSceneGenerator.generate(valid)
-        XCTAssertEqual(regenerated, prior)
-        XCTAssertEqual(regenerated.digest, digest)
+        // A success replaces the held value, so the unchanged values above are not constants.
+        XCTAssertNil(held.regenerate { try RoomNeutralSceneGenerator.generate(otherScene) })
+        XCTAssertNotEqual(held.acceptedDigest, priorDigest)
+        // A fault-free retry of the prior input reproduces the prior valid output exactly.
+        XCTAssertNil(held.regenerate { try RoomNeutralSceneGenerator.generate(valid) })
+        XCTAssertEqual(held.output, priorOutput)
+        XCTAssertEqual(held.acceptedDigest, priorDigest)
     }
 
     // MARK: Output validation rejects every invalid mesh before any output exists

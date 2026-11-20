@@ -7834,3 +7834,35 @@ Commands and results (repository root; logs are in `room-scanner-archviz-readine
 - `git diff --check`: exit 0.
 
 Not run: the scaffold, agent-guide, and Python verifiers (no PBX, resource, source-structure, guide, or verifier changes), the unsigned iOS build, Simulator, and device lanes. Evidence tier: macOS host Swift package tests (XCTest, debug) and the mutation controls on the same host.
+
+## 2026-11-19 M2-B06 derived-work budget correction
+
+Feature `m2-wall-derived-work-budget-fix` corrects M2-B06 on top of `9c6830e`. The wall lattice now bounds its derived work before any array grows.
+
+- `RoomWallLatticeBudget` estimates plan cells as `1 + L + L(L - 1) / 2` for `L` cut edges, and height bands as `2c + 1` for `c` cuts. Every product and sum is checked, and overflow throws `derivedWorkOverflow`. `indicesFit` requires every vertex index to fit in a UInt32.
+- `RoomGeometryResources` holds per-wall ceilings for plan cells, height bands, cell bands, edges, vertices, and indices, plus an allocator hook. `RoomArchitecturalWallLattice.build` checks the plan-cell and height-band estimates before the arrangement is split. Each later growth phase asks the allocator first. A refusal throws `reservationFailed`, and a count over its ceiling throws `resourceBudgetExceeded`. The hook gates growth. It does not pre-size Swift arrays.
+- Standard ceilings are plan cells 2^20, height bands 2^14, cell bands 2^24, edges 2^22, vertices 2^21, and indices 2^23 per wall. The plan-cell estimate is quadratic in cut edges, so the standard ceiling refuses a wall with more than about 361 four-corner cuts, counting openings and neighbor cuts. The 4,096-opening wall is refused at preflight with an estimate of 134,225,921 plan cells. It is never split or allocated, and it is not required to succeed.
+- `RoomNeutralSceneGenerator.generate` and `collectParts` accept `resources:` with a default of `.standard`. Their wall errors arrive as `RoomNeutralSceneError.wallVolumes`.
+- `testFailedRegenerationPreservesPriorOutputAndDigest` now holds an output that is replaced only on success. Four failing attempts leave the held output and digest unchanged. A later success replaces it. A fault-free retry of the prior input reproduces the prior output and digest exactly.
+
+Tests added: `RoomWallGeometryBudgetTests.swift` (10 tests). Its oracle is a one-opening 120-inch wall. The counts are derived by hand: 11 plan-cell bound, 3 height bands, 9 cell bands, 12 edge uses, 128 vertices, and 192 indices.
+
+Commands and results (repository root; logs are in `room-scanner-archviz-readiness/m2-wall-derived-work-budget-fix/logs/`, outside the repository):
+
+- Red phase, before the real implementation: `swift build --build-tests` exit 0 (`01-build-tests-red.log`). Focused run exit 1, 10 tests with 46 failures (`02-focused-red.log`). The red run used a stub budget that enforced nothing. Running the 4,096 case without preflight hung for about 8 minutes and was killed, so mutation runs skip that case.
+- `swift build --build-tests` after the implementation: exit 0 (`03-build-tests-real.log`).
+- Focused: `swift test --filter 'RoomWallGeometryBudgetTests|testFailedRegenerationPreservesPriorOutputAndDigest'`: exit 0, 11 tests, 0 failures (`04-focused-green.log`).
+- Mutation A, preflight removed (the two `require` calls before the arrangement), with the 4,096 case skipped: exit 1, 7 failing assertions in `testEachResourceBoundaryPassesAtTheBoundAndRefusesOneBelow`, `testGeneratorRefusesAnOverBudgetWallWithTypedErrorAndKeepsTheExactBoundary`, and `testPreflightRefusesBeforeAnyPlanCellOrBandIsReserved` (`05-mutA-preflight-removed.log`). The source was restored byte-identically (SHA-256 `a0125f8c…`).
+- Mutation B, refusal ignored (`RoomGeometryResources.reserve` discards the allocator result): exit 1, 19 failing assertions across `testInjectedRefusalAtEachBufferBoundaryReturnsItsTypedReservationError`, `testGeneratorRefusesAnOverBudgetWallWithTypedErrorAndKeepsTheExactBoundary`, and `testFailedRegenerationPreservesPriorOutputAndDigest` (`06-mutB-refusal-ignored.log`). The source was restored byte-identically (SHA-256 `12ef4fe3…`).
+- Full Core, unfiltered `swift test`: exit 0, 1413 tests, 0 failures, 1218.4 s (`07-full-core.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, Ran 166 tests, OK (`08-python-unittest.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`09-scaffold.log`).
+- `git diff --check`: exit 0, including the new files.
+- Not run: the unsigned iOS build. No app-target file changed, and a search found no use of the changed APIs outside RoomScanCore.
+
+Limits:
+
+- The plan-cell estimate is a worst-case bound. Realistic walls create far fewer cells, but the bound alone decides refusal. Tightening it would need exact intersection counts before the split.
+- The ceilings limit work per wall. They are not opening caps. Their effect on very large walls is a decision for the orchestrator.
+
+Evidence tier: macOS host Swift package tests (XCTest, debug), mutation controls on the same host, and the Python and scaffold static verifiers. Not Simulator or device.

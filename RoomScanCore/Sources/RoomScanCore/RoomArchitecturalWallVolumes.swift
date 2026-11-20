@@ -15,6 +15,14 @@ public enum RoomWallVolumeError: Error, Equatable, Sendable {
     case openingsTouchAtCorner(wall: String, first: String, second: String)
     case wallConsumedByOpenings(wall: String)
     case solidVerificationFailed(wall: String)
+    /// A wall needs more of a derived-work resource than its limit allows. The check runs before the resource grows.
+    case resourceBudgetExceeded(wall: String, resource: RoomGeometryResource, required: Int, limit: Int)
+    /// The allocator refused a reservation for a resource of this wall.
+    case reservationFailed(wall: String, resource: RoomGeometryResource, count: Int)
+    /// A derived count overflowed `Int`, so no limit can be compared with it.
+    case derivedWorkOverflow(wall: String, resource: RoomGeometryResource)
+    /// The mesh has more vertices than a UInt32 index can name.
+    case vertexIndexOverflow(wall: String, vertexCount: Int)
 }
 
 /// Material slots of a wall volume. Submesh `slot.rawValue` draws the slot's schema material.
@@ -48,7 +56,10 @@ public struct RoomArchitecturalWallVolume: Equatable, Sendable {
 /// a declared opening.
 public enum RoomArchitecturalWallVolumes {
     /// One volume per wall in scene order. An invalid wall or opening fails the whole call.
-    public static func volumes(for scene: RoomArchitecturalScene) throws -> [RoomArchitecturalWallVolume] {
+    public static func volumes(
+        for scene: RoomArchitecturalScene,
+        resources: RoomGeometryResources = .standard
+    ) throws -> [RoomArchitecturalWallVolume] {
         let positions = Dictionary(
             scene.floorNodes.map { ($0.id, $0.position) },
             uniquingKeysWith: { first, _ in first }
@@ -89,7 +100,8 @@ public enum RoomArchitecturalWallVolumes {
                 wall: host.wall,
                 placement: host.placement,
                 openings: scene.wallOpenings.filter { $0.hostWallID == host.wall.id },
-                voids: voids
+                voids: voids,
+                resources: resources
             )
         }
     }
@@ -103,7 +115,8 @@ public enum RoomArchitecturalWallVolumes {
         openings: [RoomWallOpening],
         startExtension: Double,
         endExtension: Double,
-        voids: [RoomWallVoid] = []
+        voids: [RoomWallVoid] = [],
+        resources: RoomGeometryResources = .standard
     ) throws -> RoomArchitecturalWallVolume {
         let placement = try RoomWallPlacement(
             wall: wall,
@@ -112,7 +125,7 @@ public enum RoomArchitecturalWallVolumes {
             startExtension: startExtension,
             endExtension: endExtension
         )
-        return try volume(wall: wall, placement: placement, openings: openings, voids: voids)
+        return try volume(wall: wall, placement: placement, openings: openings, voids: voids, resources: resources)
     }
 
     /// Identifies one end of one wall.
@@ -232,7 +245,8 @@ public enum RoomArchitecturalWallVolumes {
         wall: RoomArchitecturalWall,
         placement: RoomWallPlacement,
         openings: [RoomWallOpening],
-        voids: [RoomWallVoid]
+        voids: [RoomWallVoid],
+        resources: RoomGeometryResources
     ) throws -> RoomArchitecturalWallVolume {
         let name = wall.id.rawValue
         let ownCuts = try validatedCuts(openings, wall: wall, placement: placement)
@@ -245,7 +259,7 @@ public enum RoomArchitecturalWallVolumes {
             .map { $0.cut(in: placement) }
             .filter { RoomClearanceExactArithmetic.sign($0.h1) > 0 && RoomWallExactSign.compare($0.h0, top) < 0 }
             .filter { RoomWallExactSign.overlaps(outline, $0.plan) }
-        let solid = try RoomArchitecturalWallLattice(name: name, placement: placement)
+        let solid = try RoomArchitecturalWallLattice(name: name, placement: placement, resources: resources)
             .build(cuts: ownCuts + neighborCuts)
 
         // The cell volume is the expectation: the mesh must enclose exactly the cells that remain.

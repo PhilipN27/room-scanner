@@ -87,9 +87,10 @@ public enum RoomNeutralSceneGenerator {
     public static func generate(
         _ scene: RoomArchitecturalScene,
         openingMaterials: RoomOpeningMaterialBindings = .canonical,
+        resources: RoomGeometryResources = .standard,
         faults: (RoomNeutralSceneStage) -> RoomNeutralSceneError? = { _ in nil }
     ) throws -> RoomNeutralSceneOutput {
-        let parts = try collectParts(scene, openingMaterials: openingMaterials, faults: faults)
+        let parts = try collectParts(scene, openingMaterials: openingMaterials, resources: resources, faults: faults)
         try stage(.validation, faults)
         return try assemble(parts, materialIDs: Set(scene.materials.map(\.id)))
     }
@@ -98,13 +99,14 @@ public enum RoomNeutralSceneGenerator {
     static func collectParts(
         _ scene: RoomArchitecturalScene,
         openingMaterials: RoomOpeningMaterialBindings = .canonical,
+        resources: RoomGeometryResources = .standard,
         faults: (RoomNeutralSceneStage) -> RoomNeutralSceneError?
     ) throws -> [RoomNeutralScenePart] {
         var parts: [RoomNeutralScenePart] = []
 
         try stage(.walls, faults)
         do {
-            for volume in try RoomArchitecturalWallVolumes.volumes(for: scene) {
+            for volume in try RoomArchitecturalWallVolumes.volumes(for: scene, resources: resources) {
                 parts.append(RoomNeutralScenePart(
                     kind: .wall,
                     mesh: volume.mesh,
