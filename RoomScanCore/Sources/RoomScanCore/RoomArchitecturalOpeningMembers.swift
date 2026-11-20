@@ -249,8 +249,10 @@ enum RoomOpeningFamilyBuilder {
         )
     }
 
-    /// Jambs, a sill, a header, and interior mullions at equal bays no wider than the spacing. A transom
-    /// divides the glazing into a lower and an upper row. Every pane sits between mullion faces.
+    /// Jambs, a sill, and a header frame the glazing. Mullions stand on stations one configured pitch apart
+    /// from the start jamb, so every bay but the last is exactly one pitch wide and the last is the remainder.
+    /// A transom divides into one segment per bay, each ending at the mullion faces beside it. Every pane sits
+    /// between mullion faces and transom faces, so no two members share volume.
     private static func storefront(_ spec: RoomStorefrontSpecification, _ x: RoomOpeningExtent) throws -> RoomOpeningDraft {
         guard spec.frame == .aluminumStorefront else {
             throw x.invalid("frame")
@@ -264,17 +266,25 @@ enum RoomOpeningFamilyBuilder {
         let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
         let member = RoomOpeningProfile.storefrontMemberMeters
         let depth = min(x.thickness, RoomOpeningProfile.storefrontDepthMeters)
+        let pitch = spec.mullionSpacingMeters
         let width = x.u1 - x.u0
-        let bayCount = (width / spec.mullionSpacingMeters - tolerance).rounded(.up)
+        // The bay count is the ceiling of width over pitch, so a remainder of up to one pitch becomes the last bay.
+        let bayCount = (width / pitch - tolerance).rounded(.up)
         guard bayCount <= Double(RoomOpeningProfile.maximumBaysPerOpening) else {
             throw RoomOpeningAssemblyError.limitExceeded(opening: x.name, member: "mullion")
         }
         let bays = max(1, Int(bayCount))
-        let bayWidth = width / Double(bays)
         let low = x.u0 + member
         let high = x.u1 - member
         let sillTop = x.sill + member
         let headBottom = x.head - member
+        // The glass edges of one bay, clipped to the jamb inner faces at the two ends of the opening.
+        func bayLeft(_ index: Int) -> Double {
+            index == 0 ? low : x.u0 + Double(index) * pitch + member / 2
+        }
+        func bayRight(_ index: Int) -> Double {
+            index == bays - 1 ? high : x.u0 + Double(index + 1) * pitch - member / 2
+        }
 
         var members = [
             try x.member(
@@ -308,15 +318,15 @@ enum RoomOpeningFamilyBuilder {
             guard bottom >= sillTop - tolerance, top <= headBottom + tolerance else {
                 throw x.doesNotFit("transom")
             }
-            members.append(try x.member(
-                "transom", .transom, .frame,
-                RoomOpeningBox(u0: low, u1: high, h0: bottom, h1: top, depth: depth)
-            ))
+            for index in 0..<bays {
+                let box = RoomOpeningBox(u0: bayLeft(index), u1: bayRight(index), h0: bottom, h1: top, depth: depth)
+                members.append(try x.member("transom-\(index + 1)", .transom, .frame, box))
+            }
             rows = [("lower", sillTop, bottom), ("upper", top, headBottom)]
         }
 
         for index in 1..<bays {
-            let center = x.u0 + Double(index) * bayWidth
+            let center = x.u0 + Double(index) * pitch
             let box = RoomOpeningBox(
                 u0: center - member / 2,
                 u1: center + member / 2,
@@ -324,6 +334,10 @@ enum RoomOpeningFamilyBuilder {
                 h1: headBottom,
                 depth: depth
             )
+            // A mullion must stand inside the jamb inner faces, so a pitch finer than its own face fails here.
+            guard box.u0 >= low - tolerance, box.u1 <= high + tolerance else {
+                throw x.doesNotFit("mullion-\(index)")
+            }
             members.append(try x.member("mullion-\(index)", .mullion, .frame, box))
         }
 
@@ -331,9 +345,7 @@ enum RoomOpeningFamilyBuilder {
         for row in rows {
             let suffix = row.label.isEmpty ? "" : "-\(row.label)"
             for bay in 0..<bays {
-                let left = bay == 0 ? low : x.u0 + Double(bay) * bayWidth + member / 2
-                let right = bay == bays - 1 ? high : x.u0 + Double(bay + 1) * bayWidth - member / 2
-                let box = RoomOpeningBox(u0: left, u1: right, h0: row.bottom, h1: row.top, depth: thickness)
+                let box = RoomOpeningBox(u0: bayLeft(bay), u1: bayRight(bay), h0: row.bottom, h1: row.top, depth: thickness)
                 members.append(try x.member("pane\(suffix)-\(bay + 1)", .glazing, .glazing, box))
             }
         }
@@ -348,7 +360,7 @@ enum RoomOpeningFamilyBuilder {
     }
 
     /// Jambs, a sill, and a header frame one glass pane. A declared ledge projects from both wall faces
-    /// above the sill, and the pane sits on top of it.
+    /// above the sill, ends at the jamb inner faces, and the pane sits on top of it.
     private static func window(
         _ x: RoomOpeningExtent,
         family: RoomOpeningAssemblyFamily,
@@ -383,8 +395,8 @@ enum RoomOpeningFamilyBuilder {
             let halfDepth = x.thickness / 2 + x.ledgeDepth
             let ledgeTop = sillTop + RoomOpeningProfile.ledgeThicknessMeters
             let box = RoomOpeningBox(
-                u0: x.u0,
-                u1: x.u1,
+                u0: low,
+                u1: high,
                 v0: -halfDepth,
                 v1: halfDepth,
                 h0: sillTop,

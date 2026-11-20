@@ -229,27 +229,30 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertEqual(assembly.family, .storefront)
         XCTAssertEqual(assembly.frame, .aluminumStorefront)
         XCTAssertEqual(assembly.glazing, .clear)
-        // 120 in at 36 in spacing gives ceil(120 / 36) = 4 bays, so 3 mullions and 4 panes per row.
+        // 120 in at 36 in pitch gives ceil(120 / 36) = 4 bays: three full bays and a 12 in remainder.
         XCTAssertEqual(assembly.components(of: .mullion).count, 3)
-        XCTAssertEqual(assembly.components(of: .transom).count, 1)
+        XCTAssertEqual(assembly.components(of: .transom).count, 4)
         XCTAssertEqual(assembly.components(of: .glazing).count, 8)
         XCTAssertEqual(assembly.components(of: .jamb).count, 2)
         XCTAssertEqual(assembly.components(of: .sill).count, 1)
         XCTAssertEqual(assembly.components(of: .header).count, 1)
-        XCTAssertEqual(assembly.components.count, 16)
+        XCTAssertEqual(assembly.components.count, 19)
 
-        // Mullions sit at equal bay centers, 30 in apart, and span between sill and header.
-        assertExtent(try component(assembly, "mullion-1").mesh, x: (53, 55), y: (2, 88), z: (-2.25, 2.25))
-        assertExtent(try component(assembly, "mullion-2").mesh, x: (83, 85), y: (2, 88), z: (-2.25, 2.25))
-        assertExtent(try component(assembly, "mullion-3").mesh, x: (113, 115), y: (2, 88), z: (-2.25, 2.25))
-        // The transom is centered at 72 in and spans between the jambs.
-        assertExtent(try component(assembly, "transom").mesh, x: (26, 142), y: (71, 73), z: (-2.25, 2.25))
+        // Mullions stand on 36 in stations from the 24 in start, at 60, 96, and 132 in, between sill and header.
+        assertExtent(try component(assembly, "mullion-1").mesh, x: (59, 61), y: (2, 88), z: (-2.25, 2.25))
+        assertExtent(try component(assembly, "mullion-2").mesh, x: (95, 97), y: (2, 88), z: (-2.25, 2.25))
+        assertExtent(try component(assembly, "mullion-3").mesh, x: (131, 133), y: (2, 88), z: (-2.25, 2.25))
+        // The transom is centered at 72 in. It divides at the mullion faces, so each segment spans one bay.
+        assertExtent(try component(assembly, "transom-1").mesh, x: (26, 59), y: (71, 73), z: (-2.25, 2.25))
+        assertExtent(try component(assembly, "transom-2").mesh, x: (61, 95), y: (71, 73), z: (-2.25, 2.25))
+        assertExtent(try component(assembly, "transom-3").mesh, x: (97, 131), y: (71, 73), z: (-2.25, 2.25))
+        assertExtent(try component(assembly, "transom-4").mesh, x: (133, 142), y: (71, 73), z: (-2.25, 2.25))
         assertExtent(try component(assembly, "sill").mesh, x: (26, 142), y: (0, 2), z: (-2.25, 2.25))
         assertExtent(try component(assembly, "header").mesh, x: (26, 142), y: (88, 90), z: (-2.25, 2.25))
         // Panes fill the bays between mullion faces, below and above the transom.
-        assertExtent(try component(assembly, "pane-lower-1").mesh, x: (26, 53), y: (2, 71), z: (-0.125, 0.125))
-        assertExtent(try component(assembly, "pane-lower-4").mesh, x: (115, 142), y: (2, 71), z: (-0.125, 0.125))
-        assertExtent(try component(assembly, "pane-upper-2").mesh, x: (55, 83), y: (73, 88), z: (-0.125, 0.125))
+        assertExtent(try component(assembly, "pane-lower-1").mesh, x: (26, 59), y: (2, 71), z: (-0.125, 0.125))
+        assertExtent(try component(assembly, "pane-lower-4").mesh, x: (133, 142), y: (2, 71), z: (-0.125, 0.125))
+        assertExtent(try component(assembly, "pane-upper-2").mesh, x: (61, 95), y: (73, 88), z: (-0.125, 0.125))
         for component in assembly.components { assertClosedIsland(component) }
     }
 
@@ -266,13 +269,13 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
     func testTransomEditMovesTheTransomAndTheGlazingRows() throws {
         let high = try only([opening("store.main", width: 120, head: 90, kind: storefront(transom: 72))])
         let low = try only([opening("store.main", width: 120, head: 90, kind: storefront(transom: 60))])
-        assertExtent(try component(low, "transom").mesh, x: (26, 142), y: (59, 61), z: (-2.25, 2.25))
-        assertExtent(try component(low, "pane-lower-1").mesh, x: (26, 53), y: (2, 59), z: (-0.125, 0.125))
-        assertExtent(try component(low, "pane-upper-1").mesh, x: (26, 53), y: (61, 88), z: (-0.125, 0.125))
+        assertExtent(try component(low, "transom-1").mesh, x: (26, 59), y: (59, 61), z: (-2.25, 2.25))
+        assertExtent(try component(low, "pane-lower-1").mesh, x: (26, 59), y: (2, 59), z: (-0.125, 0.125))
+        assertExtent(try component(low, "pane-upper-1").mesh, x: (26, 59), y: (61, 88), z: (-0.125, 0.125))
         XCTAssertNotEqual(high.digest, low.digest)
         XCTAssertNotEqual(
-            try component(high, "transom").mesh.digest,
-            try component(low, "transom").mesh.digest
+            try component(high, "transom-1").mesh.digest,
+            try component(low, "transom-1").mesh.digest
         )
     }
 
@@ -280,13 +283,13 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         let assembly = try only([opening("store.open", width: 120, head: 90, kind: storefront(transom: nil))])
         XCTAssertEqual(assembly.components(of: .transom).count, 0)
         XCTAssertEqual(assembly.components(of: .glazing).count, 4)
-        assertExtent(try component(assembly, "pane-1").mesh, x: (26, 53), y: (2, 88), z: (-0.125, 0.125))
+        assertExtent(try component(assembly, "pane-1").mesh, x: (26, 59), y: (2, 88), z: (-0.125, 0.125))
     }
 
     func testGlazingEditChangesPaneThicknessAndDigest() throws {
         let clear = try only([opening("store.main", width: 120, head: 90, kind: storefront(glazing: .clear))])
         let security = try only([opening("store.main", width: 120, head: 90, kind: storefront(glazing: .security))])
-        assertExtent(try component(security, "pane-lower-1").mesh, x: (26, 53), y: (2, 71), z: (-0.25, 0.25))
+        assertExtent(try component(security, "pane-lower-1").mesh, x: (26, 59), y: (2, 71), z: (-0.25, 0.25))
         XCTAssertNotEqual(clear.digest, security.digest)
         XCTAssertEqual(clear.components(of: .glazing).count, security.components(of: .glazing).count)
     }
@@ -304,8 +307,8 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertEqual(slots(assembly), [.frame, .frame, .frame, .frame, .ledge, .glazing])
         assertExtent(try component(assembly, "sill").mesh, x: (26, 58), y: (36, 38), z: (-2.25, 2.25))
         assertExtent(try component(assembly, "header").mesh, x: (26, 58), y: (70, 72), z: (-2.25, 2.25))
-        // The ledge projects 12 in beyond each face, at sill height, and carries 1-1/2 in of thickness.
-        assertExtent(try component(assembly, "ledge").mesh, x: (24, 60), y: (38, 39.5), z: (-15, 15))
+        // The ledge ends at the jamb inner faces, projects 12 in beyond each wall face, and is 1-1/2 in thick.
+        assertExtent(try component(assembly, "ledge").mesh, x: (26, 58), y: (38, 39.5), z: (-15, 15))
         // The frosted pane sits on the ledge, 3/8 in thick.
         assertExtent(try component(assembly, "glazing").mesh, x: (26, 58), y: (39.5, 70), z: (-0.1875, 0.1875))
         for component in assembly.components { assertClosedIsland(component) }
@@ -340,7 +343,7 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         let ledged = try only([opening("drive.window", width: 36, sill: 30, head: 80, ledge: 6,
                                        kind: .driveThruWindow(RoomDriveThruWindowSpecification(glazing: .security)))])
         XCTAssertEqual(kinds(ledged), [.jamb, .jamb, .sill, .header, .ledge, .glazing])
-        assertExtent(try component(ledged, "ledge").mesh, x: (24, 60), y: (32, 33.5), z: (-9, 9))
+        assertExtent(try component(ledged, "ledge").mesh, x: (26, 58), y: (32, 33.5), z: (-9, 9))
         assertExtent(try component(ledged, "glazing").mesh, x: (26, 58), y: (33.5, 78), z: (-0.25, 0.25))
         for component in ledged.components { assertClosedIsland(component) }
     }
@@ -473,11 +476,11 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         )
         let assembly = try XCTUnwrap(RoomOpeningAssemblies.assemblies(for: diagonal).first)
         let along = SIMD2(240.0, 120.0) / (240.0 * 240.0 + 120.0 * 120.0).squareRoot()
-        XCTAssertEqual(assembly.components.count, 16)
+        XCTAssertEqual(assembly.components.count, 19)
         assertWallFrame(try component(assembly, "jamb-left"), along: along, s: (24, 26), t: (-2.25, 2.25), h: (0, 90))
-        assertWallFrame(try component(assembly, "mullion-1"), along: along, s: (53, 55), t: (-2.25, 2.25), h: (2, 88))
-        assertWallFrame(try component(assembly, "transom"), along: along, s: (26, 142), t: (-2.25, 2.25), h: (71, 73))
-        assertWallFrame(try component(assembly, "pane-upper-4"), along: along, s: (115, 142), t: (-0.125, 0.125), h: (73, 88))
+        assertWallFrame(try component(assembly, "mullion-1"), along: along, s: (59, 61), t: (-2.25, 2.25), h: (2, 88))
+        assertWallFrame(try component(assembly, "transom-1"), along: along, s: (26, 59), t: (-2.25, 2.25), h: (71, 73))
+        assertWallFrame(try component(assembly, "pane-upper-4"), along: along, s: (133, 142), t: (-0.125, 0.125), h: (73, 88))
         for component in assembly.components {
             assertWallFrameIsland(component, along: along)
         }
