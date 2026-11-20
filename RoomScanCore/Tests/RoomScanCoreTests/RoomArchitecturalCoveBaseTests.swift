@@ -139,19 +139,26 @@ final class RoomArchitecturalCoveBaseTests: XCTestCase {
     func testPharmacyBayCoveSkipsThePortalOpeningOnItsWall() throws {
         let coves = try Shell.components(for: try Scenes.pharmacyBay()).filter { $0.kind == .coveBase }
         // The portal spans 12 to 48 in on this wall, which leaves a run before and after it on each face.
+        // The west node is a 90 degree miter, so the room-side run starts at 3 in and the outside run at -3.5 in.
+        // At the east node three walls meet, so this wall keeps its square end. The partition body cuts the
+        // room-side run back to its face at 96 - 4.75 / 2 in, and the outside run reaches the node.
         let runs = coves.map { bounds($0.mesh) }
         let before = try RoomArchitecturalUnits.meters(fromInches: 12)
         let after = try RoomArchitecturalUnits.meters(fromInches: 48)
-        let leading = runs.filter { abs($0.min.x) <= 1e-12 }
+        let roomStart = try RoomArchitecturalUnits.meters(fromInches: 3)
+        let outsideStart = try -RoomArchitecturalUnits.meters(fromInches: 3.5)
+        let partitionFace = try RoomArchitecturalUnits.meters(fromInches: 96 - 4.75 / 2)
+        let node = try RoomArchitecturalUnits.meters(fromInches: 96)
+        let leading = runs.filter { abs($0.max.x - before) <= 1e-12 }
         let trailing = runs.filter { abs($0.min.x - after) <= 1e-12 }
         XCTAssertEqual(coves.count, 4)
         XCTAssertEqual(leading.count, 2)
         XCTAssertEqual(trailing.count, 2)
-        for run in leading {
-            XCTAssertEqual(run.max.x, before, accuracy: 1e-12)
+        for (run, expected) in zip(leading.map(\.min.x).sorted(), [outsideStart, roomStart]) {
+            XCTAssertEqual(run, expected, accuracy: 1e-12)
         }
-        for run in trailing {
-            XCTAssertEqual(run.max.x, length, accuracy: 1e-12)
+        for (run, expected) in zip(trailing.map(\.max.x).sorted(), [partitionFace, node]) {
+            XCTAssertEqual(run, expected, accuracy: 1e-12)
         }
     }
 }

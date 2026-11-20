@@ -32,9 +32,7 @@ public enum RoomArchitecturalShellMeshes {
         for element in scene.chases {
             result += try chase(element)
         }
-        for wall in scene.walls {
-            result += try RoomArchitecturalCoveMeshes.components(for: wall, in: scene)
-        }
+        result += try RoomArchitecturalCoveMeshes.components(for: scene)
         return result
     }
 

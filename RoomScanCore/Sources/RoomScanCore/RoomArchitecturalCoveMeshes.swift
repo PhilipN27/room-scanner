@@ -1,15 +1,66 @@
 import Foundation
 
-/// Cove-base runs along both faces of a wall. Each run is a closed prism. A run stops at every opening
-/// whose sill sits below the top of the cove.
+/// Cove base along both faces of each wall that declares one.
+///
+/// Each face strip runs between the wall's resolved miter faces, so it meets the neighboring wall's cove at
+/// the joint. A strip is cut in plan and height by every solid and declared opening it would enter: the
+/// wall's own openings across the full cove band, the voids of openings on neighboring walls, the bodies of
+/// the other walls, and the cove already kept on an earlier wall. Each remaining piece is one closed solid.
+/// The cove height is exact away from those cuts.
 enum RoomArchitecturalCoveMeshes {
-    static func components(
-        for wall: RoomArchitecturalWall,
-        in scene: RoomArchitecturalScene
-    ) throws -> [RoomArchitecturalShellComponent] {
-        guard let cove = wall.coveBase else {
+    /// The cove pieces of every wall, in scene order. Walls are cut in identifier order, so where two cove
+    /// strips still overlap, such as at a butt join, the earlier identifier keeps its cove.
+    static func components(for scene: RoomArchitecturalScene) throws -> [RoomArchitecturalShellComponent] {
+        guard scene.walls.contains(where: { $0.coveBase != nil }) else {
             return []
         }
+        let frames = try RoomArchitecturalWallFrames(scene: scene)
+        var kept: [RoomTrimPrism] = []
+        var byWall: [RoomArchitecturalIdentifier: [RoomArchitecturalShellComponent]] = [:]
+        for host in frames.hosts.sorted(by: { $0.wall.id < $1.wall.id }) {
+            guard let cove = host.wall.coveBase else {
+                continue
+            }
+            let bodies = frames.hosts.filter { $0.wall.id != host.wall.id }.map(body(of:))
+            let pieces = try cutPieces(
+                for: host.wall,
+                cove: cove,
+                placement: host.placement,
+                frames: frames,
+                obstacles: bodies + kept
+            )
+            var components: [RoomArchitecturalShellComponent] = []
+            for piece in pieces {
+                let mesh = try RoomTrimGeometry.mesh(name: piece.name, prism: piece.prism, slot: 0)
+                components.append(RoomArchitecturalShellMeshes.makeComponent(.coveBase, mesh, cove.materialID, closed: true))
+                kept.append(piece.prism)
+            }
+            byWall[host.wall.id] = components
+        }
+        return scene.walls.flatMap { byWall[$0.id] ?? [] }
+    }
+
+    /// The solid of one wall between its resolved faces, from its base to its top.
+    private static func body(of host: (wall: RoomArchitecturalWall, placement: RoomWallPlacement)) -> RoomTrimPrism {
+        let half = host.placement.halfThickness
+        let base = host.wall.baseElevationMeters
+        return RoomTrimGeometry.strip(
+            of: host.placement,
+            near: -half,
+            far: half,
+            bottom: base,
+            top: base + host.wall.heightMeters
+        )
+    }
+
+    /// The cut cove pieces of one wall, named in order along each face.
+    private static func cutPieces(
+        for wall: RoomArchitecturalWall,
+        cove: RoomArchitecturalCoveBase,
+        placement: RoomWallPlacement,
+        frames: RoomArchitecturalWallFrames,
+        obstacles others: [RoomTrimPrism]
+    ) throws -> [(name: String, prism: RoomTrimPrism)] {
         let name = wall.id.rawValue
         try RoomArchitecturalShellMeshes.requireFinite(
             [wall.baseElevationMeters, wall.thicknessMeters, cove.heightMeters],
@@ -18,79 +69,50 @@ enum RoomArchitecturalCoveMeshes {
         try RoomArchitecturalShellMeshes.requirePositive(wall.thicknessMeters, name: name)
         try RoomArchitecturalShellMeshes.requirePositive(cove.heightMeters, name: name)
 
-        let positions = Dictionary(
-            scene.floorNodes.map { ($0.id, $0.position) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        guard let start = positions[wall.startNodeID], let end = positions[wall.endNodeID] else {
-            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "wall references a missing floor node")
-        }
-        let dx = end.x - start.x
-        let dz = end.z - start.z
-        let length = (dx * dx + dz * dz).squareRoot()
-        try RoomArchitecturalShellMeshes.requirePositive(length, name: name)
-
-        // Unit direction along the wall, and its left normal, which is the face on the left walking start to end.
-        let tx = dx / length
-        let tz = dz / length
-        let mx = -tz
-        let mz = tx
-        let half = wall.thicknessMeters / 2
+        let half = placement.halfThickness
         let projection = RoomArchitecturalShellMeshes.coveProjectionMeters
-        let cuts = scene.wallOpenings
-            .filter { $0.hostWallID == wall.id && $0.sillHeightMeters < cove.heightMeters }
-            .map { (lower: $0.startOffsetMeters, upper: $0.startOffsetMeters + $0.widthMeters) }
-        let runs = uncutRuns(length: length, cuts: cuts)
-
         let bottom = wall.baseElevationMeters
         let top = bottom + cove.heightMeters
+        // An own opening removes the cove across its width on both faces, so its cut is wider than the wall.
+        let band = half + 2 * projection
+        var obstacles = others
+        for void in frames.voids {
+            if void.hostID == wall.id {
+                let opening = void.opening
+                obstacles.append(RoomTrimGeometry.box(
+                    in: placement,
+                    u0: opening.startOffsetMeters,
+                    u1: opening.startOffsetMeters + opening.widthMeters,
+                    v0: -band,
+                    v1: band,
+                    h0: opening.sillHeightMeters,
+                    h1: opening.headHeightMeters
+                ))
+            } else {
+                obstacles.append(RoomTrimGeometry.prism(from: void.cut(in: placement), in: placement))
+            }
+        }
+
         let faces: [(name: String, near: Double, far: Double)] = [
             ("left", half, half + projection),
             ("right", -half - projection, -half)
         ]
-        func point(_ along: Double, _ lateral: Double, _ height: Double) -> SIMD3<Double> {
-            SIMD3<Double>(start.x + tx * along + mx * lateral, height, start.z + tz * along + mz * lateral)
-        }
-        var result: [RoomArchitecturalShellComponent] = []
+        var result: [(name: String, prism: RoomTrimPrism)] = []
         for face in faces {
-            for (index, run) in runs.enumerated() {
-                let profile = [
-                    point(run.lower, face.near, bottom),
-                    point(run.lower, face.far, bottom),
-                    point(run.lower, face.far, top),
-                    point(run.lower, face.near, top)
-                ]
-                let span = run.upper - run.lower
-                let mesh = try RoomNeutralProfilePrism.make(
+            var pieces = [RoomTrimGeometry.strip(of: placement, near: face.near, far: face.far, bottom: bottom, top: top)]
+            for obstacle in obstacles {
+                pieces = RoomTrimGeometry.subtract(pieces, by: obstacle)
+            }
+            let ordered = pieces.sorted {
+                RoomTrimGeometry.along($0, in: placement) < RoomTrimGeometry.along($1, in: placement)
+            }
+            for (index, piece) in ordered.enumerated() {
+                result.append((
                     name: "\(name).cove.\(face.name).\(index).\(cove.kind.rawValue)",
-                    profile: profile,
-                    sweep: SIMD3<Double>(tx * span, 0, tz * span),
-                    slots: RoomNeutralPolygonMaterialSlots()
-                )
-                result.append(RoomArchitecturalShellMeshes.makeComponent(.coveBase, mesh, cove.materialID, closed: true))
+                    prism: piece
+                ))
             }
         }
         return result
-    }
-
-    /// The parts of `0...length` not covered by any cut. Empty parts are dropped.
-    static func uncutRuns(
-        length: Double,
-        cuts: [(lower: Double, upper: Double)]
-    ) -> [(lower: Double, upper: Double)] {
-        var runs: [(lower: Double, upper: Double)] = []
-        var cursor = 0.0
-        for cut in cuts.sorted(by: { $0.lower < $1.lower }) {
-            let lower = min(max(cut.lower, 0), length)
-            let upper = min(max(cut.upper, 0), length)
-            if lower > cursor {
-                runs.append((lower: cursor, upper: lower))
-            }
-            cursor = max(cursor, upper)
-        }
-        if length > cursor {
-            runs.append((lower: cursor, upper: length))
-        }
-        return runs
     }
 }

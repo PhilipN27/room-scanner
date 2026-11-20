@@ -7866,3 +7866,88 @@ Limits:
 - The ceilings limit work per wall. They are not opening caps. Their effect on very large walls is a decision for the orchestrator.
 
 Evidence tier: macOS host Swift package tests (XCTest, debug), mutation controls on the same host, and the Python and scaffold static verifiers. Not Simulator or device.
+
+## 2026-11-20, ArchViz Milestone 2 ACT tile and tee clipping reconciliation (`m2-act-grid-contour-and-interface-fix`)
+
+This entry reconciles commit `99e1e48` (`fix: clip ACT tiles and tees to the ceiling footprint`), which sits on `970de5e`. The commit had no dated entry in this log. Earlier entries are unchanged.
+
+Feature `m2-act-grid-contour-and-interface-fix` corrects M2-B07, the ACT tile and tee geometry.
+
+- Each positive-area ACT cell is emitted as its closed footprint intersection, so sub-module and margin cells keep their area. Whole modules keep the exact nominal pitch.
+- Tee flanges and webs are clipped to the footprint and its holes. Unshared main ends extend, and each cross is trimmed where it meets a main.
+- Tee flanges sit on the tile tops with webs above them. Tees meet tiles and each other without positive-volume overlap or duplicate room-facing faces.
+- The module lattice is capped on every axis. A side narrower than one module counts as one module.
+- The commit changes 6 files (1145 insertions, 278 deletions): `RoomArchitecturalACTGrid.swift`, the new `RoomArchitecturalACTPlanClip.swift` and `RoomArchitecturalACTTeeLayout.swift`, `RoomArchitecturalACTCeilingTests.swift`, `RoomArchitecturalShellMeshTests.swift`, and `RoomNeutralSceneGeneratorTests.swift`.
+
+Module-cap correction: a focused run before the module-cap rule was corrected failed one ACT ceiling test (`focused-5-red.log`, 19 tests, 1 failure). After the correction, the same 19 tests passed (`focused-6.log`).
+
+Tests: `RoomArchitecturalACTCeilingTests` has 19 focused tests. They cover coverage of a slanted contour by clipped cells, hole removal from every touched cell, tee and tile fit without positive-volume overlap, tee placement above the tile layer without room-facing duplicates, and the pitch, containment, and module-cap oracles.
+
+Commands and results (readiness logs are under `room-scanner-archviz-readiness/m2-act-grid-contour-and-interface-fix/`, outside the repository):
+
+- `swift build --build-tests`: exit 0, "Build complete! (3.33s)" (`build-3.log`).
+- Focused `swift test --filter RoomArchitecturalACTCeilingTests` after the module-cap correction: "Executed 19 tests, with 0 failures (0 unexpected) in 6.712 seconds" (`focused-6.log`).
+- Full Core `swift test`, unfiltered: exit 0, "Executed 1424 tests, with 0 failures (0 unexpected) in 1222.778 seconds" (`full-swift-test-2.log`, `full-swift-test-2.exit` = 0).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: "static structure passed" (`scaffold-1.log`).
+
+Mutation controls (`mutation/`). Each fault was injected into the ACT sources, observed, and reverted. `git status` and `git diff HEAD` show no changes under `RoomScanCore/` at this entry, so the restored sources match `99e1e48`.
+
+- M1, full cells only: Executed 17 tests, 10 failures (`M1-full-cell-only.log`).
+- M1, full module only: the test process aborted with `Fatal error: Index out of range` after assertion failures in the ACT ceiling tests (`M1-full-module-only.log`). This is an observed crash, not a clean failure count.
+- M2, unclipped tee: Executed 17 tests, 225 failures (`M2-unclipped-tee.log`).
+- M3, coplanar flange: Executed 17 tests, 82 failures (`M3-coplanar-flange.log`), and Executed 18 tests, 88 failures (`M3-coplanar-flange-2.log`).
+- M4, unfitted cross: Executed 17 tests, 41 failures (`M4-unfitted-cross.log`), and Executed 18 tests, 47 failures (`M4-unfitted-cross-2.log`).
+
+The mutation runs executed 17 or 18 tests. Those counts match the earlier `focused-3` and `focused-4` inventories, so the runs predate the final 19-test inventory and the module-cap correction. The final inventory was not run under mutation.
+
+Limits:
+
+- The `99e1e48` commit message ends with stray text: a `>MSG` fragment and the shell line `git log --oneline -2; git status --short`. The history was not rewritten.
+- The readiness directory records no unsigned iOS build, Simulator, or device result for this commit.
+- The mutation evidence predates the module-cap correction, as noted above.
+
+Evidence tier: macOS host Swift package XCTest (debug), mutation controls on the same host, and the scaffold static verifier. Not Simulator and not physical device.
+
+## 2026-11-20, ArchViz Milestone 2 M2-B08 wall trim and aperture clearance fix (`m2-wall-trim-aperture-clearance-fix`)
+
+This entry records the M2-B08 correction. The ACT reconciliation for `99e1e48` above is unchanged, and earlier entries are unchanged.
+
+Defect (scrutiny synthesis M2-B08, blocking). The cove followed each wall's raw centerline. It ignored the resolved miter faces and the neighboring opening voids, which left inside overlap, outside gaps, and residual solid in declared openings. Separately, 3.5 in casing at a shared jamb occupied interior points of an adjacent valid portal. The reported case is a 96 in wall with a 12–48 in casing portal and a 48–84 in zero-casing portal, both at floor level with an 84 in head. The point u=49 in, v=0, h=40 in was solid.
+
+Change:
+
+- `RoomArchitecturalTrimGeometry.swift` (new): convex plan prisms, subtraction and intersection of trim pieces against plan prisms, and closed-solid meshes.
+- `RoomArchitecturalWallFrames.swift` (new): the resolved placement of every wall, including its miter cuts, and the void of every declared opening.
+- `RoomArchitecturalCoveMeshes.swift`: the cove is built per scene. Each face strip runs between the resolved miter faces. It is cut by the other walls' bodies, by cove kept on earlier walls, by the wall's own openings across the full cove band, and by the clear volumes of neighboring openings. The declared 0.1016 m height is kept away from cuts. Material and vinyl/wood selection are unchanged.
+- `RoomArchitecturalShellMeshes.swift`: calls the scene-level cove builder.
+- `RoomArchitecturalCasingClearance.swift` (new): casing is clipped to the resolved host face strip and to every declared void's clear volume. Touching a clear volume is allowed. Casing with no overlap keeps its whole box.
+- `RoomArchitecturalOpeningAssemblies.swift`: casing members use the clearance path. Other members are unchanged.
+- `RoomArchitecturalCoveBaseTests.swift`: `testPharmacyBayCoveSkipsThePortalOpeningOnItsWall` changed on purpose. Its expectations were raw-centerline values. They now use the derived miter faces (leading runs end at −3.5 in outside and +3 in on the room side) and the partition face and node (trailing runs).
+
+Tests:
+
+- `RoomArchitecturalCoveJoinClearanceTests.swift` (new, 11 tests): right-angle, acute, obtuse, and butt joins; the outer exterior return; a portal near the join; a portal reaching the corner; a high-sill portal at the joint; an acute join beside an adjacent portal; exact 4 in height; and no cove when undeclared. The oracle derives coverage from the wall planes and declared openings, and samples both faces.
+- `RoomArchitecturalCasingClearanceTests.swift` (new, 4 tests): the shared jamb (12–48 in casing beside a 48–84 in zero-casing portal) yields 4 casing pieces, none inside the adjacent clear volume; a touching boundary keeps the full box; a high-sill neighbor clips only where its clear volume is occupied; casing at a corner stops at the resolved miter face.
+
+Commands and results (readiness logs are under `room-scanner-archviz-readiness/m2-wall-trim-aperture-clearance-fix/`, outside the repository):
+
+- `swift build --build-tests --scratch-path <readiness>/swiftpm`: exit 0, "Build complete!" (`build-impl-6.log`).
+- Focused `swift test --skip-build --filter 'RoomArchitecturalCoveJoinClearanceTests|RoomArchitecturalCasingClearanceTests|RoomArchitecturalCoveBaseTests|RoomArchitecturalOpeningAssemblyTests'`: exit 0, "Executed 40 tests, with 0 failures" (`focused-impl-6.log`).
+- Broader filter `RoomArchitectural|RoomNeutralScene|RoomWall|RoomOpening|RoomClearanceSwing|RoomPropertySpatial|RoomNeutralPolygon`: exit 0, "Executed 404 tests, with 0 failures" (`broader-impl-6.log`).
+- Full Core `swift test`, unfiltered: exit 0, "Executed 1439 tests, with 0 failures (0 unexpected) in 1235.491 seconds" (`full-impl-6.log`, `full-impl-6.exit` = 0).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`scaffold-6.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, "Ran 166 tests" and "OK" (`python-unittest-6.log`).
+- `git diff --check`: exit 0. The new untracked files were also checked for trailing whitespace and have none.
+
+Mutation controls (`mutation/`). Each fault was installed in the sources, built, tested, and reverted from `mutation/originals/`. The restored files were checked against their recorded SHA-256 values.
+
+- M1, raw-centerline cove: the HEAD version of `RoomArchitecturalCoveMeshes.swift` with the per-wall call site. Final run over the same 21 tests: "Executed 21 tests, with 18 failures". Fifteen failures are in `RoomArchitecturalCoveJoinClearanceTests` (9 of its 11 methods, including the new corner-portal and high-sill controls). Three are in `testPharmacyBayCoveSkipsThePortalOpeningOnItsWall`. The 4 casing tests passed, as expected for a cove-only fault (`m1-final-tests.log`). An earlier M1 run without the two new controls gave 15 failures and is superseded by this run. Restore: `restored-after-m1-final.txt` lists all three hashes, and each matches `sha256-before.txt`.
+- M2, host-only casing: the `if member.kind == .casing, let frames` branch disabled, so casing keeps only its host box. Run over 23 tests: "Executed 23 tests, with 29 failures". The failing methods are `testCasingAtACornerStopsAtTheResolvedMiterFace`, `testCasingAtASharedJambStaysOutOfTheAdjacentPortal`, and `testHighSillNeighborClipsCasingOnlyWhereItsClearVolumeIsOccupied`. The touching-boundary control and the 19 assembly tests passed (`m2-tests.log`, `m2-diff.txt`). Restore: `cmp` shows the file is byte-identical to the original, SHA-256 `fc68c1a5…` (`restored-after-m2.txt`).
+
+Limits:
+
+- Evidence tier: macOS host Swift package XCTest (debug). This is not Simulator or physical-device evidence. No app code changed, so no unsigned iOS build was run.
+- Clearance is shown with sampled occupancy probes checked against an independent oracle. Per-solid manifold success is not used as clearance evidence.
+- A casing member that overhangs a nominal wall end still fails with `memberDoesNotFit`, as the existing failure tests require. Corner reach is handled by the resolved miter face.
+- Other findings from the M2 reviews (ACT tile and tee material bindings, storefront mullion overlap, opening metadata in the integrated result, and finish selection) are outside this feature.ENTRYEND
+echo "APPEND_EXIT=$?"; grep -n "^## " "/Users/philipnora/room-scanner/room-scanner-archviz-mission/Docs/verification-log.md" | tail -3; git -C "/Users/philipnora/room-scanner/room-scanner-archviz-mission" diff --check; echo "DIFF_CHECK_EXIT=$?"

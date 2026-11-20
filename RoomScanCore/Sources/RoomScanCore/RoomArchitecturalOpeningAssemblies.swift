@@ -147,7 +147,19 @@ public enum RoomOpeningAssemblies {
         }
 
         let draft = try RoomOpeningFamilyBuilder.draft(for: opening, host: placement)
-        let components = try draft.members.map { member -> RoomOpeningAssemblyComponent in
+        // Casing is clipped by the resolved wall faces and by every declared void, so it needs the scene's frames.
+        var frames: RoomArchitecturalWallFrames?
+        if draft.members.contains(where: { $0.kind == .casing }) {
+            do {
+                frames = try RoomArchitecturalWallFrames(scene: scene)
+            } catch {
+                throw RoomOpeningAssemblyError.hostWallInvalid(opening: name)
+            }
+        }
+        let components = try draft.members.flatMap { member -> [RoomOpeningAssemblyComponent] in
+            if member.kind == .casing, let frames {
+                return try RoomCasingClearance.components(of: member, opening: opening, name: name, frames: frames)
+            }
             do {
                 let mesh = try RoomOpeningSolidMesh.make(
                     name: "\(name).\(member.name)",
@@ -155,7 +167,7 @@ public enum RoomOpeningAssemblies {
                     box: member.box,
                     placement: placement
                 )
-                return RoomOpeningAssemblyComponent(kind: member.kind, materialSlot: member.slot, mesh: mesh)
+                return [RoomOpeningAssemblyComponent(kind: member.kind, materialSlot: member.slot, mesh: mesh)]
             } catch {
                 throw RoomOpeningAssemblyError.invalidMesh(opening: name, member: member.name)
             }
