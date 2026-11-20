@@ -233,10 +233,19 @@ struct ArchVizPhysicalScale: Decodable, Equatable {
     let widthMeters: Double?
     let heightMeters: Double?
     let basis: String?
+    let motifGrid: ArchVizMotifGrid?
     let equirectangularWidthPixels: Int?
     let equirectangularHeightPixels: Int?
     let horizontalDegrees: Double?
     let verticalDegrees: Double?
+}
+
+/// The measured motif count of a calibrated sheet: whole pattern cells across and down its declared repeat.
+struct ArchVizMotifGrid: Decodable, Equatable {
+    let columns: Int
+    let rows: Int
+    let motifWidthMeters: Double
+    let motifHeightMeters: Double
 }
 
 struct ArchVizFinishRecord: Decodable, Equatable {

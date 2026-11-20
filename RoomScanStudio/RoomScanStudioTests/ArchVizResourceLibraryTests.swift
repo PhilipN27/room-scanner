@@ -44,6 +44,8 @@ final class ArchVizResourceLibraryTests: XCTestCase {
         "builtin.laminate.counter",
     ]
 
+    /// The two sheets whose declared repeat is a whole number of measured motifs.
+    private static let calibratedSheetIDs = ["builtin.floor.porcelain-gray-24", "builtin.ceiling.fissured-2x4"]
     /// Oracle values from an independent Python/numpy RGBE decoder over the same files.
     private static let hdriOracle: [(id: String, maximum: Float, meanLuminance: Double)] = [
         ("builtin.hdri.morning", 164352.0, 0.7032729660708108),
@@ -137,6 +139,66 @@ final class ArchVizResourceLibraryTests: XCTestCase {
         let catalog = try makeCatalog()
         for id in Self.coreReferencedResourceIDs {
             XCTAssertNoThrow(try catalog.decodeTexture(for: id), id)
+        }
+    }
+
+    /// Every record Core can draw: the factory palette, which already carries the canonical ACT grid record, plus the
+    /// canonical opening records.
+    private func coreRecords() throws -> [RoomPBRMaterial] {
+        try RoomArchitecturalRoomFactory.Palette.materials() + RoomOpeningMaterialBindings.canonicalMaterials()
+    }
+
+    /// Each Core record declares the physical scale of the bundled albedo that it draws, so generated materials cannot
+    /// drift from the catalog.
+    func testCoreRecordsMatchCatalogScaleByAlbedoResource() throws {
+        let catalog = try makeCatalog()
+        let records = try coreRecords()
+        XCTAssertEqual(Set(records.map(\.albedoResourceID.rawValue)), Set(Self.coreReferencedResourceIDs))
+        for record in records {
+            let albedo = try catalog.record(for: record.albedoResourceID.rawValue)
+            let widthMeters = try XCTUnwrap(albedo.physicalScale.widthMeters, record.id.rawValue)
+            let heightMeters = try XCTUnwrap(albedo.physicalScale.heightMeters, record.id.rawValue)
+            XCTAssertEqual(record.uvScale.widthMeters, widthMeters, accuracy: 1e-9, "\(record.id.rawValue) width")
+            XCTAssertEqual(record.uvScale.heightMeters, heightMeters, accuracy: 1e-9, "\(record.id.rawValue) height")
+        }
+    }
+
+    /// The Core repeat table lists the Core resources and both calibrated sheets. Each entry equals its catalog albedo
+    /// scale, and only the calibrated sheets declare a measured motif grid.
+    func testCoreRepeatTableMatchesEveryListedBundledRecord() throws {
+        let catalog = try makeCatalog()
+        XCTAssertEqual(
+            Set(RoomArchitecturalResourceRepeat.albedoRepeats.keys),
+            Set(Self.coreReferencedResourceIDs + Self.calibratedSheetIDs)
+        )
+        for (resourceID, repeatScale) in RoomArchitecturalResourceRepeat.albedoRepeats {
+            let albedo = try catalog.record(for: resourceID)
+            XCTAssertEqual(albedo.role, "albedo", resourceID)
+            let widthMeters = try XCTUnwrap(albedo.physicalScale.widthMeters, resourceID)
+            let heightMeters = try XCTUnwrap(albedo.physicalScale.heightMeters, resourceID)
+            XCTAssertEqual(widthMeters, repeatScale.widthMeters, accuracy: 1e-9, resourceID)
+            XCTAssertEqual(heightMeters, repeatScale.heightMeters, accuracy: 1e-9, resourceID)
+            XCTAssertEqual(albedo.physicalScale.motifGrid != nil, Self.calibratedSheetIDs.contains(resourceID), resourceID)
+        }
+    }
+
+    /// Normal and roughness channels carry the same physical scale, basis, and motif grid as the albedo they accompany.
+    func testEveryChannelSharesItsAlbedoPhysicalScaleAndBasis() throws {
+        let catalog = try makeCatalog()
+        for finish in catalog.manifest.finishes {
+            let albedo = try catalog.record(for: finish.albedoResourceID)
+            for channelID in [finish.normalResourceID, finish.roughnessResourceID].compactMap({ $0 }) {
+                XCTAssertEqual(
+                    try catalog.record(for: channelID).physicalScale,
+                    albedo.physicalScale,
+                    "\(finish.finishID) \(channelID)"
+                )
+            }
+        }
+        for sheetID in Self.calibratedSheetIDs {
+            for channelID in [sheetID, sheetID + ".normal", sheetID + ".roughness"] {
+                XCTAssertNotNil(try catalog.record(for: channelID).physicalScale.motifGrid, channelID)
+            }
         }
     }
 

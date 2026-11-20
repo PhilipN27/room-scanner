@@ -8222,3 +8222,64 @@ Limits:
 - Dimensions are design choices within the catalog ranges: the 1.5-inch refrigerator inset, the 3-inch pull and lever offsets, the 9-inch dial offset, and the 2.25 to 3-inch cooler handle reach. The validation contract does not fix them.
 - The legacy fill is a migration policy. It keeps a saved look. Documents saved after this change carry both slots explicitly.
 - Still open from scrutiny and outside this feature: fixture name collision and extruded sign mirroring.
+
+## 2026-11-20, ArchViz Milestone 2 resource scale calibration (`m2-resource-scale-calibration-fix`)
+
+Scope: M2-B16. The bundled porcelain and fissured ACT albedo sheets hold 8 by 8 and 6 by 6 motifs. Their repeats had been declared at one motif, so each repeat showed several motifs. This entry keeps the pixels and declares whole-motif repeats. Core, the manifest, the verifier, and the docs now agree. The bundled PNG, HDRI, and budget bytes did not change, no persisted scene was rewritten, and UV0 and tangents are unchanged. B17 (Evening Interior HDRI) and B18 (finish tint and roughness) are outside this entry.
+
+Measurement, independent of the implementation, from the bundled 2048 px albedo files (`motif-measurement.json` in the evidence directory):
+
+| Sheet | Axis | Dominant cycles per image | Motif pitch | Declared repeat | Motifs per repeat |
+| --- | --- | --- | --- | --- | --- |
+| Porcelain `builtin-floor-porcelain-gray-24.png` | both | 8 | 0.6096 m (256 px) | 4.8768 m | 8 x 8 |
+| Fissured ACT `builtin-ceiling-fissured-2x4.png` | columns | 6 | 0.6096 m (341.33 px) | 3.6576 m | 6 |
+| Fissured ACT `builtin-ceiling-fissured-2x4.png` | rows | 6 | 1.2192 m (341.33 px) | 7.3152 m | 6 |
+
+Autocorrelation peaks fall on whole pixels: 256 px for porcelain (exact) and 341 px for ACT (0.6090 m and 1.2180 m at one-pixel resolution). The FFT pitch is the reported value.
+
+Changes:
+
+- Core: `RoomArchitecturalResourceRepeat` (Foundation only) holds the repeat table. Porcelain is 4.8768 x 4.8768 m, ACT is 3.6576 x 7.3152 m, the other applicable 4 ft fields are 1.2192 x 1.2192 m, and vinyl cove is 3 ft (0.9144 x 0.9144 m). `uvScale(forAlbedo:)` throws for an unlisted resource. The factory palette, opening materials, and ceiling grid materials read this table instead of literals.
+- Core references nine bundled albedos: paint.white, metal.satin, metal.frame, wood.door, wood.trim, laminate.counter, glass.clear, glass.frosted, and vinyl.cove. Frosted glazing is a Core-declared 4 ft field, so it stays in the table. The scrutiny count of eight omitted it.
+- Manifest: the porcelain and ACT albedo, normal, and roughness records carry the calibrated repeats. Each calibrated record has a `motifGrid` (8 x 8 at 0.6096 m; 6 x 6 at 0.6096 x 1.2192 m). Finishes `finish.floor.matte-gray-24-porcelain` and `finish.ceiling.fissured-2x4-act-tile` carry matching uvScale values. Each basis separates the curated override from provider metadata. The format decision log and `reviewedOn` (2026-11-20) are updated. PNG bytes, budgets, and digests are unchanged.
+- Provider dimensions, retained ambientCG metadata and not used as physical scales: Tiles040 reports 0 x 0. OfficeCeiling001 reports 385 x 385 with no unit. The unit is unverified, so neither value sets a repeat.
+- App catalog: `ArchVizPhysicalScale.motifGrid` is an optional decoded field.
+- Verifier (`Scripts/verify_archviz_resources.py`): checks that each motif grid multiplies to the declared repeat and the measured pitch, that every channel and finish matches its albedo scale and basis, that the Core repeat table matches the manifest, that Core declarations reference the table with no numeric uvScale literal, and that restored 0.6096 values are rejected.
+- Docs: `Docs/dependencies.md` finish rows, provider-dimension notes, the calibrated-sheet note, and the Core repeat rule.
+
+Tests:
+
+- New `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalResourceRepeatTests.swift` (4 tests): every live record declares its table repeat; the table covers the Core resources and both sheets; calibrated repeats are whole multiples of the measured pitch; a restored 0.6096 default is reported as a mismatch.
+- `RoomNeutralSceneGeneratorTests.testLiveRecordRebindAtDifferentRepeatKeepsPositionsIndicesUV0AndTangents`: rebinding a live record at the porcelain repeat keeps positions, indices, UV0, and tangents.
+- `ArchVizResourceLibraryTests` (app): `testCoreRecordsMatchCatalogScaleByAlbedoResource` compares `RoomArchitecturalRoomFactory.Palette.materials()` and `RoomOpeningMaterialBindings.canonicalMaterials()` with catalog scales by albedo ID. `testCoreRepeatTableMatchesEveryListedBundledRecord` and `testEveryChannelSharesItsAlbedoPhysicalScaleAndBasis` cover the table and the channels.
+- `Scripts/test_verify_archviz_resources.py`: negative controls on temporary copies for restored 0.6096 porcelain and ACT values, missing `motifGrid`, channel and finish scale drift, a numeric uvScale literal in Core, a declaration without a table reference, table drift against the manifest, and a Core resource missing from the table. A live-pass case is included.
+
+Commands and results (evidence directory `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-resource-scale-calibration-fix/`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| App focused, before the calibration changes: `xcodebuild ... -only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests test` | failed | `app-red-test.log`: 16 tests, 60 failures. `testCoreRecordsMatchCatalogScaleByAlbedoResource` (48), `testCoreRepeatTableMatchesEveryListedBundledRecord` (6), and `testEveryChannelSharesItsAlbedoPhysicalScaleAndBasis` (6) failed. The other 13 tests passed. |
+| Core and Python red observations during implementation | failed | Core: `testEveryLiveRecordDeclaresItsBundledResourceRepeat` failed while every record still declared 0.6096. Python: 8 errors and 2 failures before the verifier changes. These logs were not kept. |
+| `swift test --filter 'RoomArchitecturalResourceRepeatTests\|RoomNeutralSceneGeneratorTests'` | 0 | 18 tests, 0 failures (`core-focused-green.log`). |
+| `swift test` (unfiltered Core) | 0 | 1526 tests, 0 failures, 0 unexpected, 1410.8 s (`core-unfiltered.log`). Core sources were last edited before this run began. |
+| App focused on the final tree, iPhone Simulator (iOS 26.3), `-only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests test` | 0 | 16 tests, 0 failures, `** TEST SUCCEEDED **` (`app-final-test.log`). |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | `Ran 176 tests`, `OK` (`final-python-tests.log`). |
+| `python3 -B Scripts/verify_archviz_resources.py` | 0 | `ArchViz resource library passed`. |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | `PASS: 9 tracked guides`, 0 findings. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`. |
+| `git diff --check` | 0 | No whitespace errors. |
+| Unsigned generic iOS build, `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`, derived data in the evidence directory | 0 | `** BUILD SUCCEEDED **` (`final-unsigned-build.log`). |
+| `python3 -B Scripts/verify_archviz_resources.py --compiled-app <built app> --report inventory.json` | 0 | 55 compiled files, 132,540,999 unique bytes (126.4 MiB). The approximate 97 MiB target is not a threshold. The total matches the earlier figure except for the manifest JSON, which grew by about 2.7 KB (`final-compiled-inventory.log`). |
+| Search of app Swift for `0.6096`, `0.9144`, `1.2192`, `2.4384`, `4.8768`, `3.6576`, `7.3152` | no hits | No calibration literal remains in app Swift. |
+
+Mutation and restoration: no byte-level mutation was applied to the live tree in this entry. The negative controls run on temporary copies inside the Python suite. The red runs above came before the fix.
+
+Evidence tier: macOS SwiftPM XCTest in debug, a focused iOS Simulator XCTest run, the unsigned generic iOS build, static checks, and numeric measurement of the bundled PNG files. No rendered image, device, or UI check was run. Pixels did not change, so no contact-sheet review was needed. The full iPhone and iPad scheme runs are not part of this entry. The integration-export-worker procedure places them at milestone close.
+
+Limits:
+
+- The autocorrelation peak falls on whole pixels (341 px for ACT). The FFT pitch is the reported value.
+- The OfficeCeiling001 provider unit is unverified. It is documented as metadata only.
+- The 4 ft and 3 ft repeats are curator-declared, not measured.
+- Finish tint and roughness (B18) and the Evening Interior HDRI (B17) are unchanged.
+- `finish.floor.seamless-clinical-epoxy` keeps its 8 ft (2.4384 m) scale. Core does not reference that resource.

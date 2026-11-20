@@ -266,6 +266,30 @@ final class RoomNeutralSceneGeneratorTests: XCTestCase {
         XCTAssertEqual(tileFloor.mesh.tangents, plankFloor.mesh.tangents)
     }
 
+    /// A live factory record rebound at the calibrated porcelain repeat changes only its declared scale. The generated
+    /// slab keeps its positions, indices, UV0, and tangents, and it draws the rebound record.
+    func testLiveRecordRebindAtDifferentRepeatKeepsPositionsIndicesUV0AndTangents() throws {
+        let materials = try RoomArchitecturalRoomFactory.Palette.materials()
+        let live = try XCTUnwrap(materials.first { $0.id.rawValue == RoomArchitecturalRoomFactory.Palette.paintMaterialID })
+        let repeated = RoomPBRMaterial.opaque(
+            id: live.id,
+            displayName: live.displayName,
+            albedoResourceID: live.albedoResourceID,
+            uvScale: RoomArchitecturalResourceRepeat.porcelainMotifRepeat
+        )
+        XCTAssertNotEqual(repeated.uvScale, live.uvScale)
+        let original = try RoomNeutralSceneGenerator.generate(try floorScene(widthInches: 90, depthInches: 96, material: live))
+        let rebound = try RoomNeutralSceneGenerator.generate(try floorScene(widthInches: 90, depthInches: 96, material: repeated))
+        let before = try XCTUnwrap(original.meshes.first { $0.kind == .shell(.slab) })
+        let after = try XCTUnwrap(rebound.meshes.first { $0.kind == .shell(.slab) })
+        XCTAssertEqual(after.mesh.positions, before.mesh.positions)
+        XCTAssertEqual(after.mesh.indices, before.mesh.indices)
+        XCTAssertEqual(after.mesh.uv0, before.mesh.uv0)
+        XCTAssertEqual(after.mesh.tangents, before.mesh.tangents)
+        XCTAssertEqual(before.submeshMaterialIDs.first ?? nil, live.id)
+        XCTAssertEqual(after.submeshMaterialIDs.first ?? nil, repeated.id)
+    }
+
     // MARK: Node identity is injective across wall, opening, and fixture source IDs
 
     /// A wall named `entry.jamb-left` hosts the door `entry`, and a wall named `fixture.a.steelBody.steel.0` stands

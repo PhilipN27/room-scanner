@@ -401,5 +401,113 @@ class ArchVizResourceOracleTests(unittest.TestCase):
         self.assert_error_containing(self.errors(dependencies="# Dependencies\n"), "lacks the")
 
 
+    # Calibration, channel-sync, and Core repeat controls.
+
+    def set_surface_scale(self, manifest: dict, resource_id: str, width: float, height: float) -> None:
+        """Sets an albedo and its normal and roughness channels to one physical scale."""
+        for record in manifest["resources"]:
+            if record["id"] in (resource_id, resource_id + ".normal", resource_id + ".roughness"):
+                record["physicalScale"]["widthMeters"] = width
+                record["physicalScale"]["heightMeters"] = height
+
+    def set_finish_scale(self, manifest: dict, finish_id: str, width: float, height: float) -> None:
+        for finish in manifest["finishes"]:
+            if finish["finishID"] == finish_id:
+                finish["uvScaleMeters"] = {"width": width, "height": height}
+
+    def core_directory_replacing(self, name: str, text: str) -> Path:
+        """Copies the Core sources, replacing one file, so a mutation never touches the repository."""
+        directory = Path(tempfile.mkdtemp(prefix="archviz-core-"))
+        self.addCleanup(shutil.rmtree, directory, True)
+        for source in archviz.CORE_SOURCES.glob("*.swift"):
+            shutil.copyfile(source, directory / source.name)
+        (directory / name).write_text(text, encoding="utf-8")
+        return directory
+
+    def test_live_calibration_and_core_declarations_pass(self) -> None:
+        self.assertEqual(archviz.calibration_errors(self.manifest), [])
+        self.assertEqual(archviz.core_repeat_table_errors(self.manifest, archviz.CORE_SOURCES), [])
+        self.assertEqual(archviz.core_declaration_errors(archviz.CORE_SOURCES), [])
+
+    def test_restored_sixth_tenths_porcelain_repeat_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        self.set_surface_scale(manifest, "builtin.floor.porcelain-gray-24", 0.6096, 0.6096)
+        self.set_finish_scale(manifest, "finish.floor.matte-gray-24-porcelain", 0.6096, 0.6096)
+        self.assert_error_containing(archviz.calibration_errors(manifest), "not the measured 0.6096 x 0.6096 m pitch")
+        self.assert_error_containing(self.errors(manifest=manifest), "not the measured 0.6096 x 0.6096 m pitch")
+
+    def test_restored_sixth_tenths_act_repeat_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        self.set_surface_scale(manifest, "builtin.ceiling.fissured-2x4", 0.6096, 1.2192)
+        self.set_finish_scale(manifest, "finish.ceiling.fissured-2x4-act-tile", 0.6096, 1.2192)
+        self.assert_error_containing(archviz.calibration_errors(manifest), "not the measured 0.6096 x 1.2192 m pitch")
+
+    def test_calibrated_channel_without_motif_grid_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.floor.porcelain-gray-24.normal")
+        del record["physicalScale"]["motifGrid"]
+        self.assert_error_containing(
+            archviz.calibration_errors(manifest),
+            "builtin.floor.porcelain-gray-24.normal must declare its measured motif grid",
+        )
+
+    def test_channel_scale_drift_from_its_albedo_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        record = next(item for item in manifest["resources"] if item["id"] == "builtin.ceiling.fissured-2x4.roughness")
+        record["physicalScale"]["widthMeters"] = 1.8288
+        self.assert_error_containing(
+            self.errors(manifest=manifest),
+            "builtin.ceiling.fissured-2x4.roughness physical scale, basis, or motif grid differs from its albedo",
+        )
+
+    def test_act_finish_uv_drift_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        self.set_finish_scale(manifest, "finish.ceiling.fissured-2x4-act-tile", 0.6096, 1.2192)
+        self.assert_error_containing(
+            self.errors(manifest=manifest),
+            "finish.ceiling.fissured-2x4-act-tile UV scale does not match the albedo physical scale",
+        )
+
+    def test_numeric_uv_literal_in_core_declaration_is_rejected(self) -> None:
+        core = self.core_directory_replacing(
+            "RestoredDefaults.swift",
+            "let restored = RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)\n",
+        )
+        self.assert_error_containing(archviz.core_declaration_errors(core), "numeric uvScale literal")
+
+    def test_core_declaration_without_repeat_table_reference_is_rejected(self) -> None:
+        factory = (archviz.CORE_SOURCES / "RoomArchitecturalRoomFactory.swift").read_text(encoding="utf-8")
+        core = self.core_directory_replacing(
+            "RoomArchitecturalRoomFactory.swift",
+            factory.replace("RoomArchitecturalResourceRepeat", "RoomArchitecturalRepeatTable"),
+        )
+        self.assert_error_containing(
+            archviz.core_declaration_errors(core),
+            "does not declare its repeats through RoomArchitecturalResourceRepeat",
+        )
+
+    def test_core_repeat_table_drift_from_manifest_is_rejected(self) -> None:
+        table = archviz.CORE_REPEAT_TABLE.read_text(encoding="utf-8")
+        drifted = table.replace(
+            "porcelainMotifRepeat = RoomArchitecturalUVScale(widthMeters: 4.8768, heightMeters: 4.8768)",
+            "porcelainMotifRepeat = RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)",
+        )
+        self.assertNotEqual(drifted, table, "the control must change the table")
+        core = self.core_directory_replacing(archviz.CORE_REPEAT_TABLE.name, drifted)
+        self.assert_error_containing(
+            self.errors(core_sources=core),
+            "Core repeat table builtin.floor.porcelain-gray-24 differs from the manifest",
+        )
+
+    def test_core_resource_missing_from_repeat_table_is_rejected(self) -> None:
+        table = archviz.CORE_REPEAT_TABLE.read_text(encoding="utf-8")
+        without = "".join(line for line in table.splitlines(keepends=True) if '"builtin.vinyl.cove"' not in line)
+        self.assertNotEqual(without, table, "the control must remove the table entry")
+        core = self.core_directory_replacing(archviz.CORE_REPEAT_TABLE.name, without)
+        self.assert_error_containing(
+            self.errors(core_sources=core),
+            "Core references builtin.vinyl.cove without a repeat in the table",
+        )
+
 if __name__ == "__main__":
     unittest.main()

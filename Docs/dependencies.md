@@ -139,7 +139,7 @@ The epoxy, quartz, and walnut rows are proxies, and their names say so.
 | --- | --- | --- | --- | --- | --- |
 | finish.floor.lvp-commercial-light-oak | Commercial Light Oak LVP (proxy: CC0 light oak plank floor) | proxy | builtin.floor.lvp-light-oak | WoodFloor051 | 1.2192 x 1.2192 |
 | finish.floor.warm-walnut-lvp | Warm Walnut LVP (proxy: CC0 dark brown plank floor, not an exact walnut LVP) | proxy | builtin.floor.lvp-walnut-tone | WoodFloor064 | 1.2192 x 1.2192 |
-| finish.floor.matte-gray-24-porcelain | Matte Gray 24x24 Porcelain Tile (proxy: CC0 light gray tile) | proxy | builtin.floor.porcelain-gray-24 | Tiles040 | 0.6096 x 0.6096 |
+| finish.floor.matte-gray-24-porcelain | Matte Gray 24x24 Porcelain Tile (proxy: CC0 light gray tile) | proxy | builtin.floor.porcelain-gray-24 | Tiles040 | 4.8768 x 4.8768 |
 | finish.floor.terrazzo | Terrazzo (CC0 Terrazzo 013 pattern) | type-match | builtin.floor.terrazzo | Terrazzo013 | 1.2192 x 1.2192 |
 | finish.floor.seamless-clinical-epoxy | Seamless Clinical Epoxy (proxy: CC0 smooth concrete, not an epoxy product) | proxy | builtin.floor.epoxy-proxy-concrete | Concrete034 | 2.4384 x 2.4384 |
 | finish.floor.charcoal-walk-off-mat | Charcoal Entrance Walk-Off Mat (proxy: CC0 black rubber, tinted dark gray) | proxy | builtin.floor.walkoff-mat | Rubber001 | 0.9144 x 0.9144 |
@@ -147,7 +147,7 @@ The epoxy, quartz, and walnut rows are proxies, and their names say so.
 | finish.wall.matte-pure-white-lrv85 | Matte Pure White, LRV 85 (proxy: CC0 painted plaster) | proxy | builtin.paint.white | PaintedPlaster017 | 1.2192 x 1.2192 |
 | finish.wall.warm-greige-eggshell | Warm Greige Eggshell (proxy: CC0 plaster, declared warm tint) | procedural-proxy | builtin.paint.greige | Plaster001 | 1.2192 x 1.2192 |
 | finish.wall.clinical-sage-teal-accent | Clinical Sage/Teal Accent Paint (proxy: CC0 plaster, declared sage-teal tint) | procedural-proxy | builtin.paint.sage-teal | Plaster002 | 1.2192 x 1.2192 |
-| finish.ceiling.fissured-2x4-act-tile | Fissured 2x4 ACT Ceiling Tile (proxy: CC0 office ceiling tile) | proxy | builtin.ceiling.fissured-2x4 | OfficeCeiling001 | 0.6096 x 1.2192 |
+| finish.ceiling.fissured-2x4-act-tile | Fissured 2x4 ACT Ceiling Tile (proxy: CC0 office ceiling tile) | proxy | builtin.ceiling.fissured-2x4 | OfficeCeiling001 | 3.6576 x 7.3152 |
 | finish.metal.brushed-aluminum-grid | Brushed Aluminum Grid (proxy: CC0 brushed aluminum) | proxy | builtin.metal.frame | Metal011 | 1.2192 x 1.2192 |
 | finish.laminate.white-hpl | White High-Pressure Laminate (proxy: CC0 smooth white plastic) | proxy | builtin.laminate.counter | Plastic013A | 1.2192 x 1.2192 |
 | finish.millwork.natural-maple | Natural Maple Millwork (proxy: CC0 white maple veneer) | proxy | builtin.wood.maple | white_maple_veneer | 1.2192 x 1.2192 |
@@ -193,9 +193,22 @@ Match notes:
 
 ### Scale, color, and budget
 
-- Texture physical sizes are curator-declared repeat sizes. ambientCG's public metadata gave zero
-  dimensions for these assets, so each size and its basis are written per file in the manifest.
-  Each finish's UV scale equals its albedo file's physical size.
+- Texture physical sizes are curator-declared repeat sizes, and each size and its basis are written per
+  file in the manifest. Each finish's UV scale equals its albedo file's physical size.
+- Provider dimensions are kept apart from these curated sizes. The retained ambientCG responses report
+  dimensions with no unit. Tiles040 reports 0 x 0 and OfficeCeiling001 reports 385 x 385. Other library
+  assets report a mix of zero and nonzero values, for example WoodFloor051 at 180 x 180 and Rubber001 at
+  75 x 75. None of these provider values is used as a physical scale.
+- Calibrated sheets. The porcelain sheet (Tiles040) holds 8 x 8 measured 24 in motifs, so its 4.8768 m
+  square repeat gives a 0.6096 m (24 in) motif pitch. The fissured ACT sheet (OfficeCeiling001) holds
+  6 x 6 measured 2 ft x 4 ft motifs, so its 3.6576 x 7.3152 m repeat gives a 0.6096 x 1.2192 m module.
+  The counts come from the bundled 2048-pixel albedo maps, measured by FFT and autocorrelation of their
+  column and row luminance profiles (8 and 6 cycles per image). The pixels were not changed. Each channel
+  records its count in a `motifGrid` field, and the verifier checks it.
+- Core declarations take their repeat from `RoomArchitecturalResourceRepeat`: 4 ft (1.2192 m) for the
+  other applicable non-cove finishes, 3 ft (0.9144 m) for vinyl cove base, and the calibrated repeats
+  above for porcelain and ACT. A persisted scene keeps the repeat it declares. A repeat change does not
+  alter positions, indices, UV0, or tangents.
 - Albedo PNGs are 8-bit RGB, 2048 x 2048, encoded losslessly from the original provider downloads
   (ambientCG 2K-JPG archives and Poly Haven 2K downloads), not transcoded from the interim JPEGs. Each
   carries an sRGB chunk and no ICC profile, so the sRGB interpretation is declared by convention. The
@@ -213,11 +226,14 @@ Match notes:
 
 - `Scripts/verify_archviz_resources.py` checks the manifest, files, digests, PNG chunk structure
   (CRC, IHDR, sRGB or gAMA color chunk, no metadata chunks), Radiance geometry, PBX membership, proxy
-  labels, UV scale, Core references, HDRI identity, this inventory, and (with `--compiled-app`) the
+  labels, UV scale, calibrated motif grids, channel scale sync, the Core repeat table and its
+  declaration rule, Core references, HDRI identity, this inventory, and (with `--compiled-app`) the
   compiled bundle. It rejects JPEG content, a JPEG container, stray JPEG files, and JPEG references in
   the project or this document. It does not decode pixels.
 - The app XCTest `ArchVizResourceLibraryTests` decodes every texture with ImageIO and every HDRI
   with the app's RGBE decoder. It also covers typed failures for unknown, missing, truncated, altered,
-  JPEG-substituted, and non-PNG files. Simulator results do not establish physical-device behavior.
+  JPEG-substituted, and non-PNG files. It also checks that each Core record's repeat equals its catalog
+  albedo scale, that the Core repeat table matches the manifest, and that normal and roughness channels
+  share their albedo's scale. Simulator results do not establish physical-device behavior.
 - Visual review covers the 256-pixel contact sheets only. It is not a color-accurate or production
   sign-off.

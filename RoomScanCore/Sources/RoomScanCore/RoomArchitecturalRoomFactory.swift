@@ -28,7 +28,7 @@ public enum RoomArchitecturalRoomFactory {
                 id: try RoomArchitecturalIdentifier(validating: id),
                 displayName: displayName,
                 albedoResourceID: try RoomArchitecturalIdentifier(validating: resource),
-                uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)
+                uvScale: try RoomArchitecturalResourceRepeat.uvScale(forAlbedo: resource)
             )
         }
     }

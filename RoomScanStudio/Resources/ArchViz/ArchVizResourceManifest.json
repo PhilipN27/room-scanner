@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "library": "RoomScanStudio ArchViz CC0 library",
-  "reviewedOn": "2026-11-19",
+  "reviewedOn": "2026-11-20",
   "licenseFile": "CC0-1.0.txt",
   "budget": {
     "approximateTargetMiB": 97,
@@ -13,7 +13,8 @@
     "Albedo sources of 2048 x 2048 are encoded without resampling. The 2048 x 1024 ambientCG sources (Concrete034 and PaintedPlaster017) are stretched non-uniformly to the square manifest dimensions with Lanczos, as in the reviewed JPEG derivation; the stretch is a recorded geometry limitation, not a physical-scale claim.",
     "Normal maps are 1024 x 1024 8-bit RGB PNG with gAMA 1.0 (linear), resampled with Lanczos, and are not renormalized after resizing.",
     "Roughness maps are 1024 x 1024 8-bit grayscale PNG with gAMA 1.0 (linear).",
-    "HDRIs are 2048 x 1024 Radiance RGBE files copied byte-for-byte from Poly Haven 2K downloads."
+    "HDRIs are 2048 x 1024 Radiance RGBE files copied byte-for-byte from Poly Haven 2K downloads.",
+    "Calibrated sheets: the porcelain and fissured ACT albedo maps hold 8 x 8 and 6 x 6 whole motifs. Their declared repeats are whole multiples of the motif pitch (4.8768 m square and 3.6576 x 7.3152 m), and each channel's motifGrid records the measured count. Pixels were not changed."
   ],
   "resources": [
     {
@@ -242,9 +243,15 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "physicalScale": {
-        "widthMeters": 0.6096,
-        "heightMeters": 0.6096,
-        "basis": "nominal product size: one 24 in x 24 in tile per repeat; grout density not measured"
+        "widthMeters": 4.8768,
+        "heightMeters": 4.8768,
+        "basis": "curated override: 8 x 8 measured 24 in motifs per 4.8768 m repeat, one 0.6096 m (24 in) motif square; motif count measured on the bundled 2048 px albedo by FFT and grout-minimum analysis; ambientCG Tiles040 public metadata gives no dimensions (0 x 0)",
+        "motifGrid": {
+          "columns": 8,
+          "rows": 8,
+          "motifWidthMeters": 0.6096,
+          "motifHeightMeters": 0.6096
+        }
       }
     },
     {
@@ -275,9 +282,15 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "physicalScale": {
-        "widthMeters": 0.6096,
-        "heightMeters": 0.6096,
-        "basis": "nominal product size: one 24 in x 24 in tile per repeat; grout density not measured"
+        "widthMeters": 4.8768,
+        "heightMeters": 4.8768,
+        "basis": "curated override: 8 x 8 measured 24 in motifs per 4.8768 m repeat, one 0.6096 m (24 in) motif square; motif count measured on the bundled 2048 px albedo by FFT and grout-minimum analysis; ambientCG Tiles040 public metadata gives no dimensions (0 x 0)",
+        "motifGrid": {
+          "columns": 8,
+          "rows": 8,
+          "motifWidthMeters": 0.6096,
+          "motifHeightMeters": 0.6096
+        }
       }
     },
     {
@@ -308,9 +321,15 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "physicalScale": {
-        "widthMeters": 0.6096,
-        "heightMeters": 0.6096,
-        "basis": "nominal product size: one 24 in x 24 in tile per repeat; grout density not measured"
+        "widthMeters": 4.8768,
+        "heightMeters": 4.8768,
+        "basis": "curated override: 8 x 8 measured 24 in motifs per 4.8768 m repeat, one 0.6096 m (24 in) motif square; motif count measured on the bundled 2048 px albedo by FFT and grout-minimum analysis; ambientCG Tiles040 public metadata gives no dimensions (0 x 0)",
+        "motifGrid": {
+          "columns": 8,
+          "rows": 8,
+          "motifWidthMeters": 0.6096,
+          "motifHeightMeters": 0.6096
+        }
       }
     },
     {
@@ -935,9 +954,15 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "physicalScale": {
-        "widthMeters": 0.6096,
-        "heightMeters": 1.2192,
-        "basis": "nominal product size: one 2 ft x 4 ft ACT tile per repeat"
+        "widthMeters": 3.6576,
+        "heightMeters": 7.3152,
+        "basis": "curated override: 6 x 6 measured 2 ft x 4 ft motifs per 3.6576 x 7.3152 m repeat, one 0.6096 x 1.2192 m module; motif count measured on the bundled 2048 px albedo by FFT and minima analysis; ambientCG OfficeCeiling001 public metadata reports dimensionX and dimensionY of 385 with no unit, which is not used as a physical scale",
+        "motifGrid": {
+          "columns": 6,
+          "rows": 6,
+          "motifWidthMeters": 0.6096,
+          "motifHeightMeters": 1.2192
+        }
       }
     },
     {
@@ -968,9 +993,15 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "physicalScale": {
-        "widthMeters": 0.6096,
-        "heightMeters": 1.2192,
-        "basis": "nominal product size: one 2 ft x 4 ft ACT tile per repeat"
+        "widthMeters": 3.6576,
+        "heightMeters": 7.3152,
+        "basis": "curated override: 6 x 6 measured 2 ft x 4 ft motifs per 3.6576 x 7.3152 m repeat, one 0.6096 x 1.2192 m module; motif count measured on the bundled 2048 px albedo by FFT and minima analysis; ambientCG OfficeCeiling001 public metadata reports dimensionX and dimensionY of 385 with no unit, which is not used as a physical scale",
+        "motifGrid": {
+          "columns": 6,
+          "rows": 6,
+          "motifWidthMeters": 0.6096,
+          "motifHeightMeters": 1.2192
+        }
       }
     },
     {
@@ -1001,9 +1032,15 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "physicalScale": {
-        "widthMeters": 0.6096,
-        "heightMeters": 1.2192,
-        "basis": "nominal product size: one 2 ft x 4 ft ACT tile per repeat"
+        "widthMeters": 3.6576,
+        "heightMeters": 7.3152,
+        "basis": "curated override: 6 x 6 measured 2 ft x 4 ft motifs per 3.6576 x 7.3152 m repeat, one 0.6096 x 1.2192 m module; motif count measured on the bundled 2048 px albedo by FFT and minima analysis; ambientCG OfficeCeiling001 public metadata reports dimensionX and dimensionY of 385 with no unit, which is not used as a physical scale",
+        "motifGrid": {
+          "columns": 6,
+          "rows": 6,
+          "motifWidthMeters": 0.6096,
+          "motifHeightMeters": 1.2192
+        }
       }
     },
     {
@@ -2004,7 +2041,7 @@
       "category": "flooring",
       "matchKind": "proxy",
       "matchNote": "CC0 light gray tile with grout lines stands in for the 24-inch matte gray porcelain; lighter than the design gray.",
-      "visualReview": "Reviewed thumbnail 2026-11-18: light gray 24 in grid, grout visible; accepted as proxy only.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: light gray 24 in grid, grout visible; accepted as proxy only. Motif count measured 2026-11-20: 8 x 8 per 4.8768 m repeat; pixels unchanged.",
       "albedoResourceID": "builtin.floor.porcelain-gray-24",
       "normalResourceID": "builtin.floor.porcelain-gray-24.normal",
       "roughnessResourceID": "builtin.floor.porcelain-gray-24.roughness",
@@ -2017,8 +2054,8 @@
       ],
       "transmission": null,
       "uvScaleMeters": {
-        "width": 0.6096,
-        "height": 0.6096
+        "width": 4.8768,
+        "height": 4.8768
       }
     },
     {
@@ -2188,7 +2225,7 @@
       "category": "ceiling",
       "matchKind": "proxy",
       "matchNote": "CC0 office ceiling tile stands in for a fissured 2x4 ACT tile; the source is not a fissured-tile product.",
-      "visualReview": "Reviewed thumbnail 2026-11-18: perforated-looking off-white tile panels on a grid; accepted as proxy only.",
+      "visualReview": "Reviewed thumbnail 2026-11-18: perforated-looking off-white tile panels on a grid; accepted as proxy only. Motif count measured 2026-11-20: 6 x 6 per 3.6576 x 7.3152 m repeat; pixels unchanged.",
       "albedoResourceID": "builtin.ceiling.fissured-2x4",
       "normalResourceID": "builtin.ceiling.fissured-2x4.normal",
       "roughnessResourceID": "builtin.ceiling.fissured-2x4.roughness",
@@ -2201,8 +2238,8 @@
       ],
       "transmission": null,
       "uvScaleMeters": {
-        "width": 0.6096,
-        "height": 1.2192
+        "width": 3.6576,
+        "height": 7.3152
       }
     },
     {

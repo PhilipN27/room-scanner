@@ -28,11 +28,12 @@ public struct RoomCeilingGridMaterialBinding: Equatable, Sendable {
 
     /// The declared brushed-aluminum grid record.
     public static func canonicalMaterial() throws -> RoomPBRMaterial {
-        RoomPBRMaterial.opaque(
+        let resource = "builtin.metal.frame"
+        return RoomPBRMaterial.opaque(
             id: try RoomArchitecturalIdentifier(validating: canonicalIdentifier),
             displayName: "Brushed aluminum grid",
-            albedoResourceID: try RoomArchitecturalIdentifier(validating: "builtin.metal.frame"),
-            uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)
+            albedoResourceID: try RoomArchitecturalIdentifier(validating: resource),
+            uvScale: try RoomArchitecturalResourceRepeat.uvScale(forAlbedo: resource)
         )
     }
 

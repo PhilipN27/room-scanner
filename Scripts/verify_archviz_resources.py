@@ -98,6 +98,20 @@ JPEG_SIGNATURE = b"\xff\xd8\xff"
 BUILTIN_JPEG_REFERENCE = re.compile(r"builtin-[A-Za-z0-9\-]+\.jpe?g")
 CORE_BUILTIN_LITERAL = re.compile(r'"(builtin\.[A-Za-z0-9_.\-]+)"')
 FORBIDDEN_CATALOG_TOKENS = ("URLSession", "URLRequest", "URLSessionTask", "URL(string:", "http://", "https://")
+CORE_REPEAT_TABLE = CORE_SOURCES / "RoomArchitecturalResourceRepeat.swift"
+CORE_DECLARATION_FILES = (
+    "RoomArchitecturalRoomFactory.swift",
+    "RoomArchitecturalOpeningMaterials.swift",
+    "RoomCeilingGridMaterials.swift",
+)
+CORE_UV_LITERAL = re.compile(r"RoomArchitecturalUVScale\(\s*widthMeters:\s*[0-9]")
+REPEAT_CONSTANT = re.compile(r"public static let (\w+) = RoomArchitecturalUVScale\(widthMeters: ([0-9.]+), heightMeters: ([0-9.]+)\)")
+REPEAT_TABLE_ENTRY = re.compile(r'"(builtin\.[A-Za-z0-9_.\-]+)":\s*(\w+),')
+# Calibrated sheets: albedo resource -> (columns, rows, motif width m, motif height m). A repeat is columns x rows motifs.
+CALIBRATED_SHEETS = {
+    "builtin.floor.porcelain-gray-24": (8, 8, 0.6096, 0.6096),
+    "builtin.ceiling.fissured-2x4": (6, 6, 0.6096, 1.2192),
+}
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -602,6 +616,10 @@ def archviz_resource_errors(
     errors.extend(membership_errors(manifest, pbx))
     errors.extend(app_png_build_setting_errors(pbx))
     errors.extend(finish_errors(manifest))
+    errors.extend(channel_scale_errors(manifest))
+    errors.extend(calibration_errors(manifest))
+    errors.extend(core_repeat_table_errors(manifest, core_sources))
+    errors.extend(core_declaration_errors(core_sources))
     errors.extend(core_reference_errors(manifest, core_sources))
     errors.extend(hdri_errors(manifest, core_sources))
     errors.extend(catalog_source_errors(catalog_sources))
@@ -612,6 +630,108 @@ def archviz_resource_errors(
     }
     if len(texture_files) != EXPECTED_TEXTURE_FILES:
         errors.append(f"expected {EXPECTED_TEXTURE_FILES} unique texture files, found {len(texture_files)}")
+    return errors
+
+
+def calibration_errors(manifest: dict) -> list[str]:
+    """Checks each calibrated sheet: whole measured motifs per repeat, the motif pitch, and the grid on every channel."""
+    errors: list[str] = []
+    resources = {record.get("id"): record for record in manifest.get("resources", [])}
+    for sheet_id, (columns, rows, motif_width, motif_height) in CALIBRATED_SHEETS.items():
+        expected_grid = {
+            "columns": columns,
+            "rows": rows,
+            "motifWidthMeters": motif_width,
+            "motifHeightMeters": motif_height,
+        }
+        for channel_id in (sheet_id, f"{sheet_id}.normal", f"{sheet_id}.roughness"):
+            channel = resources.get(channel_id)
+            if channel is None:
+                errors.append(f"{channel_id} is missing from the manifest")
+            elif channel.get("physicalScale", {}).get("motifGrid") != expected_grid:
+                errors.append(
+                    f"{channel_id} must declare its measured motif grid "
+                    f"({columns} x {rows} motifs of {motif_width} x {motif_height} m)"
+                )
+        albedo = resources.get(sheet_id)
+        if albedo is None:
+            continue
+        scale = albedo.get("physicalScale", {})
+        width = scale.get("widthMeters", -1)
+        height = scale.get("heightMeters", -1)
+        if abs(width - columns * motif_width) > 1e-9 or abs(height - rows * motif_height) > 1e-9:
+            errors.append(f"{sheet_id} repeat {width} x {height} m is not {columns} x {rows} whole measured motifs")
+        pitch_width = width / columns
+        pitch_height = height / rows
+        if abs(pitch_width - motif_width) > 1e-9 or abs(pitch_height - motif_height) > 1e-9:
+            errors.append(
+                f"{sheet_id} motif pitch {pitch_width:.4f} x {pitch_height:.4f} m is not the measured "
+                f"{motif_width:.4f} x {motif_height:.4f} m pitch"
+            )
+    return errors
+
+
+def channel_scale_errors(manifest: dict) -> list[str]:
+    """Normal and roughness channels share the physical scale, basis, and motif grid of their albedo."""
+    resources = {record.get("id"): record for record in manifest.get("resources", [])}
+    errors: list[str] = []
+    for record in manifest.get("resources", []):
+        if record.get("role") != "albedo":
+            continue
+        for suffix in (".normal", ".roughness"):
+            channel = resources.get(record.get("id", "") + suffix)
+            if channel is not None and channel.get("physicalScale") != record.get("physicalScale"):
+                errors.append(f"{channel['id']} physical scale, basis, or motif grid differs from its albedo")
+    return errors
+
+
+def core_repeat_table_errors(manifest: dict, core_sources: Path) -> list[str]:
+    """The Core repeat table must equal the catalog albedo scale for every Core albedo and calibrated sheet."""
+    path = core_sources / CORE_REPEAT_TABLE.name
+    if not path.is_file():
+        return [f"{CORE_REPEAT_TABLE.name} is missing"]
+    source = path.read_text(encoding="utf-8")
+    constants = {name: (float(width), float(height)) for name, width, height in REPEAT_CONSTANT.findall(source)}
+    resources = {record.get("id"): record for record in manifest.get("resources", [])}
+    errors: list[str] = []
+    table: dict[str, tuple[float, float]] = {}
+    for resource_id, name in REPEAT_TABLE_ENTRY.findall(source):
+        if name not in constants:
+            errors.append(f"Core repeat table entry {resource_id} names an undeclared repeat {name}")
+            continue
+        table[resource_id] = constants[name]
+    for resource_id, (width, height) in table.items():
+        record = resources.get(resource_id)
+        if record is None or record.get("role") != "albedo":
+            errors.append(f"Core repeat table entry {resource_id} is not a bundled albedo resource")
+            continue
+        scale = record.get("physicalScale", {})
+        if abs(width - scale.get("widthMeters", -1)) > 1e-9 or abs(height - scale.get("heightMeters", -1)) > 1e-9:
+            errors.append(f"Core repeat table {resource_id} differs from the manifest albedo scale")
+    for sheet_id in CALIBRATED_SHEETS:
+        if sheet_id not in table:
+            errors.append(f"Core repeat table lacks calibrated sheet {sheet_id}")
+    for identity in sorted(core_builtin_ids(core_sources)):
+        record = resources.get(identity)
+        if record is not None and record.get("role") == "albedo" and identity not in table:
+            errors.append(f"Core references {identity} without a repeat in the table")
+    return errors
+
+
+def core_declaration_errors(core_sources: Path) -> list[str]:
+    """Core declares repeats only through the table, so no production file carries its own numeric uvScale."""
+    errors: list[str] = []
+    for path in sorted(core_sources.rglob("*.swift")):
+        if path.name == CORE_REPEAT_TABLE.name:
+            continue
+        if CORE_UV_LITERAL.search(path.read_text(encoding="utf-8")):
+            errors.append(f"{path.name} declares a numeric uvScale literal; take its repeat from RoomArchitecturalResourceRepeat")
+    for name in CORE_DECLARATION_FILES:
+        path = core_sources / name
+        if not path.is_file():
+            errors.append(f"{name} is missing")
+        elif "RoomArchitecturalResourceRepeat" not in path.read_text(encoding="utf-8"):
+            errors.append(f"{name} does not declare its repeats through RoomArchitecturalResourceRepeat")
     return errors
 
 

@@ -86,7 +86,7 @@ public struct RoomOpeningMaterialBindings: Equatable, Sendable {
             id: try RoomArchitecturalIdentifier(validating: id),
             displayName: name,
             albedoResourceID: try RoomArchitecturalIdentifier(validating: resource),
-            uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096)
+            uvScale: try RoomArchitecturalResourceRepeat.uvScale(forAlbedo: resource)
         )
     }
 
@@ -103,7 +103,7 @@ public struct RoomOpeningMaterialBindings: Equatable, Sendable {
         RoomPBRMaterial(
             id: try RoomArchitecturalIdentifier(validating: id),
             displayName: name,
-            uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096),
+            uvScale: try RoomArchitecturalResourceRepeat.uvScale(forAlbedo: resource),
             albedoResourceID: try RoomArchitecturalIdentifier(validating: resource),
             baseColorTint: tint,
             normal: RoomPBRNormalChannel(strength: 1, mapResourceID: nil),
