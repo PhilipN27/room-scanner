@@ -8119,3 +8119,53 @@ Limits:
 - The consultation and will-call dimensions are design choices within the catalog ranges. The validation contract does not prescribe them.
 - Numerals are 3-by-5 pixel glyphs and read at most two digits, which covers the 72-bay maximum.
 - Scrutiny items out of scope for this feature and still open: cold storage swing, signage mirroring, retail bag well and backer, kiosk and seating floating parts, fixture name collision, and emissive slots.
+
+## 2026-11-20, ArchViz Milestone 2 retail and waiting functional geometry (`m2-retail-waiting-functional-geometry-fix`)
+
+Scope: M2-B13 POS bag wells and terminal clearance, tandem center arms and seat apertures, the wall-kiosk plate and cuff arms, the pegboard and slatwall double-gondola backer, and the endcap backer and product-proxy options. Stable fixture IDs are unchanged. No interactive snapping or finish sculpting was added.
+
+Changes:
+
+- POS: each bag well is an open five-part bin, with an 8-by-10-inch floor on the counter top, 0.75-inch walls, and 6-inch rims. The wells stay on the side opposite the terminal. No well shares volume with the payment-terminal mount for widths 36 to 96 inches, including 36.5, 47.25, and 95.75, one or two wells, and left or right terminals.
+- Double gondola: slatwall has a 0.5-by-0.25-inch groove on each face at every 4-inch module, 17 per face at 72 inches. Pegboard stays a flat 0.25-inch board. The two backers have different meshes and volumes.
+- Endcap: the catalog gains `backer` and `productProxies` components and the matching material slots. The backer closes the back face (0.25 inch pegboard, 0.75 inch slatwall with 18 grooves per face). Shelves stop at the backer. Product proxies are 5 inches tall, rest on each shelf, and stand against the backer. The `productProxies` default changes from false to true. Connector depth and height still match the run.
+- Tandem seating: the interior arms are 3 inches wide, bridge the seat gap, and bear on both backrests. Every seat aperture stays clear.
+- Wall-mount kiosk: the plate spans the last inch of depth and meets the housing back. The touch screen now stops at the cuff column and sits on the housing front, so it no longer overlaps the housing or the second cuff arm.
+
+Tests:
+
+- Added `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRetailWaitingFunctionalGeometryTests.swift` (12 tests). Its oracles measure generated mesh triangles: empty bin cavities, rim and floor occupancy, terminal and well overlap, seat apertures, arm and plate contact, backer groove and volume measurements, and endcap backer and proxy geometry. Each mutation test runs a control and a mutant.
+- Updated `RoomPharmacyFixtureAssemblyTests` bag-well counts from 1 to 5 (default) and from 2 to 10 (two wells).
+- One test case was invalid under the catalog rule of 24 inches of width per tandem seat. Four seats at 48 inches was replaced with 3 seats at 96 inches and 4 seats at 96 inches. The oracle itself is unchanged.
+
+Commands and results. The evidence root `<readiness>` is `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-retail-waiting-functional-geometry-fix/`.
+
+- Red, before production edits: `swift test --filter RoomPharmacyRetailWaitingFunctionalGeometryTests`: exit 1, 12 tests with 297 failures (`red2-test.log`). The failures showed solid wells, overlapping terminal geometry, floating arms and plates, a flat slatwall board, and missing endcap backer and proxies.
+- Build after edits: `swift build --build-tests`: exit 0 (`final-build.log`).
+- Focused green on final code: `swift test --filter RoomPharmacyRetailWaitingFunctionalGeometryTests`: exit 0, "Executed 12 tests, with 0 failures (0 unexpected)" (`final-focused.log`).
+- Pharmacy and clearance family: `swift test --filter "RoomPharmacy|RoomClearanceSwing"`: exit 0, "Executed 152 tests, with 0 failures" (`final-family.log`).
+- Full Core suite: `swift test`: exit 0, "Executed 1496 tests, with 0 failures (0 unexpected)" (`full-swift-test.log`). This run used the code before one comment-only edit. The comment was then rebuilt and rerun through the focused and family filters above.
+- Python verifier tests: `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, "Ran 166 tests", "OK" (`final-python.log`).
+- Scaffold: `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`final-scaffold.log`).
+- `git diff --check`: exit 0.
+- Unsigned generic iOS build: `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath <readiness>/derived-data CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: exit 0, "** BUILD SUCCEEDED **" (`final-ios-build.log`).
+- Disk: `df` on `/System/Volumes/Data` read 18 GiB raw free before the iOS build. The important-usage figure was not re-measured in this run.
+
+Mutation and restoration: seven source-level mutants were applied one at a time to restored copies of the production files. Each mutant was built and run through the focused filter. Each sources restore matched the pre-mutation `git diff` hash (`b28bd9e3e2b766bcaeb4f5a7c0de3f4914d10c391e94827b8455340570af8a50`). Logs are in `<readiness>/mut-*`.
+
+- Solid bag well (floor widened to the rim height): fails the empty-cavity test and its solid-well control.
+- Wells moved onto the terminal side: fails the terminal-clearance test, the overlap mutant, the empty-cavity test, and the solid-well control.
+- Original 1.5-inch interior arms: fails the tandem contact test and the floating-arm mutant.
+- Original 0.25-inch wall-plate gap: fails the kiosk connection test and the floating-plate mutant.
+- Endcap backer option ignored (always pegboard): fails the endcap backer and proxy test and the ignored-endcap mutant.
+- Endcap proxy option ignored (always on): fails the same two tests.
+- Double-gondola backer option ignored (always flat): fails the pegboard-versus-slatwall test and the ignored-backer mutant.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest in debug, the static scaffold check, and an unsigned generic iOS build. No Simulator, UI, device, or rendered-image check was run.
+- The oracles measure mesh geometry only. They do not check visual appearance or real-world fit.
+- Dimensions for the endcap backer, product proxies, POS bins, seat arms, and the screen position are design choices within the catalog ranges. The validation contract does not fix them.
+- The endcap product-proxy default is now on, so default endcaps include stocked proxies.
+- Milestone 4 interactive snapping and optional finish sculpting were not added.
+- Still open from scrutiny and outside this feature: fixture name collision, emissive slots, cold storage swing, and signage mirroring.
