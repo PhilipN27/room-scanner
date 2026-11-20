@@ -229,11 +229,21 @@ final class RoomNeutralSceneGeneratorTests: XCTestCase {
         let act = try pharmacy()
         let cells = try RoomNeutralSceneGenerator.generate(act).meshes.filter { $0.kind == .shell(.actTile) }
         XCTAssertGreaterThan(cells.count, 0)
+        // Whole modules measure 0.6096 by 1.2192 m. The bay's margin strips measure 0.6096 by 0.3048 m.
+        var fullModules = 0
         for cell in cells {
             let measured = topExtent(cell.mesh)
-            XCTAssertEqual(min(measured.u, measured.v), 0.6096, accuracy: 1e-12, cell.mesh.name)
-            XCTAssertEqual(max(measured.u, measured.v), 1.2192, accuracy: 1e-12, cell.mesh.name)
+            let short = min(measured.u, measured.v)
+            let long = max(measured.u, measured.v)
+            let isFullModule = abs(short - 0.6096) <= 1e-9 && abs(long - 1.2192) <= 1e-9
+            let isMarginStrip = abs(short - 0.3048) <= 1e-9 && abs(long - 0.6096) <= 1e-9
+            XCTAssertTrue(isFullModule || isMarginStrip, "\(cell.mesh.name) measures \(short) by \(long)")
+            if isFullModule {
+                fullModules += 1
+            }
         }
+        XCTAssertEqual(fullModules, 8, "four columns by two full rows")
+        XCTAssertEqual(cells.count - fullModules, 8, "four columns by two margin strips")
     }
 
     /// Changing only the material reference keeps every position, normal, tangent, and UV0 unchanged.

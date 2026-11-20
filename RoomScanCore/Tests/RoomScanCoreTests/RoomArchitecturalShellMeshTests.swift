@@ -365,14 +365,15 @@ final class RoomArchitecturalShellMeshTests: XCTestCase {
         let components = try Shell.components(for: scene)
         let again = try Shell.components(for: scene)
         XCTAssertEqual(components, again)
-        // Inventory of the pharmacy bay: one floor slab, one drywall panel, the 2 by 4 ACT bay (8 tiles,
-        // 10 main tees, 12 cross tees), one bulkhead, two columns, one chase, and cove runs.
+        // Inventory of the pharmacy bay: one floor slab, one drywall panel, the 2 by 4 ACT bay, one bulkhead,
+        // two columns, one chase, and cove runs. The ACT bay has 8 full modules and 8 margin strips, so 16 tiles.
+        // Five main lines by four bands and five cross lines by four bands each carry a flange and a web.
         let counts = Dictionary(grouping: components) { $0.kind }.mapValues(\.count)
         XCTAssertEqual(counts[.slab], 1)
         XCTAssertEqual(counts[.drywallPanel], 1)
-        XCTAssertEqual(counts[.actTile], 8)
-        XCTAssertEqual(counts[.actMainTee], 10)
-        XCTAssertEqual(counts[.actCrossTee], 12)
+        XCTAssertEqual(counts[.actTile], 16)
+        XCTAssertEqual(counts[.actMainTee], 40)
+        XCTAssertEqual(counts[.actCrossTee], 40)
         XCTAssertEqual(counts[.soffit], 1)
         XCTAssertEqual(counts[.rectangularColumn], 1)
         XCTAssertEqual(counts[.roundColumn], 1)

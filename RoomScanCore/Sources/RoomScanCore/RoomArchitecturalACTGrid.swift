@@ -2,9 +2,13 @@ import Foundation
 
 /// ACT grids for 2-by-4 and 2-by-2 ceilings.
 ///
-/// The grid is centered in the outline's bounding box. A module is emitted only when it lies wholly inside
-/// the footprint region, so no tile crosses a hole, notch, or slanted edge. Each tile is a closed box. Main
-/// and cross tees are closed T-section prisms laid along every module edge that borders an emitted module.
+/// The module lattice is centered in the outline's bounding box. Margins beyond whole modules become partial
+/// cells, and a footprint narrower than one module is a single cell. Every cell emits its closed intersection with
+/// the footprint, so no ceiling area is dropped. Whole modules stay exact boxes at the nominal pitch.
+///
+/// Tees run along the axis-aligned tile edges, so they follow the grid, the margins, and every hole. Each tee is a
+/// flange on the tile tops with a web above it. Flanges and webs are clipped to the footprint, and a cross stops
+/// where it meets a main, so no tee lies outside the contour or inside a shaft and no two tees overlap in volume.
 enum RoomArchitecturalACTGrid {
     /// Bounds the module lattice before any tile or tee is built.
     static let maximumModuleCount = 4_096
@@ -16,11 +20,12 @@ enum RoomArchitecturalACTGrid {
     static let teeFlangeHeightMeters = 0.003175
     /// Tee web thickness of 1/8 in.
     static let teeWebThicknessMeters = 0.003175
-    /// Tee height of 1 1/2 in.
+    /// Tee height of 1 1/2 in, measured up from the tile top.
     static let teeHeightMeters = 0.0381
 
+    private static let tileSlot = 0
     /// Tees carry the metal-frame slot, distinct from the tile slot.
-    private static let teeSlots = RoomNeutralPolygonMaterialSlots(top: 1, bottom: 1, wall: 1, reveal: 1)
+    private static let teeSlot = 1
 
     static func components(
         for ceiling: RoomArchitecturalCeiling,
@@ -30,11 +35,7 @@ enum RoomArchitecturalACTGrid {
         let region = try RoomNeutralFootprintRegion.make(ceiling.footprint, name: name)
         let plan = region.plan
         let triangles = stride(from: 0, to: region.triangles.count, by: 3).map { start in
-            PlanTriangle(
-                plan[region.triangles[start]],
-                plan[region.triangles[start + 1]],
-                plan[region.triangles[start + 2]]
-            )
+            [plan[region.triangles[start]], plan[region.triangles[start + 1]], plan[region.triangles[start + 2]]]
         }
 
         var minX = plan[0].x
@@ -52,175 +53,231 @@ enum RoomArchitecturalACTGrid {
         // The epsilon absorbs rounding in the quotient, so an exact fit keeps its last module.
         let columnQuotient = ((maxX - minX) / moduleX + 1e-9).rounded(.down)
         let rowQuotient = ((maxZ - minZ) / moduleZ + 1e-9).rounded(.down)
-        guard columnQuotient * rowQuotient <= Double(maximumModuleCount) else {
+        // A side narrower than one module still holds one cell, so it counts as one module toward the cap.
+        guard max(columnQuotient, 1) * max(rowQuotient, 1) <= Double(maximumModuleCount) else {
             throw RoomNeutralMeshError.limitExceeded(name: name)
         }
-        let columns = Int(columnQuotient)
-        let rows = Int(rowQuotient)
-        guard columns > 0, rows > 0 else {
-            return []
-        }
-
-        let originX = minX + (maxX - minX - Double(columns) * moduleX) / 2
-        let originZ = minZ + (maxZ - minZ - Double(rows) * moduleZ) / 2
-        let moduleArea = moduleX * moduleZ
-        var kept = [[Bool]](repeating: [Bool](repeating: false, count: columns), count: rows)
-        for row in 0..<rows {
-            for column in 0..<columns {
-                let rectangle = PlanRectangle(
-                    minX: originX + Double(column) * moduleX,
-                    maxX: originX + Double(column + 1) * moduleX,
-                    minZ: originZ + Double(row) * moduleZ,
-                    maxZ: originZ + Double(row + 1) * moduleZ
-                )
-                // Triangles tile the region without overlap, so their clipped areas sum to the covered part.
-                let covered = triangles.reduce(0.0) { $0 + $1.overlapArea(with: rectangle) }
-                kept[row][column] = covered >= moduleArea * (1 - 1e-12)
-            }
-        }
+        let xCuts = cellBoundaries(from: minX, to: maxX, pitch: moduleX, count: Int(columnQuotient))
+        let zCuts = cellBoundaries(from: minZ, to: maxZ, pitch: moduleZ, count: Int(rowQuotient))
 
         let elevation = ceiling.elevationMeters
+        let tileTop = elevation + tileThicknessMeters
+        var layout = RoomArchitecturalACTTeeLayout()
         var result: [RoomArchitecturalShellComponent] = []
-        for row in 0..<rows {
-            for column in 0..<columns where kept[row][column] {
-                let lower = SIMD3<Double>(originX + Double(column) * moduleX, elevation, originZ + Double(row) * moduleZ)
-                let upper = SIMD3<Double>(lower.x + moduleX, elevation + tileThicknessMeters, lower.z + moduleZ)
-                let mesh = try RoomNeutralMeshBuilder.box(
-                    name: "\(name).tile.\(column).\(row)",
-                    materialSlot: 0,
-                    min: lower,
-                    max: upper
+        for row in zCuts.indices.dropLast() {
+            for column in xCuts.indices.dropLast() {
+                let cell = RoomArchitecturalACTPlanClip.Rectangle(
+                    minX: xCuts[column],
+                    maxX: xCuts[column + 1],
+                    minZ: zCuts[row],
+                    maxZ: zCuts[row + 1]
                 )
-                result.append(RoomArchitecturalShellMeshes.makeComponent(.actTile, mesh, ceiling.materialID, closed: true))
+                let pieces = try RoomArchitecturalACTPlanClip.pieces(in: cell, triangles: triangles, name: name)
+                for (index, piece) in pieces.enumerated() {
+                    let mesh = try solid(
+                        name: "\(name).tile.\(column).\(row).\(index)",
+                        piece: piece,
+                        bottom: elevation,
+                        height: tileThicknessMeters,
+                        slot: tileSlot
+                    )
+                    result.append(RoomArchitecturalShellMeshes.makeComponent(.actTile, mesh, ceiling.materialID, closed: true))
+                    layout.record(piece, column: column, row: row)
+                }
             }
         }
-        for row in 0..<rows {
-            for line in 0...columns {
-                let borders = (line > 0 && kept[row][line - 1]) || (line < columns && kept[row][line])
-                guard borders else {
-                    continue
-                }
-                let z = originZ + Double(row) * moduleZ
-                let section = teeSection(center: originX + Double(line) * moduleX, elevation: elevation)
-                let profile = section.map { SIMD3<Double>($0.lateral, $0.height, z) }
-                let mesh = try RoomNeutralProfilePrism.make(
-                    name: "\(name).main.\(line).\(row)",
-                    profile: profile,
-                    sweep: SIMD3<Double>(0, 0, moduleZ),
-                    slots: teeSlots
-                )
-                result.append(RoomArchitecturalShellMeshes.makeComponent(.actMainTee, mesh, nil, closed: true))
-            }
+
+        let flangeHalf = teeFlangeWidthMeters / 2
+        let webHalf = teeWebThicknessMeters / 2
+        let flanges = layout.plan(halfWidth: flangeHalf)
+        let webs = layout.plan(halfWidth: webHalf)
+        let webBottom = tileTop + teeFlangeHeightMeters
+        let webHeight = teeHeightMeters - teeFlangeHeightMeters
+        for index in flanges.mains.indices {
+            result += try teeComponents(
+                member: "\(name).main.\(index)",
+                kind: .actMainTee,
+                part: "flange",
+                rectangle: mainRectangle(flanges.mains[index], halfWidth: flangeHalf),
+                bottom: tileTop,
+                height: teeFlangeHeightMeters,
+                triangles: triangles
+            )
         }
-        for line in 0...rows {
-            for column in 0..<columns {
-                let borders = (line > 0 && kept[line - 1][column]) || (line < rows && kept[line][column])
-                guard borders else {
-                    continue
-                }
-                let x = originX + Double(column) * moduleX
-                let section = teeSection(center: originZ + Double(line) * moduleZ, elevation: elevation)
-                let profile = section.map { SIMD3<Double>(x, $0.height, $0.lateral) }
-                let mesh = try RoomNeutralProfilePrism.make(
-                    name: "\(name).cross.\(line).\(column)",
-                    profile: profile,
-                    sweep: SIMD3<Double>(moduleX, 0, 0),
-                    slots: teeSlots
-                )
-                result.append(RoomArchitecturalShellMeshes.makeComponent(.actCrossTee, mesh, nil, closed: true))
-            }
+        for index in webs.mains.indices {
+            result += try teeComponents(
+                member: "\(name).main.\(index)",
+                kind: .actMainTee,
+                part: "web",
+                rectangle: mainRectangle(webs.mains[index], halfWidth: webHalf),
+                bottom: webBottom,
+                height: webHeight,
+                triangles: triangles
+            )
+        }
+        for index in flanges.crosses.indices {
+            result += try teeComponents(
+                member: "\(name).cross.\(index)",
+                kind: .actCrossTee,
+                part: "flange",
+                rectangle: crossRectangle(flanges.crosses[index], halfWidth: flangeHalf),
+                bottom: tileTop,
+                height: teeFlangeHeightMeters,
+                triangles: triangles
+            )
+        }
+        for index in webs.crosses.indices {
+            result += try teeComponents(
+                member: "\(name).cross.\(index)",
+                kind: .actCrossTee,
+                part: "web",
+                rectangle: crossRectangle(webs.crosses[index], halfWidth: webHalf),
+                bottom: webBottom,
+                height: webHeight,
+                triangles: triangles
+            )
         }
         return result
     }
 
-    /// The inverted-T section of a tee: a flange at the ceiling plane under a web, centered on `center`.
-    private static func teeSection(center: Double, elevation: Double) -> [(lateral: Double, height: Double)] {
-        let flange = teeFlangeWidthMeters / 2
-        let web = teeWebThicknessMeters / 2
-        let flangeTop = elevation + teeFlangeHeightMeters
-        let top = elevation + teeHeightMeters
-        return [
-            (center - flange, elevation),
-            (center + flange, elevation),
-            (center + flange, flangeTop),
-            (center + web, flangeTop),
-            (center + web, top),
-            (center - web, top),
-            (center - web, flangeTop),
-            (center - flange, flangeTop)
-        ]
-    }
-}
-
-private struct PlanRectangle {
-    let minX: Double
-    let maxX: Double
-    let minZ: Double
-    let maxZ: Double
-}
-
-private struct PlanTriangle {
-    let corners: [RoomArchitecturalPlanPoint]
-    let minX: Double
-    let maxX: Double
-    let minZ: Double
-    let maxZ: Double
-
-    init(_ a: RoomArchitecturalPlanPoint, _ b: RoomArchitecturalPlanPoint, _ c: RoomArchitecturalPlanPoint) {
-        corners = [a, b, c]
-        minX = min(a.x, b.x, c.x)
-        maxX = max(a.x, b.x, c.x)
-        minZ = min(a.z, b.z, c.z)
-        maxZ = max(a.z, b.z, c.z)
-    }
-
-    /// Area of this triangle inside the rectangle, found by clipping against its four edges.
-    func overlapArea(with rectangle: PlanRectangle) -> Double {
-        guard maxX > rectangle.minX, minX < rectangle.maxX, maxZ > rectangle.minZ, minZ < rectangle.maxZ else {
-            return 0
+    /// Cell boundaries along one axis. Whole modules are centered, and any margin splits evenly at both ends.
+    /// A footprint narrower than one module is a single cell.
+    private static func cellBoundaries(from low: Double, to high: Double, pitch: Double, count: Int) -> [Double] {
+        guard count > 0 else {
+            return [low, high]
         }
-        var polygon = corners
-        polygon = clipPolygon(polygon) { $0.x - rectangle.minX }
-        polygon = clipPolygon(polygon) { rectangle.maxX - $0.x }
-        polygon = clipPolygon(polygon) { $0.z - rectangle.minZ }
-        polygon = clipPolygon(polygon) { rectangle.maxZ - $0.z }
-        return abs(RoomArchitecturalPlanGeometry.doubledSignedArea(polygon)) / 2
-    }
-}
-
-/// Sutherland-Hodgman clip keeping the part where `distance` is nonnegative.
-private func clipPolygon(
-    _ polygon: [RoomArchitecturalPlanPoint],
-    distance: (RoomArchitecturalPlanPoint) -> Double
-) -> [RoomArchitecturalPlanPoint] {
-    guard let last = polygon.last else {
-        return []
-    }
-    var output: [RoomArchitecturalPlanPoint] = []
-    var previous = last
-    var previousDistance = distance(last)
-    for current in polygon {
-        let currentDistance = distance(current)
-        if currentDistance >= 0 {
-            if previousDistance < 0 {
-                output.append(crossing(previous, current, previousDistance, currentDistance))
+        let origin = low + (high - low - Double(count) * pitch) / 2
+        var candidates = [low, high]
+        for index in 0...count {
+            candidates.append(origin + Double(index) * pitch)
+        }
+        var cuts: [Double] = []
+        for value in candidates.sorted() {
+            let clamped = min(max(value, low), high)
+            if let last = cuts.last, clamped - last <= RoomArchitecturalACTTeeLayout.tolerance {
+                continue
             }
-            output.append(current)
-        } else if previousDistance >= 0 {
-            output.append(crossing(previous, current, previousDistance, currentDistance))
+            cuts.append(clamped)
         }
-        previous = current
-        previousDistance = currentDistance
+        // Keep the outline's exact extremes, so the outer edges match the contour bit for bit.
+        if cuts.count >= 2 {
+            cuts[0] = low
+            cuts[cuts.count - 1] = high
+        }
+        return cuts
     }
-    return output
-}
 
-private func crossing(
-    _ a: RoomArchitecturalPlanPoint,
-    _ b: RoomArchitecturalPlanPoint,
-    _ distanceA: Double,
-    _ distanceB: Double
-) -> RoomArchitecturalPlanPoint {
-    let t = distanceA / (distanceA - distanceB)
-    return RoomArchitecturalPlanPoint(x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t)
+    /// The plan rectangle of a main flange or web: its width straddles the main line, and its length follows the run.
+    private static func mainRectangle(
+        _ run: RoomArchitecturalACTTeeLayout.Run,
+        halfWidth: Double
+    ) -> RoomArchitecturalACTPlanClip.Rectangle {
+        RoomArchitecturalACTPlanClip.Rectangle(
+            minX: run.line - halfWidth,
+            maxX: run.line + halfWidth,
+            minZ: run.lower,
+            maxZ: run.upper
+        )
+    }
+
+    /// The plan rectangle of a cross flange or web: its width straddles the cross line, and its length follows the run.
+    private static func crossRectangle(
+        _ run: RoomArchitecturalACTTeeLayout.Run,
+        halfWidth: Double
+    ) -> RoomArchitecturalACTPlanClip.Rectangle {
+        RoomArchitecturalACTPlanClip.Rectangle(
+            minX: run.lower,
+            maxX: run.upper,
+            minZ: run.line - halfWidth,
+            maxZ: run.line + halfWidth
+        )
+    }
+
+    /// Clips one tee member to the footprint and returns a closed solid for each piece that remains.
+    private static func teeComponents(
+        member: String,
+        kind: RoomArchitecturalShellComponentKind,
+        part: String,
+        rectangle: RoomArchitecturalACTPlanClip.Rectangle,
+        bottom: Double,
+        height: Double,
+        triangles: [[RoomArchitecturalPlanPoint]]
+    ) throws -> [RoomArchitecturalShellComponent] {
+        let pieces = try RoomArchitecturalACTPlanClip.pieces(in: rectangle, triangles: triangles, name: member)
+        return try pieces.enumerated().map { index, piece in
+            let mesh = try solid(
+                name: "\(member).\(index).\(part)",
+                piece: piece,
+                bottom: bottom,
+                height: height,
+                slot: teeSlot
+            )
+            return RoomArchitecturalShellMeshes.makeComponent(kind, mesh, nil, closed: true)
+        }
+    }
+
+    /// A closed solid for one plan piece, from `bottom` up by `height`. Axis-aligned rectangles stay exact boxes.
+    private static func solid(
+        name: String,
+        piece: RoomArchitecturalACTPlanClip.Piece,
+        bottom: Double,
+        height: Double,
+        slot: Int
+    ) throws -> RoomNeutralMesh {
+        if piece.holes.isEmpty, let box = axisAlignedRectangle(piece.outer) {
+            return try RoomNeutralMeshBuilder.box(
+                name: name,
+                materialSlot: slot,
+                min: SIMD3(box.minX, bottom, box.minZ),
+                max: SIMD3(box.maxX, bottom + height, box.maxZ)
+            )
+        }
+        let holes = try piece.holes.enumerated().map { index, ring in
+            RoomArchitecturalFootprintHole(
+                id: try RoomArchitecturalIdentifier(validating: "hole.\(index)"),
+                kind: .void,
+                polygonCorners: ring
+            )
+        }
+        do {
+            return try RoomNeutralPolygonExtrusion.extrude(
+                name: name,
+                footprint: RoomArchitecturalFootprint(polygonCorners: piece.outer, holes: holes),
+                bottomElevationMeters: bottom,
+                heightMeters: height,
+                materialSlots: RoomNeutralPolygonMaterialSlots(top: slot, bottom: slot, wall: slot, reveal: slot)
+            )
+        } catch let error as RoomNeutralPolygonError {
+            throw RoomNeutralMeshError(polygonError: error, name: name)
+        }
+    }
+
+    /// The bounds of a four-corner ring whose edges alternate between plan axes, or nil for any other ring.
+    private static func axisAlignedRectangle(
+        _ ring: [RoomArchitecturalPlanPoint]
+    ) -> RoomArchitecturalACTPlanClip.Rectangle? {
+        guard ring.count == 4 else {
+            return nil
+        }
+        var alongX: [Bool] = []
+        for index in 0..<4 {
+            let start = ring[index]
+            let end = ring[(index + 1) % 4]
+            guard (start.x == end.x) != (start.z == end.z) else {
+                return nil
+            }
+            alongX.append(start.z == end.z)
+        }
+        guard alongX[0] != alongX[1], alongX[1] != alongX[2], alongX[2] != alongX[3], alongX[3] != alongX[0] else {
+            return nil
+        }
+        let xs = ring.map(\.x)
+        let zs = ring.map(\.z)
+        return RoomArchitecturalACTPlanClip.Rectangle(
+            minX: xs.min() ?? 0,
+            maxX: xs.max() ?? 0,
+            minZ: zs.min() ?? 0,
+            maxZ: zs.max() ?? 0
+        )
+    }
 }
