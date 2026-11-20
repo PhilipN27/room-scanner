@@ -448,7 +448,11 @@ enum RoomArchitecturalSceneValidation {
         let sideMatches = isDouble
             ? side == .doubleLeaf
             : (side == .leftHand || side == .rightHand)
-        guard sideMatches, specification.swing.arcDegrees == 90 else {
+        guard sideMatches else {
+            throw fail("\(base).kind.swing", .doorSwingInvalid)
+        }
+        try requireFinite(specification.swing.arcDegrees, "\(base).kind.swing.arcDegrees")
+        guard specification.swing.arcDegrees == RoomDoorSwing.supportedArcDegrees else {
             throw fail("\(base).kind.swing", .doorSwingInvalid)
         }
     }

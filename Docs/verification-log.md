@@ -7951,3 +7951,40 @@ Limits:
 - A casing member that overhangs a nominal wall end still fails with `memberDoesNotFit`, as the existing failure tests require. Corner reach is handled by the resolved miter face.
 - Other findings from the M2 reviews (ACT tile and tee material bindings, storefront mullion overlap, opening metadata in the integrated result, and finish selection) are outside this feature.ENTRYEND
 echo "APPEND_EXIT=$?"; grep -n "^## " "/Users/philipnora/room-scanner/room-scanner-archviz-mission/Docs/verification-log.md" | tail -3; git -C "/Users/philipnora/room-scanner/room-scanner-archviz-mission" diff --check; echo "DIFF_CHECK_EXIT=$?"
+
+## 2026-11-20, ArchViz Milestone 2 M2-B09 standalone swing validation fix (`m2-opening-standalone-parameter-validation-fix`)
+
+This entry records the M2-B09 correction. Earlier entries are unchanged.
+
+Defect (scrutiny synthesis M2-B09). The standalone opening builder `RoomOpeningFamilyBuilder.door` never checked `arcDegrees`. A 45 degree swing built an assembly and kept 45.0 degrees in its swing metadata, so the standalone path accepted an arc that v1 does not support. The scene path rejected arcs other than 90, but it had no finite check. NaN and infinite arcs were reported as invalid swings instead of non-finite values.
+
+Change:
+
+- `RoomWallOpening.swift`: adds `RoomDoorSwing.supportedArcDegrees` (90), the one arc v1 supports. Both validation paths compare against it.
+- `RoomArchitecturalOpeningMembers.swift`: `door()` checks the swing arc after the side check and before any member is built. A non-finite arc throws `nonFinite("swing.arcDegrees")`. Any other arc throws `invalid("swing.arcDegrees")`. No assembly or partial components are returned. Single and double-leaf doors share this path.
+- `RoomArchitecturalSceneValidation.swift`: `validateDoor` checks finiteness first (`.nonFiniteValue` at `...kind.swing.arcDegrees`), then applies the exact 90 degree rule (`.doorSwingInvalid`).
+- `RoomNeutralSceneOutput` is unchanged. Valid standalone metadata is unchanged, and the integrated path adds no duplicate swing or Rx metadata.
+
+Tests:
+
+- `RoomArchitecturalOpeningAssemblyTests.swift`: malformed-parameter rows for standalone door arcs 45, NaN, and +infinity, and for double-leaf arcs 45 and NaN. `testStandaloneAndSceneSwingValidationAcceptTheSameArcs` checks arcs 45, 89.5, 90.000001, 0, -90, 180, NaN, and both infinities on both paths. Only 90 is accepted. `testExactNinetyDegreeSwingsKeepMetadataMembersAndDigest` checks left-hand, right-hand, and double-leaf 90 degree doors for swing metadata, member kinds, and a deterministic digest.
+- `RoomArchitecturalSceneOpeningTests.swift`: NaN and infinite arcs expect `.nonFiniteValue` at `...kind.swing.arcDegrees`.
+
+Commands and results (logs are under `room-scanner-archviz-readiness/m2-swing-fix/`, outside the repository):
+
+- Red, before the production fix: `swift test --filter 'RoomArchitecturalOpeningAssemblyTests|RoomArchitecturalSceneOpeningTests'`: "Executed 34 tests, with 16 failures" (`red-focused.log`). Build with `swift build --build-tests`: exit 0 (`red-build.log`).
+- Green, after the fix, same filter: "Executed 34 tests, with 0 failures" (`final-focused.log`).
+- Mutation M1, standalone arc guard removed: "Executed 34 tests, with 8 failures" (`mut-arc-guard.log`). Failing methods: `testMalformedParametersFailWithTypedErrors` and `testStandaloneAndSceneSwingValidationAcceptTheSameArcs`.
+- Mutation M2, standalone finite guard removed: "Executed 34 tests, with 3 failures" (`mut-finite-guard.log`). All three are in `testMalformedParametersFailWithTypedErrors`: standalone door NaN, standalone door infinity, and double-leaf NaN. Each returned the invalid-parameter error where the test expected the non-finite error.
+- Mutation M3, scene finite check removed: "Executed 34 tests, with 2 failures" (`mut-scene-finite.log`). Failing method: `testDoorsSitOnTheFloorAndUseExactNinetyDegreeSwings`, on the NaN and infinite arcs.
+- After each mutation, the production file was restored and compared with its saved fixed copy using `cmp` (exit 0). SHA-256 of the restored files: `RoomArchitecturalOpeningMembers.swift` `cd16535494ee...`, `RoomArchitecturalSceneValidation.swift` `638a1ac457cd...`, `RoomWallOpening.swift` `0665b575f2d2...`.
+- Full Core `swift test`, unfiltered, on the restored tree: exit 0 (`FULL_EXIT=0`), "Executed 1450 tests, with 0 failures (0 unexpected) in 1230.419 seconds" (`full-core.log`). The prior baseline was 1448 tests. The two additions are the equivalence and exact-90 tests.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed" (`scaffold-swing-fix.log`).
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, "Ran 166 tests" and "OK" (`python-unittest-swing-fix.log`).
+- `git diff --check`: exit 0.
+
+Limits:
+
+- Evidence tier: macOS host Swift package XCTest (debug) and the static scaffold verifier. No app target changed, so no unsigned iOS build and no Simulator run were made.
+- The arc rule still lives in two validators, standalone and scene. Both now read one constant, but they remain separate checks.
+- The previous entry's tail ends with a stray shell fragment (`ENTRYEND` and an `echo "APPEND_EXIT=..."` line) from an earlier faulty append. It is committed history, so it was not rewritten. This entry sits after it.

@@ -200,6 +200,13 @@ enum RoomOpeningFamilyBuilder {
         guard (spec.swing.side == .doubleLeaf) == isDouble else {
             throw x.invalid("swing.side")
         }
+        // Finite is checked first, then the exact v1 arc, matching scene validation.
+        guard spec.swing.arcDegrees.isFinite else {
+            throw x.nonFinite("swing.arcDegrees")
+        }
+        guard spec.swing.arcDegrees == RoomDoorSwing.supportedArcDegrees else {
+            throw x.invalid("swing.arcDegrees")
+        }
         guard let profile = RoomOpeningProfile.doorProfile(spec.frame) else {
             throw x.invalid("frame")
         }

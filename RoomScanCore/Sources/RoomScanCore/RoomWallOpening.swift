@@ -151,6 +151,9 @@ public struct RoomDoorSwing: Codable, Sendable, Equatable {
     public let direction: RoomDoorSwingDirection
     public let arcDegrees: Double
 
+    /// The only arc v1 supports. Scene validation and standalone opening assemblies both compare against it.
+    static let supportedArcDegrees: Double = 90
+
     public init(side: RoomDoorSwingSide, direction: RoomDoorSwingDirection, arcDegrees: Double) {
         self.side = side
         self.direction = direction

@@ -64,16 +64,20 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         )
     }
 
-    private func swing(_ side: RoomDoorSwingSide) -> RoomDoorSwing {
-        RoomDoorSwing(side: side, direction: .intoRoom, arcDegrees: 90)
+    private func swing(_ side: RoomDoorSwingSide, arc: Double = 90) -> RoomDoorSwing {
+        RoomDoorSwing(side: side, direction: .intoRoom, arcDegrees: arc)
     }
 
-    private func door(_ frame: RoomOpeningFrame = .hollowMetal, side: RoomDoorSwingSide = .leftHand) -> RoomWallOpeningKind {
-        .singleSwingDoor(RoomDoorSpecification(frame: frame, swing: swing(side)))
+    private func door(
+        _ frame: RoomOpeningFrame = .hollowMetal,
+        side: RoomDoorSwingSide = .leftHand,
+        arc: Double = 90
+    ) -> RoomWallOpeningKind {
+        .singleSwingDoor(RoomDoorSpecification(frame: frame, swing: swing(side, arc: arc)))
     }
 
-    private func doubleDoor(_ frame: RoomOpeningFrame = .hollowMetal) -> RoomWallOpeningKind {
-        .doubleSwingDoor(RoomDoorSpecification(frame: frame, swing: swing(.doubleLeaf)))
+    private func doubleDoor(_ frame: RoomOpeningFrame = .hollowMetal, arc: Double = 90) -> RoomWallOpeningKind {
+        .doubleSwingDoor(RoomDoorSpecification(frame: frame, swing: swing(.doubleLeaf, arc: arc)))
     }
 
     private func storefront(
@@ -513,6 +517,16 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
             (try raw("door.doubleSide", kind: .doubleSwingDoor(RoomDoorSpecification(
                 frame: .hollowMetal, swing: swing(.leftHand)))),
              .invalidParameter(opening: "door.doubleSide", path: "swing.side")),
+            (try raw("door.swing45", kind: door(arc: 45)),
+             .invalidParameter(opening: "door.swing45", path: "swing.arcDegrees")),
+            (try raw("door.swingNaN", kind: door(arc: .nan)),
+             .nonFiniteValue(opening: "door.swingNaN", path: "swing.arcDegrees")),
+            (try raw("door.swingInf", kind: door(arc: .infinity)),
+             .nonFiniteValue(opening: "door.swingInf", path: "swing.arcDegrees")),
+            (try raw("pair.swing45", kind: doubleDoor(arc: 45)),
+             .invalidParameter(opening: "pair.swing45", path: "swing.arcDegrees")),
+            (try raw("pair.swingNaN", kind: doubleDoor(arc: .nan)),
+             .nonFiniteValue(opening: "pair.swingNaN", path: "swing.arcDegrees")),
             (try raw("store.spacingZero", width: 120, head: 90, kind: storefront(spacing: 0)),
              .invalidParameter(opening: "store.spacingZero", path: "mullionSpacingMeters")),
             (try raw("store.spacingNaN", width: 120, head: 90, kind: storefront(spacing: .nan)),
@@ -547,5 +561,37 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
                 XCTAssertEqual(error as? RoomOpeningAssemblyError, expected, candidate.id.rawValue)
             }
         }
+    }
+
+    /// Standalone and scene validation accept the same door arcs. Only exact 90 degrees passes either path.
+    func testStandaloneAndSceneSwingValidationAcceptTheSameArcs() throws {
+        let host = try scene()
+        for arc in [45.0, 89.5, 90.000001, 0, -90, 180, Double.nan, Double.infinity, -Double.infinity] {
+            let candidate = try raw("door.arc", kind: door(arc: arc))
+            let standalone = (try? RoomOpeningAssemblies.assembly(for: candidate, in: host)) != nil
+            let sceneOpening = try opening("door.arc", kind: door(arc: arc))
+            let integrated = (try? scene([sceneOpening])) != nil
+            XCTAssertEqual(standalone, arc == 90, "standalone arc \(arc)")
+            XCTAssertEqual(integrated, arc == 90, "scene arc \(arc)")
+        }
+    }
+
+    /// Exact 90-degree left, right, and double-leaf swings keep their metadata, members, and digest.
+    func testExactNinetyDegreeSwingsKeepMetadataMembersAndDigest() throws {
+        let host = try scene()
+        for side in [RoomDoorSwingSide.leftHand, .rightHand] {
+            let candidate = try raw("door.\(side.rawValue)", kind: door(side: side))
+            let first = try RoomOpeningAssemblies.assembly(for: candidate, in: host)
+            let second = try RoomOpeningAssemblies.assembly(for: candidate, in: host)
+            XCTAssertEqual(first.swing, RoomDoorSwing(side: side, direction: .intoRoom, arcDegrees: 90))
+            XCTAssertEqual(kinds(first), [.jamb, .jamb, .header, .leaf])
+            XCTAssertEqual(first.digest, second.digest)
+        }
+        let pair = try raw("door.pair", kind: doubleDoor())
+        let assembly = try RoomOpeningAssemblies.assembly(for: pair, in: host)
+        let repeated = try RoomOpeningAssemblies.assembly(for: pair, in: host)
+        XCTAssertEqual(assembly.swing, RoomDoorSwing(side: .doubleLeaf, direction: .intoRoom, arcDegrees: 90))
+        XCTAssertEqual(kinds(assembly), [.jamb, .jamb, .header, .leaf, .leaf])
+        XCTAssertEqual(assembly.digest, repeated.digest)
     }
 }

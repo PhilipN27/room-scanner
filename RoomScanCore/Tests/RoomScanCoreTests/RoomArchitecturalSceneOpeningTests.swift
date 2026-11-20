@@ -216,6 +216,12 @@ final class RoomArchitecturalSceneOpeningTests: XCTestCase {
         expectInvalid("wallOpenings[opening.door].kind.swing", .doorSwingInvalid) {
             try hostScene(openings: [try Fixtures.opening("opening.door", host: "wall.host", offsetInches: 12, widthInches: 36, kind: try singleDoor(arc: 45))])
         }
+        expectInvalid("wallOpenings[opening.door].kind.swing.arcDegrees", .nonFiniteValue) {
+            try hostScene(openings: [try Fixtures.opening("opening.door", host: "wall.host", offsetInches: 12, widthInches: 36, kind: try singleDoor(arc: .nan))])
+        }
+        expectInvalid("wallOpenings[opening.door].kind.swing.arcDegrees", .nonFiniteValue) {
+            try hostScene(openings: [try Fixtures.opening("opening.door", host: "wall.host", offsetInches: 12, widthInches: 36, kind: try singleDoor(arc: .infinity))])
+        }
         expectInvalid("wallOpenings[opening.door].kind.frame", .frameNotAllowed) {
             try hostScene(openings: [try Fixtures.opening("opening.door", host: "wall.host", offsetInches: 12, widthInches: 36, kind: try singleDoor(frame: .aluminumStorefront))])
         }
