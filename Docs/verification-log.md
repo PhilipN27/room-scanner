@@ -8151,7 +8151,7 @@ Commands and results. The evidence root `<readiness>` is `/Users/philipnora/room
 - Unsigned generic iOS build: `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath <readiness>/derived-data CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: exit 0, "** BUILD SUCCEEDED **" (`final-ios-build.log`).
 - Disk: `df` on `/System/Volumes/Data` read 18 GiB raw free before the iOS build. The important-usage figure was not re-measured in this run.
 
-Mutation and restoration: seven source-level mutants were applied one at a time to restored copies of the production files. Each mutant was built and run through the focused filter. Each sources restore matched the pre-mutation `git diff` hash (`b28bd9e3e2b766bcaeb4f5a7c0de3f4914d10c391e94827b8455340570af8a50`). Logs are in `<readiness>/mut-*`.
+Mutation and restoration: seven source-level mutants were applied one at a time to restored copies of the production files. Each mutant was built and run through the focused filter. Each restore matched the pre-mutation `git diff` hash (`b28bd9e3e2b766bcaeb4f5a7c0de3f4914d10c391e94827b8455340570af8a50`). Logs are in `<readiness>/mut-*`.
 
 - Solid bag well (floor widened to the rim height): fails the empty-cavity test and its solid-well control.
 - Wells moved onto the terminal side: fails the terminal-clearance test, the overlap mutant, the empty-cavity test, and the solid-well control.
