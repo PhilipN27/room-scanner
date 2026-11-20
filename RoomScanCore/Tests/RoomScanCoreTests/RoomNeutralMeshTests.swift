@@ -169,6 +169,86 @@ final class RoomNeutralMeshTests: XCTestCase {
         ])
         XCTAssertFalse(RoomNeutralMeshValidator.closedSolidReport(mesh).isOutwardOriented)
     }
+
+    // MARK: Submesh ranges partition the index buffer exactly
+
+    private func range(_ start: Int, _ count: Int) -> RoomNeutralSubmesh {
+        RoomNeutralSubmesh(materialSlot: 0, indexStart: start, indexCount: count)
+    }
+
+    /// A closed unit box with 36 indices in 12 triangles, carrying the supplied submeshes.
+    private func boxWithSubmeshes(_ submeshes: [RoomNeutralSubmesh]) throws -> RoomNeutralMesh {
+        let box = try RoomNeutralMeshBuilder.box(
+            name: "partition.box",
+            materialSlot: 0,
+            min: SIMD3(0, 0, 0),
+            max: SIMD3(1, 1, 1)
+        )
+        return try RoomNeutralMesh(
+            name: box.name,
+            positions: box.positions,
+            normals: box.normals,
+            tangents: box.tangents,
+            uv0: box.uv0,
+            indices: box.indices,
+            submeshes: submeshes
+        )
+    }
+
+    private func assertPartitionRejects(
+        _ submeshes: [RoomNeutralSubmesh],
+        reason: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertThrowsError(try boxWithSubmeshes(submeshes), file: file, line: line) { error in
+            XCTAssertEqual(
+                error as? RoomNeutralMeshError,
+                .invalidMesh(name: "partition.box", reason: reason),
+                file: file,
+                line: line
+            )
+        }
+    }
+
+    /// Two [0, 18) ranges cover only half of the 36 indices, yet their sums match the buffer.
+    func testDuplicateHalfRangesOverFullIndexBufferAreRejected() {
+        assertPartitionRejects([range(0, 18), range(0, 18)], reason: "submeshes overlap")
+    }
+
+    /// [0, 18) and [9, 27) have sums of 36 but overlap on [9, 18) and leave [27, 36) uncovered.
+    func testSameSumOverlapIsRejected() {
+        assertPartitionRejects([range(0, 18), range(9, 18)], reason: "submeshes overlap")
+    }
+
+    func testGapBetweenTriangleRangesIsRejected() {
+        assertPartitionRejects([range(0, 12), range(18, 18)], reason: "submeshes leave a gap")
+    }
+
+    func testRangesThatStopShortOfTheBufferAreRejected() {
+        assertPartitionRejects([range(0, 18)], reason: "submeshes do not cover all indices")
+    }
+
+    func testNonTriangleAlignedBoundariesAreRejected() {
+        assertPartitionRejects([range(0, 4), range(4, 32)], reason: "submesh range is not triangle aligned")
+        assertPartitionRejects([range(0, 3), range(3, 31)], reason: "submesh range is not triangle aligned")
+    }
+
+    /// Unchecked `indexStart + indexCount` traps on these inputs, so each must return a typed error instead.
+    func testOverflowingAndNegativeRangesFailSafelyWithTypedReasons() {
+        assertPartitionRejects([range(Int.max - 2, 3), range(0, 33)], reason: "submesh range out of bounds")
+        assertPartitionRejects([range(0, Int.max)], reason: "submesh range out of bounds")
+        assertPartitionRejects([range(Int.max, Int.max)], reason: "submesh range out of bounds")
+        assertPartitionRejects([range(-3, 3), range(0, 36)], reason: "submesh range out of bounds")
+        assertPartitionRejects([range(0, -3), range(0, 36)], reason: "submesh range out of bounds")
+    }
+
+    /// Adjacent triangle-aligned ranges pass in any order, and zero-count ranges at triangle boundaries stay legitimate.
+    func testAdjacentRangesAndZeroCountRangesAtTriangleBoundariesPass() throws {
+        XCTAssertNoThrow(try boxWithSubmeshes([range(0, 12), range(12, 12), range(24, 12)]))
+        XCTAssertNoThrow(try boxWithSubmeshes([range(24, 12), range(0, 12), range(12, 12)]))
+        XCTAssertNoThrow(try boxWithSubmeshes([range(0, 0), range(0, 12), range(12, 24), range(36, 0)]))
+    }
 }
 
 /// Closed islands for the welded-solid controls. Every coordinate is exact in binary, so each island has a known volume.

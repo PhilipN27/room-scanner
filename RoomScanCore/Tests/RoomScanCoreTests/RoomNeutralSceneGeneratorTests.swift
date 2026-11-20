@@ -256,6 +256,68 @@ final class RoomNeutralSceneGeneratorTests: XCTestCase {
         XCTAssertEqual(tileFloor.mesh.tangents, plankFloor.mesh.tangents)
     }
 
+    // MARK: Node identity is injective across wall, opening, and fixture source IDs
+
+    /// A wall named `entry.jamb-left` hosts the door `entry`, and a wall named `fixture.a.steelBody.steel.0` stands
+    /// beside the safe `fixture.a`. Every list is given in the supplied order, which the scene initializer normalizes.
+    private func collisionScene(reversed: Bool) throws -> RoomArchitecturalScene {
+        let door = RoomWallOpeningKind.singleSwingDoor(
+            RoomDoorSpecification(
+                frame: .hollowMetal,
+                swing: RoomDoorSwing(side: .leftHand, direction: .intoRoom, arcDegrees: 90)
+            )
+        )
+        func ordered<T>(_ values: [T]) -> [T] { reversed ? Array(values.reversed()) : values }
+        let materials = try Fixtures.standardMaterials()
+            + [try Fixtures.material("mat.wall.paint", resource: "cc0.test.paint")]
+            + RoomOpeningMaterialBindings.canonicalMaterials()
+        return try Fixtures.makeScene(
+            materials: materials,
+            floorNodes: ordered([
+                try Fixtures.node("node.a", 0, 0),
+                try Fixtures.node("node.b", 96, 0),
+                try Fixtures.node("node.c", 0, 48),
+                try Fixtures.node("node.d", 96, 48)
+            ]),
+            walls: ordered([
+                try Fixtures.wall("entry.jamb-left", from: "node.a", to: "node.b"),
+                try Fixtures.wall("fixture.a.steelBody.steel.0", from: "node.c", to: "node.d")
+            ]),
+            wallOpenings: ordered([
+                try Fixtures.opening("entry", host: "entry.jamb-left", offsetInches: 12, widthInches: 36, kind: door)
+            ]),
+            fixtures: [try Fixtures.bayPlaced(.rxSafe, name: "fixture.a")]
+        )
+    }
+
+    func testDottedWallAndDoorIDsGenerateDistinctSourceLinkedNodes() throws {
+        let output = try RoomNeutralSceneGenerator.generate(try collisionScene(reversed: false))
+        let names = output.nodes.map(\.name)
+        XCTAssertEqual(Set(names).count, names.count, "node names are unique")
+        XCTAssertTrue(names.contains("wall/entry.jamb-left"), "the wall names its own source")
+        XCTAssertTrue(names.contains { $0.hasPrefix("opening/entry/") }, "the door names its own source")
+    }
+
+    func testSafeFixtureIDAndDottedWallIDGenerateDistinctSourceLinkedNodes() throws {
+        let output = try RoomNeutralSceneGenerator.generate(try collisionScene(reversed: false))
+        let names = output.nodes.map(\.name)
+        XCTAssertEqual(Set(names).count, names.count, "node names are unique")
+        XCTAssertTrue(names.contains("wall/fixture.a.steelBody.steel.0"), "the wall names its own source")
+        XCTAssertTrue(names.contains { $0.hasPrefix("fixture/fixture.a/") }, "the safe names its own source")
+    }
+
+    /// Genuinely permuted construction: the same elements in reverse order encode to the same bytes and generate the
+    /// same canonical output and digest, on repeated generation as well.
+    func testPermutedSceneConstructionGivesEqualCanonicalOutputAndDigest() throws {
+        let forward = try collisionScene(reversed: false)
+        let backward = try collisionScene(reversed: true)
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(forward), try RoomArchitecturalSceneCodec.encode(backward))
+        let first = try RoomNeutralSceneGenerator.generate(forward)
+        XCTAssertEqual(first, try RoomNeutralSceneGenerator.generate(backward))
+        XCTAssertEqual(first.digest, try RoomNeutralSceneGenerator.generate(backward).digest)
+        XCTAssertEqual(first, try RoomNeutralSceneGenerator.generate(forward), "repeated generation is identical")
+    }
+
     private func family(_ mesh: RoomNeutralSceneMesh) -> Int {
         switch mesh.kind {
         case .wall: return 0

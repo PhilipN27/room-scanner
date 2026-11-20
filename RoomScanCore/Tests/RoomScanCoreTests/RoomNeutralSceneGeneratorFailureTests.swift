@@ -105,7 +105,8 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
             kind: part.kind,
             mesh: mesh,
             submeshMaterialIDs: part.submeshMaterialIDs,
-            isClosedSolid: part.isClosedSolid
+            isClosedSolid: part.isClosedSolid,
+            nodeName: part.nodeName
         )
     }
 
@@ -380,6 +381,70 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
             submeshMaterialIDs: [try Fixtures.identifier("mat.wall.paint")],
             isClosedSolid: true
         )
+    }
+
+    // MARK: Submesh partitions, tangent frames, and material bindings are checked at output
+
+    private func box(_ name: String = "output.box") throws -> RoomNeutralMesh {
+        try RoomNeutralMeshBuilder.box(name: name, materialSlot: 0, min: SIMD3(0, 0, 0), max: SIMD3(1, 1, 1))
+    }
+
+    /// The closed box part with its single submesh replaced by `ranges`, all bound to slot 0.
+    private func partitioned(_ ranges: [(start: Int, count: Int)]) throws -> RoomNeutralScenePart {
+        mutated(try closedPart(try box())) { mesh in
+            mesh.submeshes = ranges.map { RoomNeutralSubmesh(materialSlot: 0, indexStart: $0.start, indexCount: $0.count) }
+        }
+    }
+
+    func testOutputRejectsOverlappingGappedAndUnalignedSubmeshPartitions() throws {
+        try assertOutputRejects([try partitioned([(0, 18), (0, 18)])], reason: "submeshes overlap")
+        try assertOutputRejects([try partitioned([(0, 18), (9, 18)])], reason: "submeshes overlap")
+        try assertOutputRejects([try partitioned([(0, 12), (18, 18)])], reason: "submeshes leave a gap")
+        try assertOutputRejects([try partitioned([(0, 18)])], reason: "submeshes do not cover all indices")
+        try assertOutputRejects([try partitioned([(0, 4), (4, 32)])], reason: "submesh range is not triangle aligned")
+    }
+
+    /// Unit tangent parallel to its unit normal passes the length rule but spans no bitangent.
+    func testOutputRejectsParallelUnitTangentFrame() throws {
+        let materialIDs = Set(try pharmacy().materials.map(\.id))
+        let base = try closedPart(try box())
+        try assertOutputRejects([mutated(base) { mesh in
+            let normal = mesh.normals[0]
+            mesh.tangents[0] = SIMD4(normal.x, normal.y, normal.z, 1)
+        }], reason: "tangent frame is not orthogonal to its normal")
+        XCTAssertNoThrow(try RoomNeutralSceneGenerator.assemble([base], materialIDs: materialIDs), "sharp box frames pass")
+    }
+
+    /// Every submesh needs a declared material, except the reserved ACT tee exception.
+    func testOutputRequiresDeclaredMaterialsExceptReservedTeeBindings() throws {
+        let materialIDs = Set(try pharmacy().materials.map(\.id))
+        let mesh = try box()
+        let fixtureKind = RoomNeutralScenePart.Kind.fixture(try Fixtures.identifier("fixture.a"), .steelBody)
+        let rejected: [(String, RoomNeutralScenePart.Kind)] = [
+            ("wall", .wall),
+            ("slab", .shell(.slab)),
+            ("drywall panel", .shell(.drywallPanel)),
+            ("ACT tile", .shell(.actTile)),
+            ("fixture", fixtureKind)
+        ]
+        for (label, kind) in rejected {
+            let part = RoomNeutralScenePart(kind: kind, mesh: mesh, submeshMaterialIDs: [nil], isClosedSolid: true)
+            XCTAssertThrowsError(try RoomNeutralSceneGenerator.assemble([part], materialIDs: materialIDs), label) { error in
+                XCTAssertEqual(
+                    error as? RoomNeutralSceneError,
+                    .invalidOutput(name: mesh.name, reason: "submesh has no declared material"),
+                    label
+                )
+            }
+        }
+        for kind: RoomNeutralScenePart.Kind in [.shell(.actMainTee), .shell(.actCrossTee)] {
+            let part = RoomNeutralScenePart(kind: kind, mesh: mesh, submeshMaterialIDs: [nil], isClosedSolid: true)
+            XCTAssertNoThrow(try RoomNeutralSceneGenerator.assemble([part], materialIDs: materialIDs), "\(kind) keeps its reserved nil binding")
+        }
+        let opening = RoomNeutralScenePart(kind: .opening(.jamb), mesh: mesh, submeshMaterialIDs: [nil], isClosedSolid: true)
+        XCTAssertThrowsError(try RoomNeutralSceneGenerator.assemble([opening], materialIDs: materialIDs)) { error in
+            XCTAssertEqual(error as? RoomNeutralSceneError, .openingMaterial(.unboundSubmesh(mesh: mesh.name)))
+        }
     }
 
     // MARK: Valid boundary controls beside each failure still succeed

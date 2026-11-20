@@ -60,6 +60,7 @@ public struct RoomNeutralSceneMesh: Equatable, Sendable {
 
 /// A named node that places one mesh.
 public struct RoomNeutralSceneNode: Equatable, Sendable {
+    /// Unique within the output. It names the family and source element, so distinct sources never share a name.
     public let name: String
     /// The index of the placed mesh in `RoomNeutralSceneOutput.meshes`.
     public let meshIndex: Int
@@ -108,7 +109,8 @@ public enum RoomNeutralSceneGenerator {
                     kind: .wall,
                     mesh: volume.mesh,
                     submeshMaterialIDs: volume.slotMaterialIDs.map { Optional($0) },
-                    isClosedSolid: true
+                    isClosedSolid: true,
+                    nodeName: RoomNeutralNodeName.wall(volume.wallID)
                 ))
             }
         } catch let error as RoomWallVolumeError {
@@ -122,7 +124,8 @@ public enum RoomNeutralSceneGenerator {
                     kind: .shell(component.kind),
                     mesh: component.mesh,
                     submeshMaterialIDs: Array(repeating: component.materialID, count: component.mesh.submeshes.count),
-                    isClosedSolid: component.isClosedSolid
+                    isClosedSolid: component.isClosedSolid,
+                    nodeName: RoomNeutralNodeName.shell(component.kind, meshName: component.mesh.name)
                 ))
             }
         } catch let error as RoomNeutralMeshError {
@@ -139,7 +142,12 @@ public enum RoomNeutralSceneGenerator {
                         kind: .opening(component.kind),
                         mesh: component.mesh,
                         submeshMaterialIDs: Array(repeating: materialID, count: component.mesh.submeshes.count),
-                        isClosedSolid: true
+                        isClosedSolid: true,
+                        nodeName: try RoomNeutralNodeName.sourced(
+                            "opening",
+                            source: assembly.openingID,
+                            meshName: component.mesh.name
+                        )
                     ))
                 }
             }
@@ -158,7 +166,8 @@ public enum RoomNeutralSceneGenerator {
                         kind: .fixture(fixture.id, part.component),
                         mesh: part.mesh,
                         submeshMaterialIDs: materialIDs.map { Optional($0) },
-                        isClosedSolid: true
+                        isClosedSolid: true,
+                        nodeName: try RoomNeutralNodeName.sourced("fixture", source: fixture.id, meshName: part.mesh.name)
                     ))
                 }
             }
@@ -180,7 +189,7 @@ public enum RoomNeutralSceneGenerator {
             entries.append((part, part.mesh.digest))
         }
         entries.sort { lhs, rhs in
-            (lhs.part.kind.rank, lhs.part.mesh.name, lhs.digest) < (rhs.part.kind.rank, rhs.part.mesh.name, rhs.digest)
+            (lhs.part.kind.rank, lhs.part.nodeName, lhs.digest) < (rhs.part.kind.rank, rhs.part.nodeName, rhs.digest)
         }
 
         var seen = Set<String>()
@@ -188,7 +197,7 @@ public enum RoomNeutralSceneGenerator {
         var meshes: [RoomNeutralSceneMesh] = []
         var lines: [String] = []
         for (index, entry) in entries.enumerated() {
-            let name = entry.part.mesh.name
+            let name = entry.part.nodeName
             guard seen.insert(name).inserted else {
                 throw RoomNeutralSceneError.invalidOutput(name: name, reason: "duplicate node name")
             }
@@ -224,16 +233,9 @@ public enum RoomNeutralSceneGenerator {
         }
         guard mesh.indices.count % 3 == 0 else { throw invalid("index count is not a multiple of three") }
         guard mesh.indices.allSatisfy({ Int($0) < vertexCount }) else { throw invalid("index out of range") }
-        var covered = 0
-        for submesh in mesh.submeshes {
-            guard submesh.indexStart >= 0, submesh.indexCount >= 0,
-                  submesh.indexStart + submesh.indexCount <= mesh.indices.count
-            else {
-                throw invalid("submesh range out of bounds")
-            }
-            covered += submesh.indexCount
+        if let reason = RoomNeutralSubmeshPartition.failure(mesh.submeshes, indexCount: mesh.indices.count) {
+            throw invalid(reason)
         }
-        guard covered == mesh.indices.count else { throw invalid("submeshes do not cover all indices") }
         // Finite and bounded before welding, which converts each coordinate to a fixed-point integer.
         let bound = RoomArchitecturalUnits.maximumAbsoluteMeters
         func isBounded(_ value: Double) -> Bool {
@@ -251,8 +253,11 @@ public enum RoomNeutralSceneGenerator {
         guard part.submeshMaterialIDs.count == mesh.submeshes.count else {
             throw invalid("material count differs from submesh count")
         }
-        if case .opening = part.kind, part.submeshMaterialIDs.contains(where: { $0 == nil }) {
-            throw RoomNeutralSceneError.openingMaterial(.unboundSubmesh(mesh: mesh.name))
+        if part.submeshMaterialIDs.contains(where: { $0 == nil }) {
+            if case .opening = part.kind {
+                throw RoomNeutralSceneError.openingMaterial(.unboundSubmesh(mesh: mesh.name))
+            }
+            guard allowsUnboundSubmesh(part.kind) else { throw invalid("submesh has no declared material") }
         }
         for id in part.submeshMaterialIDs {
             if let id, !materialIDs.contains(id) {
@@ -262,10 +267,15 @@ public enum RoomNeutralSceneGenerator {
         for normal in mesh.normals where abs(length(normal) - 1) > 1e-9 {
             throw invalid("normal is not unit length")
         }
-        for tangent in mesh.tangents {
+        for (normal, tangent) in zip(mesh.normals, mesh.tangents) {
             let direction = SIMD3<Double>(tangent.x, tangent.y, tangent.z)
             guard abs(length(direction) - 1) <= 1e-9, abs(abs(tangent.w) - 1) <= 1e-12 else {
                 throw invalid("tangent frame is not a unit basis")
+            }
+            // Both vectors are unit here, so a dot product near zero also makes the bitangent unit. A parallel pair
+            // passes the length rule yet spans no bitangent.
+            guard abs((normal * direction).sum()) <= 1e-9 else {
+                throw invalid("tangent frame is not orthogonal to its normal")
             }
         }
         let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
@@ -291,6 +301,15 @@ public enum RoomNeutralSceneGenerator {
 
     private static func length(_ vector: SIMD3<Double>) -> Double {
         (vector * vector).sum().squareRoot()
+    }
+
+    /// ACT tees keep their nil binding, the reserved exception until the material correction. Every other family
+    /// must bind each submesh to a declared material.
+    private static func allowsUnboundSubmesh(_ kind: RoomNeutralScenePart.Kind) -> Bool {
+        switch kind {
+        case .shell(.actMainTee), .shell(.actCrossTee): return true
+        case .wall, .shell, .opening, .fixture: return false
+        }
     }
 }
 
@@ -326,4 +345,47 @@ struct RoomNeutralScenePart {
     let mesh: RoomNeutralMesh
     let submeshMaterialIDs: [RoomArchitecturalIdentifier?]
     let isClosedSolid: Bool
+    /// The unique name of the node that places this mesh. A part built without one is named by its mesh.
+    let nodeName: String
+
+    init(
+        kind: Kind,
+        mesh: RoomNeutralMesh,
+        submeshMaterialIDs: [RoomArchitecturalIdentifier?],
+        isClosedSolid: Bool,
+        nodeName: String? = nil
+    ) {
+        self.kind = kind
+        self.mesh = mesh
+        self.submeshMaterialIDs = submeshMaterialIDs
+        self.isClosedSolid = isClosedSolid
+        self.nodeName = nodeName ?? mesh.name
+    }
+}
+
+/// Node names key each part by its family and source element. Identifiers never contain "/", so the family and the
+/// source separate unambiguously, and distinct sources cannot produce one name. Mesh names are not changed.
+enum RoomNeutralNodeName {
+    /// A wall is its own source, and its mesh is named by its identifier.
+    static func wall(_ id: RoomArchitecturalIdentifier) -> String {
+        "wall/\(id.rawValue)"
+    }
+
+    /// A shell component is keyed by its kind, then by its mesh name, which begins with the element identifier.
+    static func shell(_ kind: RoomArchitecturalShellComponentKind, meshName: String) -> String {
+        "shell/\(kind.rawValue)/\(meshName)"
+    }
+
+    /// A component of an opening or fixture. Its mesh name starts with the source identifier and a dot, so the node
+    /// keeps the component's own name after that prefix.
+    static func sourced(_ family: String, source: RoomArchitecturalIdentifier, meshName: String) throws -> String {
+        let prefix = "\(source.rawValue)."
+        guard meshName.hasPrefix(prefix) else {
+            throw RoomNeutralSceneError.invalidOutput(
+                name: meshName,
+                reason: "mesh name does not start with its source"
+            )
+        }
+        return "\(family)/\(source.rawValue)/\(meshName.dropFirst(prefix.count))"
+    }
 }

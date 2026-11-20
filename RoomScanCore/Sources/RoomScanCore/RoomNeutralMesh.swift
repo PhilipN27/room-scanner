@@ -56,16 +56,8 @@ public struct RoomNeutralMesh: Equatable, Sendable {
         guard indices.allSatisfy({ Int($0) < vertexCount }) else {
             throw RoomNeutralMeshError.invalidMesh(name: name, reason: "index out of range")
         }
-        var covered = 0
-        for submesh in submeshes {
-            guard submesh.indexStart >= 0, submesh.indexCount >= 0,
-                  submesh.indexStart + submesh.indexCount <= indices.count else {
-                throw RoomNeutralMeshError.invalidMesh(name: name, reason: "submesh range out of bounds")
-            }
-            covered += submesh.indexCount
-        }
-        guard covered == indices.count else {
-            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "submeshes do not cover all indices")
+        if let reason = RoomNeutralSubmeshPartition.failure(submeshes, indexCount: indices.count) {
+            throw RoomNeutralMeshError.invalidMesh(name: name, reason: reason)
         }
         self.name = name
         self.positions = positions
@@ -271,6 +263,31 @@ public enum RoomNeutralMeshValidator {
             Exact.difference(Exact.product(ax, by), Exact.product(ay, bx))
         ]
         return components.allSatisfy { Exact.sign($0) == 0 }
+    }
+}
+
+/// The partition rule for submesh ranges: they tile the index buffer exactly, each on triangle boundaries.
+enum RoomNeutralSubmeshPartition {
+    /// The first rule the ranges break, or nil when they partition `indexCount` indices exactly. Each range is
+    /// bounds-checked before any sum, so no input overflows. A zero-count range covers no index, so it stays legal.
+    static func failure(_ submeshes: [RoomNeutralSubmesh], indexCount: Int) -> String? {
+        for submesh in submeshes {
+            guard submesh.indexStart >= 0, submesh.indexCount >= 0,
+                  submesh.indexCount <= indexCount, submesh.indexStart <= indexCount - submesh.indexCount
+            else {
+                return "submesh range out of bounds"
+            }
+            guard submesh.indexStart % 3 == 0, submesh.indexCount % 3 == 0 else {
+                return "submesh range is not triangle aligned"
+            }
+        }
+        var cursor = 0
+        for submesh in submeshes.filter({ $0.indexCount > 0 }).sorted(by: { $0.indexStart < $1.indexStart }) {
+            if submesh.indexStart < cursor { return "submeshes overlap" }
+            if submesh.indexStart > cursor { return "submeshes leave a gap" }
+            cursor += submesh.indexCount
+        }
+        return cursor == indexCount ? nil : "submeshes do not cover all indices"
     }
 }
 
