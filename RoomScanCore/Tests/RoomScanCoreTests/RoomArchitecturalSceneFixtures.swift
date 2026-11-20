@@ -140,6 +140,27 @@ enum RoomArchitecturalSceneFixtures {
 
     /// A scene containing only the supplied elements. The standard material table is included
     /// unless the caller supplies its own.
+    /// The same scene with a different palette. Every other collection is copied unchanged.
+    static func withMaterials(_ scene: RoomArchitecturalScene, _ materials: [RoomPBRMaterial]) throws -> RoomArchitecturalScene {
+        try RoomArchitecturalScene(
+            sceneID: scene.sceneID,
+            planning: scene.planning,
+            materials: materials,
+            floorNodes: scene.floorNodes,
+            walls: scene.walls,
+            wallOpenings: scene.wallOpenings,
+            slabs: scene.slabs,
+            ceilings: scene.ceilings,
+            soffits: scene.soffits,
+            columns: scene.columns,
+            chases: scene.chases,
+            underlays: scene.underlays,
+            fixtures: scene.fixtures,
+            lightingRig: scene.lightingRig,
+            savedCameras: scene.savedCameras
+        )
+    }
+
     static func makeScene(
         planning: RoomArchitecturalPlanningMetadata? = nil,
         materials: [RoomPBRMaterial]? = nil,
@@ -215,7 +236,7 @@ enum RoomArchitecturalSceneFixtures {
             material(act, resource: "cc0.ceiling.act-tile"),
             material(drywall, resource: "cc0.ceiling.drywall"),
             material(steel, resource: "cc0.metal.painted-steel")
-        ] + RoomOpeningMaterialBindings.canonicalMaterials()
+        ] + RoomArchitecturalMaterialCompatibility.canonicalMaterials()
 
         let nodes = try [
             node("node.nw", 0, 0),

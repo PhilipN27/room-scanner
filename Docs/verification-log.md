@@ -7949,8 +7949,7 @@ Limits:
 - Evidence tier: macOS host Swift package XCTest (debug). This is not Simulator or physical-device evidence. No app code changed, so no unsigned iOS build was run.
 - Clearance is shown with sampled occupancy probes checked against an independent oracle. Per-solid manifold success is not used as clearance evidence.
 - A casing member that overhangs a nominal wall end still fails with `memberDoesNotFit`, as the existing failure tests require. Corner reach is handled by the resolved miter face.
-- Other findings from the M2 reviews (ACT tile and tee material bindings, storefront mullion overlap, opening metadata in the integrated result, and finish selection) are outside this feature.ENTRYEND
-echo "APPEND_EXIT=$?"; grep -n "^## " "/Users/philipnora/room-scanner/room-scanner-archviz-mission/Docs/verification-log.md" | tail -3; git -C "/Users/philipnora/room-scanner/room-scanner-archviz-mission" diff --check; echo "DIFF_CHECK_EXIT=$?"
+- Other findings from the M2 reviews (ACT tile and tee material bindings, storefront mullion overlap, opening metadata in the integrated result, and finish selection) are outside this feature.
 
 ## 2026-11-20, ArchViz Milestone 2 M2-B09 standalone swing validation fix (`m2-opening-standalone-parameter-validation-fix`)
 
@@ -7988,3 +7987,56 @@ Limits:
 - Evidence tier: macOS host Swift package XCTest (debug) and the static scaffold verifier. No app target changed, so no unsigned iOS build and no Simulator run were made.
 - The arc rule still lives in two validators, standalone and scene. Both now read one constant, but they remain separate checks.
 - The previous entry's tail ends with a stray shell fragment (`ENTRYEND` and an `echo "APPEND_EXIT=..."` line) from an earlier faulty append. It is committed history, so it was not rewritten. This entry sits after it.
+
+## 2026-11-20, ArchViz Milestone 2 material resolution and v1 compatibility fix (`m2-material-resolution-and-v1-compatibility-fix`)
+
+This entry records the M2-B07 and M2-B10 correction and the cleanup of the stray M2-B08 shell fragment. Earlier entries are unchanged.
+
+Defects. ACT main and cross tees drew no declared material (a nil binding), so they never drew a brushed-aluminum grid record. Opening finishes were bound by slot alone: frosted and security panes drew clear glass, wood door jambs and headers drew the metal frame record, and hollow-metal leaves drew the wood door record. A scene-bearing V1 palette without the opening records was rejected at generation, so prior and custom palettes could not generate.
+
+Change:
+
+- `RoomCeilingGridMaterials.swift` (new): `RoomCeilingGridMaterialBinding` names the canonical record `mat.ceiling.grid`, brushed aluminum on `builtin.metal.frame`. A nil or undeclared identifier throws `RoomCeilingGridMaterialError`.
+- `RoomArchitecturalACTGrid.swift`: tiles keep the ceiling's material. Every main and cross tee draws the grid record.
+- `RoomNeutralSceneGenerator.swift`: the grid identifier is resolved before any shell component is built, so a bad grid fails as `RoomNeutralSceneError.ceilingGrid` with no output. The nil-submesh exemption for tees is removed. Any submesh without a declared material is rejected.
+- `RoomArchitecturalOpeningAssemblies.swift`, `RoomArchitecturalOpeningMembers.swift`, `RoomArchitecturalOpeningMaterials.swift`: four new slots (`woodFrame`, `metalLeaf`, `frostedGlazing`, `securityGlazing`) and records `mat.opening.frame.wood`, `mat.opening.leaf.metal`, `mat.opening.glass.frosted`, and `mat.opening.glass.security`. Door jambs and headers follow the frame (hollow metal, wood, or glass). Leaves follow the leaf (hollow metal, wood, or glass). Panes follow their glazing finish. A glass-frame door leaf, and its jambs and header, draw clear glazing. Security laminate reuses the clear glass resource with a laminate tint and 0.9 transmission, because no security resource is bundled.
+- `RoomArchitecturalMaterialCompatibility.swift` (new): `effectiveMaterials(for:)` returns the scene's records plus each canonical record whose identifier the scene does not declare. Generation resolves against that set. A declared record under a canonical identifier wins. The stored scene value and its encoded bytes are not changed, so committed revisions stay byte-identical. A scene-free document still produces empty output.
+- `RoomArchitecturalRoomFactory.swift`: the factory palette declares the opening and grid records.
+
+Tests:
+
+- New `RoomNeutralSceneGridMaterialTests.swift` (5 methods) covers grid record identity, tees bound to the grid while tiles keep the tile record, typed nil, undeclared, and malformed grid failures with no output, material-only grid rebinding, and a predating palette that resolves tees to the default.
+- New `RoomArchitecturalMaterialCompatibilityTests.swift` (5 methods) covers committed bytes and digest kept through generation, generation equal to the declared-palette output with no undeclared identifier, scene-free empty output, authored records winning over defaults, and a malformed explicit opening mapping still failing typed.
+- Updated `RoomNeutralSceneOpeningMaterialTests.swift`: canonical table, per-slot finishes, typed missing, nil, and unknown bindings for each slot, the O04 custom V1 palette as a positive regression, and material-only rebinding.
+- Updated `RoomArchitecturalOpeningAssemblyTests.swift` (slot expectations and `testEachGlazingFinishDrawsItsOwnPaneSlot`), `RoomNeutralSceneGeneratorFailureTests.swift` (a nil tee is now rejected), `RoomArchitecturalSceneTests.swift` (pharmacy palette count 17), and `RoomArchitecturalSceneFixtures.swift` (a `withMaterials` helper, and the pharmacy palette declares the factory's canonical records).
+- Updated `RoomScanStudio/RoomScanStudioTests/ArchVizResourceLibraryTests.swift` to add `builtin.glass.frosted`.
+
+Docs cleanup. Line 7952 of this file ended with a stray `ENTRYEND` token, and line 7953 was a stray shell fragment (`echo "APPEND_EXIT=$?"; grep ...; git ... diff --check; echo "DIFF_CHECK_EXIT=$?"`) left by an earlier faulty append to the M2-B08 section. This change removes the token and deletes the fragment line. The sentence before them is unchanged. No other line changed. The M2-B09 entry's note about that fragment is historical and remains.
+
+Commands and results (logs are under `room-scanner-archviz-readiness/m2-material-resolution-fix/`, outside the repository):
+
+- Red, before production edits: `swift test --filter 'RoomNeutralSceneGridMaterialTests|RoomArchitecturalMaterialCompatibilityTests|RoomNeutralSceneOpeningMaterialTests|RoomArchitecturalOpeningAssemblyTests|RoomNeutralSceneGeneratorFailureTests'`: "Executed 58 tests, with 68 failures (17 unexpected)" (`red-focused.log`).
+- Green, same filter: "Executed 58 tests, with 0 failures (0 unexpected)" (`green-focused-2.log`).
+- Focused, ten classes after the fixture correction (adds `RoomArchitecturalSceneTests`, `RoomNeutralSceneGeneratorTests`, `RoomWallGeometryBudgetTests`, `RoomArchitecturalWallJoinRegressionTests`, and `RoomArchitecturalWallVolumeTests`): "Executed 141 tests, with 0 failures (0 unexpected)", exit 0 (`focused-after-fixture-fix.log`).
+- First unfiltered `swift test`: "Executed 1462 tests, with 82 failures (1 unexpected)" in three test cases. `RoomArchitecturalSceneTests.testPharmacyBayRoundTripsEveryElementFamilyAndReencodesIdentically` expected a 12-record palette and got 16. `RoomNeutralSceneGeneratorTests.testMaterialReferencesResolveToSceneMaterials` and `testShuffledPartOrderCannotChangeOutputOrDigest` failed because the pharmacy fixture omitted the grid record. The fixture now declares the factory's canonical records, and the predating-palette test builds its predating scene explicitly (`swift-test-unfiltered.log`).
+- Unfiltered `swift test` after the fix: "Executed 1462 tests, with 0 failures (0 unexpected) in 1230.125 seconds", exit 0 (`swift-test-unfiltered-final.log`).
+- Mutation controls, run against the final tree. Each mutation is one line in a production file. Each one runs a filtered `swift test`, then restores the file from a saved copy and compares it with `cmp`.
+  - Slot: frosted and security panes map to `.glazing` in `RoomArchitecturalOpeningMembers.swift`. Exit 1, "Executed 58 tests, with 13 failures". Matching controls include `testEachGlazingFinishDrawsItsOwnPaneSlot`, `testEachSlotFailsWithTypedMissingNilAndUnknownBindings`, `testOpeningFinishesFollowEachAssembliesAuthoredSemantics`, and `testRxPassThroughHasGlazingSillHeaderAndLedge`.
+  - Nil tee: tee records bound to `nil` in `RoomArchitecturalACTGrid.swift`. Exit 1, "Executed 58 tests, with 11 failures". Matching controls include `testACTTeesDrawTheDeclaredGridRecordDistinctFromTheTile`, `testMaterialOnlyGridRebindingChangesOnlyTheTeeBindings`, and `testPaletteWithoutGridRecordResolvesTeesToTheDeclaredDefault`.
+  - Palette rejection: any palette that needs a default throws, in `RoomArchitecturalMaterialCompatibility.swift`. Exit 1, "Executed 58 tests, with 18 failures (5 unexpected)". Matching controls include `testCustomV1PaletteWithoutOpeningRecordsResolvesToDeclaredDefaults`, `testPredatingDocumentKeepsItsCommittedBytesAcrossGeneration`, and `testPaletteWithoutGridRecordResolvesTeesToTheDeclaredDefault`.
+  - Restore: `cmp` matched for all three files. SHA-256 before and after matched for `RoomArchitecturalOpeningMembers.swift` (`b56f58c2...`), `RoomArchitecturalACTGrid.swift` (`d5114e90...`), and `RoomArchitecturalMaterialCompatibility.swift` (`9e5c4b1a...`) (`fixed-sha256.txt`, `restored-sha256.txt`).
+  - An earlier mutation run, made before the fixture correction, gave the same slot and nil-tee counts and 56 failures for the palette mutation (`run1-before-fixture-fix/`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed".
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, "Ran 166 tests", "OK".
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, "0 findings".
+- `git diff --check`: exit 0.
+- Unsigned iOS build: `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath <external> CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: "BUILD SUCCEEDED" (`unsigned-build.log`).
+- App test on the discovered iPhone Simulator (iOS 26.3): `xcodebuild ... -only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests ... test`: "Executed 13 tests, with 0 failures (0 unexpected)" and "TEST SUCCEEDED" (`archviz-resource-iphone-test.log`).
+
+Limits:
+
+- Evidence tier: macOS host Swift package XCTest (debug), a generic iOS unsigned build, and one iPhone Simulator run of `ArchVizResourceLibraryTests`. The full RoomScanStudio scheme on iPhone and iPad Simulators, the Slice 6 artifact inspector, and any UI check were not run.
+- Compatibility defaults are derived, not stored. Generation resolves against the stored records plus the canonical defaults for absent identifiers. Code that reads material IDs from `scene.materials` alone will not find the grid or opening defaults for a predating document. No such consumer exists in the current Core or app code. A later authoring path that persists the defaults needs its own revision and tests.
+- Storefront and window frame members still draw the hollow-metal frame record. No separate aluminum frame record is bundled.
+- Security laminate uses the clear glass resource with a tint, not a dedicated resource.
+- Texture repeats and UV scales are unchanged. They belong to `m2-resource-scale-calibration-fix`.

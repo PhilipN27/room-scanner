@@ -40,6 +40,7 @@ final class ArchVizResourceLibraryTests: XCTestCase {
         "builtin.wood.door",
         "builtin.wood.trim",
         "builtin.glass.clear",
+        "builtin.glass.frosted",
         "builtin.laminate.counter",
     ]
 

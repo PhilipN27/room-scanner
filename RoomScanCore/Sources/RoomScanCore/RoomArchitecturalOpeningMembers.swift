@@ -190,6 +190,35 @@ enum RoomOpeningFamilyBuilder {
         }
     }
 
+    /// The slot of a door's jambs and header. Hollow metal takes the metal frame, wood takes the wood frame, and a glass
+    /// frame takes clear glass. A storefront never has a door profile, so it never reaches this helper.
+    private static func doorFrameSlot(_ frame: RoomOpeningFrame) -> RoomOpeningMaterialSlot {
+        switch frame {
+        case .hollowMetal, .aluminumStorefront: return .frame
+        case .wood: return .woodFrame
+        case .glass: return .glazing
+        }
+    }
+
+    /// The slot of a door leaf. Hollow metal takes the metal leaf, wood takes the wood leaf, and a glass-frame leaf
+    /// takes clear glass.
+    private static func doorLeafSlot(_ frame: RoomOpeningFrame) -> RoomOpeningMaterialSlot {
+        switch frame {
+        case .hollowMetal: return .metalLeaf
+        case .wood, .aluminumStorefront: return .leaf
+        case .glass: return .glazing
+        }
+    }
+
+    /// The slot of a pane. Each glazing finish keeps its own record, so clear, frosted, and security glass never share one.
+    private static func paneSlot(_ glazing: RoomOpeningGlazing) -> RoomOpeningMaterialSlot {
+        switch glazing {
+        case .clear: return .glazing
+        case .frosted: return .frostedGlazing
+        case .security: return .securityGlazing
+        }
+    }
+
     /// A jamb pair, a head, and one or two closed leaves. A glass-frame leaf draws the glazing slot.
     private static func door(
         _ spec: RoomDoorSpecification,
@@ -217,22 +246,23 @@ enum RoomOpeningFamilyBuilder {
         let gap = RoomOpeningProfile.leafClearanceMeters
         let leafBottom = x.sill + RoomOpeningProfile.leafUndercutMeters
         let leafTop = x.head - jamb - gap
-        let leafSlot: RoomOpeningMaterialSlot = spec.frame == .glass ? .glazing : .leaf
+        let frameSlot = doorFrameSlot(spec.frame)
+        let leafSlot = doorLeafSlot(spec.frame)
         let spans: [(Double, Double)] = isDouble
             ? [(clearLow + gap, middle - gap), (middle + gap, clearHigh - gap)]
             : [(clearLow + gap, clearHigh - gap)]
 
         var members = [
             try x.member(
-                "jamb-left", .jamb, .frame,
+                "jamb-left", .jamb, frameSlot,
                 RoomOpeningBox(u0: x.u0, u1: x.u0 + jamb, h0: x.sill, h1: x.head, depth: x.thickness)
             ),
             try x.member(
-                "jamb-right", .jamb, .frame,
+                "jamb-right", .jamb, frameSlot,
                 RoomOpeningBox(u0: x.u1 - jamb, u1: x.u1, h0: x.sill, h1: x.head, depth: x.thickness)
             ),
             try x.member(
-                "header", .header, .frame,
+                "header", .header, frameSlot,
                 RoomOpeningBox(u0: clearLow, u1: clearHigh, h0: x.head - jamb, h1: x.head, depth: x.thickness)
             )
         ]
@@ -353,7 +383,7 @@ enum RoomOpeningFamilyBuilder {
             let suffix = row.label.isEmpty ? "" : "-\(row.label)"
             for bay in 0..<bays {
                 let box = RoomOpeningBox(u0: bayLeft(bay), u1: bayRight(bay), h0: row.bottom, h1: row.top, depth: thickness)
-                members.append(try x.member("pane\(suffix)-\(bay + 1)", .glazing, .glazing, box))
+                members.append(try x.member("pane\(suffix)-\(bay + 1)", .glazing, paneSlot(spec.glazing), box))
             }
         }
         return RoomOpeningDraft(
@@ -419,7 +449,7 @@ enum RoomOpeningFamilyBuilder {
             h1: x.head - member,
             depth: RoomOpeningProfile.glassThicknessMeters(glazing)
         )
-        members.append(try x.member("glazing", .glazing, .glazing, pane))
+        members.append(try x.member("glazing", .glazing, paneSlot(glazing), pane))
         return RoomOpeningDraft(
             family: family,
             swing: nil,

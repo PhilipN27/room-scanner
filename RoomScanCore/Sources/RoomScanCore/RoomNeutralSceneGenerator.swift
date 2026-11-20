@@ -10,6 +10,8 @@ public enum RoomNeutralSceneError: Error, Equatable, Sendable {
     case openings(RoomOpeningAssemblyError)
     /// An opening component has no declared scene material. The underlying error names the slot or mesh.
     case openingMaterial(RoomOpeningMaterialError)
+    /// The ACT tee grid has no declared brushed-aluminum material. The underlying error names the identifier.
+    case ceilingGrid(RoomCeilingGridMaterialError)
     /// A placed pharmacy fixture failed to generate. The underlying error names the fixture part or slot.
     case fixtures(RoomPharmacyAssemblyError)
     /// A generated mesh failed output validation before anything was returned.
@@ -52,7 +54,7 @@ public struct RoomNeutralTransform: Equatable, Sendable {
 public struct RoomNeutralSceneMesh: Equatable, Sendable {
     public let kind: RoomNeutralSceneMeshKind
     public let mesh: RoomNeutralMesh
-    /// The scene material of each submesh, in submesh order. Validation rejects a nil opening submesh.
+    /// The scene material of each submesh, in submesh order. Validation rejects a nil submesh of any family.
     public let submeshMaterialIDs: [RoomArchitecturalIdentifier?]
     /// True when the mesh must pass the closed-solid rules. An open surface, such as an exposed plenum, does not.
     public let isClosedSolid: Bool
@@ -82,27 +84,42 @@ public struct RoomNeutralSceneOutput: Equatable, Sendable {
 /// on element family and identifier, never on input order or dictionary iteration.
 public enum RoomNeutralSceneGenerator {
     /// Generates the scene. `openingMaterials` binds each opening slot to a declared scene material, and
-    /// defaults to the canonical table. `faults` may return a typed error to stop a stage before it runs,
-    /// which lets tests inject failures at each stage.
+    /// `gridMaterial` binds the ACT tees. Both default to the canonical tables. The declared materials are the
+    /// scene's records plus the canonical records it omits, as `RoomArchitecturalMaterialCompatibility` derives them.
+    /// `faults` may return a typed error to stop a stage before it runs, which lets tests inject failures at each stage.
     public static func generate(
         _ scene: RoomArchitecturalScene,
         openingMaterials: RoomOpeningMaterialBindings = .canonical,
+        gridMaterial: RoomCeilingGridMaterialBinding = .canonical,
         resources: RoomGeometryResources = .standard,
         faults: (RoomNeutralSceneStage) -> RoomNeutralSceneError? = { _ in nil }
     ) throws -> RoomNeutralSceneOutput {
-        let parts = try collectParts(scene, openingMaterials: openingMaterials, resources: resources, faults: faults)
+        let parts = try collectParts(
+            scene,
+            openingMaterials: openingMaterials,
+            gridMaterial: gridMaterial,
+            resources: resources,
+            faults: faults
+        )
         try stage(.validation, faults)
-        return try assemble(parts, materialIDs: Set(scene.materials.map(\.id)))
+        return try assemble(parts, materialIDs: declaredMaterialIDs(scene))
+    }
+
+    /// The identifiers that generation may bind: the scene's records and the canonical records it omits.
+    static func declaredMaterialIDs(_ scene: RoomArchitecturalScene) throws -> Set<RoomArchitecturalIdentifier> {
+        Set(try RoomArchitecturalMaterialCompatibility.effectiveMaterials(for: scene).map(\.id))
     }
 
     /// Builds every family's parts for the scene in build order, before ordering and validation.
     static func collectParts(
         _ scene: RoomArchitecturalScene,
         openingMaterials: RoomOpeningMaterialBindings = .canonical,
+        gridMaterial: RoomCeilingGridMaterialBinding = .canonical,
         resources: RoomGeometryResources = .standard,
         faults: (RoomNeutralSceneStage) -> RoomNeutralSceneError?
     ) throws -> [RoomNeutralScenePart] {
         var parts: [RoomNeutralScenePart] = []
+        let declared = try declaredMaterialIDs(scene)
 
         try stage(.walls, faults)
         do {
@@ -120,8 +137,15 @@ public enum RoomNeutralSceneGenerator {
         }
 
         try stage(.shell, faults)
+        // The grid identifier must name a declared record before any shell component is built, so no tee draws an undeclared record.
+        let gridID: RoomArchitecturalIdentifier
         do {
-            for component in try RoomArchitecturalShellMeshes.components(for: scene) {
+            gridID = try gridMaterial.materialID(declared: declared)
+        } catch let error as RoomCeilingGridMaterialError {
+            throw RoomNeutralSceneError.ceilingGrid(error)
+        }
+        do {
+            for component in try RoomArchitecturalShellMeshes.components(for: scene, gridMaterialID: gridID) {
                 parts.append(RoomNeutralScenePart(
                     kind: .shell(component.kind),
                     mesh: component.mesh,
@@ -135,7 +159,6 @@ public enum RoomNeutralSceneGenerator {
         }
 
         try stage(.openings, faults)
-        let declared = Set(scene.materials.map(\.id))
         do {
             for assembly in try RoomOpeningAssemblies.assemblies(for: scene) {
                 for component in assembly.components {
@@ -259,7 +282,7 @@ public enum RoomNeutralSceneGenerator {
             if case .opening = part.kind {
                 throw RoomNeutralSceneError.openingMaterial(.unboundSubmesh(mesh: mesh.name))
             }
-            guard allowsUnboundSubmesh(part.kind) else { throw invalid("submesh has no declared material") }
+            throw invalid("submesh has no declared material")
         }
         for id in part.submeshMaterialIDs {
             if let id, !materialIDs.contains(id) {
@@ -303,15 +326,6 @@ public enum RoomNeutralSceneGenerator {
 
     private static func length(_ vector: SIMD3<Double>) -> Double {
         (vector * vector).sum().squareRoot()
-    }
-
-    /// ACT tees keep their nil binding, the reserved exception until the material correction. Every other family
-    /// must bind each submesh to a declared material.
-    private static func allowsUnboundSubmesh(_ kind: RoomNeutralScenePart.Kind) -> Bool {
-        switch kind {
-        case .shell(.actMainTee), .shell(.actCrossTee): return true
-        case .wall, .shell, .opening, .fixture: return false
-        }
     }
 }
 

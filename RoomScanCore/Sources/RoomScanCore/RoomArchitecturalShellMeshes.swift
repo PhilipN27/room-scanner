@@ -16,12 +16,21 @@ public enum RoomArchitecturalShellMeshes {
     /// Every shell component of a scene. Families come in this order: slabs, ceilings, soffits, columns,
     /// chases, then cove bases along each wall. Within a family, the scene's sorted identifiers apply.
     public static func components(for scene: RoomArchitecturalScene) throws -> [RoomArchitecturalShellComponent] {
+        try components(for: scene, gridMaterialID: RoomCeilingGridMaterialBinding.canonicalMaterialID())
+    }
+
+    /// Every shell component of a scene, with each ACT tee bound to `gridMaterialID`. The generator resolves that
+    /// identifier against the declared materials before it calls this, so an undeclared grid never reaches a mesh.
+    static func components(
+        for scene: RoomArchitecturalScene,
+        gridMaterialID: RoomArchitecturalIdentifier
+    ) throws -> [RoomArchitecturalShellComponent] {
         var result: [RoomArchitecturalShellComponent] = []
         for element in scene.slabs {
             result += try slab(element)
         }
         for element in scene.ceilings {
-            result += try ceiling(element)
+            result += try ceiling(element, gridMaterialID: gridMaterialID)
         }
         for element in scene.soffits {
             result += try soffit(element)
@@ -53,6 +62,17 @@ public enum RoomArchitecturalShellMeshes {
 
     /// A ceiling plane. Drywall and ACT surfaces sit above it, and an exposed plenum is an open face on it.
     public static func ceiling(_ ceiling: RoomArchitecturalCeiling) throws -> [RoomArchitecturalShellComponent] {
+        try RoomArchitecturalShellMeshes.ceiling(
+            ceiling,
+            gridMaterialID: RoomCeilingGridMaterialBinding.canonicalMaterialID()
+        )
+    }
+
+    /// A ceiling plane whose ACT tees draw `gridMaterialID`. Tiles and other surfaces keep their own material.
+    static func ceiling(
+        _ ceiling: RoomArchitecturalCeiling,
+        gridMaterialID: RoomArchitecturalIdentifier
+    ) throws -> [RoomArchitecturalShellComponent] {
         let name = ceiling.id.rawValue
         try requireFinite([ceiling.elevationMeters], name: name)
         switch ceiling.variant {
@@ -75,9 +95,9 @@ public enum RoomArchitecturalShellMeshes {
             )
             return [makeComponent(.exposedPlenum, mesh, ceiling.materialID, closed: false)]
         case .actTwoByFour:
-            return try actCeiling(ceiling, expected: .twoByFour, name: name)
+            return try actCeiling(ceiling, expected: .twoByFour, name: name, gridMaterialID: gridMaterialID)
         case .actTwoByTwo:
-            return try actCeiling(ceiling, expected: .twoByTwo, name: name)
+            return try actCeiling(ceiling, expected: .twoByTwo, name: name, gridMaterialID: gridMaterialID)
         }
     }
 
@@ -231,12 +251,13 @@ public enum RoomArchitecturalShellMeshes {
     private static func actCeiling(
         _ ceiling: RoomArchitecturalCeiling,
         expected: RoomArchitecturalCeilingGridPitch,
-        name: String
+        name: String,
+        gridMaterialID: RoomArchitecturalIdentifier
     ) throws -> [RoomArchitecturalShellComponent] {
         guard ceiling.gridPitch == expected else {
             throw RoomNeutralMeshError.invalidMesh(name: name, reason: "ACT ceiling requires its exact grid pitch")
         }
-        return try RoomArchitecturalACTGrid.components(for: ceiling, pitch: expected)
+        return try RoomArchitecturalACTGrid.components(for: ceiling, pitch: expected, gridMaterialID: gridMaterialID)
     }
 
     private static func requireNoGridPitch(_ ceiling: RoomArchitecturalCeiling, name: String) throws {

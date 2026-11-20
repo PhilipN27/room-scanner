@@ -456,8 +456,8 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
         XCTAssertNoThrow(try RoomNeutralSceneGenerator.assemble([base], materialIDs: materialIDs), "sharp box frames pass")
     }
 
-    /// Every submesh needs a declared material, except the reserved ACT tee exception.
-    func testOutputRequiresDeclaredMaterialsExceptReservedTeeBindings() throws {
+    /// Every submesh needs a declared material. ACT tees have no exception: they draw the declared grid record.
+    func testOutputRequiresDeclaredMaterialsForEverySubmesh() throws {
         let materialIDs = Set(try pharmacy().materials.map(\.id))
         let mesh = try box()
         let fixtureKind = RoomNeutralScenePart.Kind.fixture(try Fixtures.identifier("fixture.a"), .steelBody)
@@ -466,6 +466,8 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
             ("slab", .shell(.slab)),
             ("drywall panel", .shell(.drywallPanel)),
             ("ACT tile", .shell(.actTile)),
+            ("ACT main tee", .shell(.actMainTee)),
+            ("ACT cross tee", .shell(.actCrossTee)),
             ("fixture", fixtureKind)
         ]
         for (label, kind) in rejected {
@@ -477,10 +479,6 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
                     label
                 )
             }
-        }
-        for kind: RoomNeutralScenePart.Kind in [.shell(.actMainTee), .shell(.actCrossTee)] {
-            let part = RoomNeutralScenePart(kind: kind, mesh: mesh, submeshMaterialIDs: [nil], isClosedSolid: true)
-            XCTAssertNoThrow(try RoomNeutralSceneGenerator.assemble([part], materialIDs: materialIDs), "\(kind) keeps its reserved nil binding")
         }
         let opening = RoomNeutralScenePart(kind: .opening(.jamb), mesh: mesh, submeshMaterialIDs: [nil], isClosedSolid: true)
         XCTAssertThrowsError(try RoomNeutralSceneGenerator.assemble([opening], materialIDs: materialIDs)) { error in

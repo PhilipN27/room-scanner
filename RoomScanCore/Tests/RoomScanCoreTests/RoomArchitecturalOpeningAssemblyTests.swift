@@ -179,7 +179,7 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertNil(assembly.glazing)
         XCTAssertNil(assembly.passThroughRole)
         XCTAssertEqual(kinds(assembly), [.jamb, .jamb, .header, .leaf])
-        XCTAssertEqual(slots(assembly), [.frame, .frame, .frame, .leaf])
+        XCTAssertEqual(slots(assembly), [.frame, .frame, .frame, .metalLeaf])
 
         // Jambs are 2 in wide on each side of the 36 in opening, and run from the floor to the 84 in head.
         assertExtent(try component(assembly, "jamb-left").mesh, x: (24, 26), y: (0, 84), z: (-3, 3))
@@ -197,6 +197,7 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertEqual(assembly.swing, swing(.doubleLeaf))
         XCTAssertEqual(assembly.frame, .wood)
         XCTAssertEqual(kinds(assembly), [.jamb, .jamb, .header, .leaf, .leaf])
+        XCTAssertEqual(slots(assembly), [.woodFrame, .woodFrame, .woodFrame, .leaf, .leaf])
         // Wood jambs are 2-1/2 in wide, so the clear opening runs from 26.5 to 69.5 in around center 48.
         assertExtent(try component(assembly, "jamb-left").mesh, x: (24, 26.5), y: (0, 84), z: (-3, 3))
         assertExtent(try component(assembly, "leaf-1").mesh, x: (26.625, 47.875), y: (0.5, 81.375), z: (-0.875, 0.875))
@@ -208,6 +209,7 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         let assembly = try only([opening("door.glass", kind: door(.glass))])
         XCTAssertEqual(assembly.frame, .glass)
         XCTAssertEqual(try component(assembly, "leaf-1").materialSlot, .glazing)
+        XCTAssertEqual(try component(assembly, "jamb-left").materialSlot, .glazing, "glass fins draw clear glass")
         // A 1 in glass-frame jamb is narrower than the hollow-metal jamb.
         assertExtent(try component(assembly, "jamb-left").mesh, x: (24, 25), y: (0, 84), z: (-3, 3))
     }
@@ -298,6 +300,25 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertEqual(clear.components(of: .glazing).count, security.components(of: .glazing).count)
     }
 
+    /// Each glazing finish draws its own pane slot in storefronts and windows, so no two finishes share a record.
+    func testEachGlazingFinishDrawsItsOwnPaneSlot() throws {
+        let finishes: [(RoomOpeningGlazing, RoomOpeningMaterialSlot)] = [
+            (.clear, .glazing),
+            (.frosted, .frostedGlazing),
+            (.security, .securityGlazing)
+        ]
+        for (glazing, slot) in finishes {
+            let store = try only([opening("store.main", width: 120, head: 90, kind: storefront(glazing: glazing))])
+            let storePanes = store.components(of: .glazing)
+            XCTAssertFalse(storePanes.isEmpty, "storefront \(glazing) has panes")
+            XCTAssertEqual(storePanes.map(\.materialSlot), Array(repeating: slot, count: storePanes.count), "storefront \(glazing)")
+            let window = try only([
+                opening("rx.pickup", width: 36, sill: 36, head: 72, ledge: 12, kind: passThrough(.pickUp, glazing: glazing))
+            ])
+            XCTAssertEqual(window.components(of: .glazing).map(\.materialSlot), [slot], "pass-through \(glazing)")
+        }
+    }
+
     // MARK: Pass-throughs and drive-thru windows
 
     func testRxPassThroughHasGlazingSillHeaderAndLedge() throws {
@@ -308,7 +329,7 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertNil(assembly.frame)
         XCTAssertEqual(assembly.glazing, .frosted)
         XCTAssertEqual(kinds(assembly), [.jamb, .jamb, .sill, .header, .ledge, .glazing])
-        XCTAssertEqual(slots(assembly), [.frame, .frame, .frame, .frame, .ledge, .glazing])
+        XCTAssertEqual(slots(assembly), [.frame, .frame, .frame, .frame, .ledge, .frostedGlazing])
         assertExtent(try component(assembly, "sill").mesh, x: (26, 58), y: (36, 38), z: (-2.25, 2.25))
         assertExtent(try component(assembly, "header").mesh, x: (26, 58), y: (70, 72), z: (-2.25, 2.25))
         // The ledge ends at the jamb inner faces, projects 12 in beyond each wall face, and is 1-1/2 in thick.

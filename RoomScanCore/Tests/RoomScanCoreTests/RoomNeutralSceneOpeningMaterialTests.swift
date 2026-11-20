@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import RoomScanCore
 
-/// Opening components bind their semantic slot to a declared scene material. These tests pin the canonical
-/// slot table, the typed failures for missing, nil, and unknown bindings, and the material-only change path,
+/// Opening components bind their semantic finish to a declared scene material. These tests pin the canonical
+/// finish table, the typed failures for missing, nil, and unknown bindings, and the material-only change path,
 /// which may alter a binding and the digest but no geometry.
 final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
     private typealias Fixtures = RoomArchitecturalSceneFixtures
@@ -12,11 +12,11 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
         try Fixtures.pharmacyBay()
     }
 
-    /// One 96-inch wall with a single hollow-metal door, declared with the supplied materials.
-    private func doorScene(materials: [RoomPBRMaterial]) throws -> RoomArchitecturalScene {
+    /// One 96-inch wall with a single door of the given frame, declared with the supplied materials.
+    private func doorScene(materials: [RoomPBRMaterial], frame: RoomOpeningFrame = .hollowMetal) throws -> RoomArchitecturalScene {
         let door = RoomWallOpeningKind.singleSwingDoor(
             RoomDoorSpecification(
-                frame: .hollowMetal,
+                frame: frame,
                 swing: RoomDoorSwing(side: .leftHand, direction: .intoRoom, arcDegrees: 90)
             )
         )
@@ -41,18 +41,46 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
         entry.submeshMaterialIDs.map { $0?.rawValue }
     }
 
+    /// The finish that a pharmacy opening member draws, or nil for a member the bay does not declare.
+    private func expectedFinish(opening: String, member: String) -> String? {
+        switch opening {
+        case "opening.door.bay-a":
+            return member == "leaf-1" ? "mat.opening.leaf.metal" : "mat.opening.frame"
+        case "opening.storefront.east":
+            return member.hasPrefix("pane") ? "mat.opening.glass" : "mat.opening.frame"
+        case "opening.rx.pickup":
+            switch member {
+            case "ledge": return "mat.opening.ledge"
+            case "glazing": return "mat.opening.glass.security"
+            default: return "mat.opening.frame"
+            }
+        case "opening.drive-thru":
+            return member == "glazing" ? "mat.opening.glass.frosted" : "mat.opening.frame"
+        case "opening.portal":
+            return "mat.opening.casing"
+        default:
+            return nil
+        }
+    }
+
     // MARK: Canonical table
 
     func testCanonicalTableBindsEverySlotToItsDeclaredMaterial() throws {
         let expected: [RoomOpeningMaterialSlot: String] = [
             .frame: "mat.opening.frame",
+            .woodFrame: "mat.opening.frame.wood",
             .leaf: "mat.opening.leaf",
+            .metalLeaf: "mat.opening.leaf.metal",
             .casing: "mat.opening.casing",
             .glazing: "mat.opening.glass",
+            .frostedGlazing: "mat.opening.glass.frosted",
+            .securityGlazing: "mat.opening.glass.security",
             .ledge: "mat.opening.ledge"
         ]
-        let declared = Set(try RoomOpeningMaterialBindings.canonicalMaterials().map(\.id))
+        let records = try RoomOpeningMaterialBindings.canonicalMaterials()
+        let declared = Set(records.map(\.id))
         XCTAssertEqual(declared.count, RoomOpeningMaterialSlot.allCases.count, "one material per slot")
+        XCTAssertEqual(expected.count, RoomOpeningMaterialSlot.allCases.count)
         for slot in RoomOpeningMaterialSlot.allCases {
             let id = try RoomOpeningMaterialBindings.canonical.materialID(for: slot, declared: declared)
             XCTAssertEqual(id.rawValue, expected[slot], "\(slot)")
@@ -64,32 +92,39 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
         )
     }
 
-    /// Frame, sill, and header members draw the frame material. Glazing panes keep the glass material.
-    func testEveryOpeningComponentKindDrawsItsSemanticSlotMaterial() throws {
-        let expected: [RoomOpeningComponentKind: String] = [
-            .jamb: "mat.opening.frame",
-            .header: "mat.opening.frame",
-            .sill: "mat.opening.frame",
-            .mullion: "mat.opening.frame",
-            .transom: "mat.opening.frame",
-            .leaf: "mat.opening.leaf",
-            .glazing: "mat.opening.glass",
-            .casing: "mat.opening.casing",
-            .ledge: "mat.opening.ledge"
-        ]
-        let output = try RoomNeutralSceneGenerator.generate(try pharmacy())
-        var seen = Set<RoomOpeningComponentKind>()
+    /// Clear, frosted, and security glass are three records. Each differs from the others in its authored channels.
+    func testGlazingRecordsDifferInTheirAuthoredChannels() throws {
+        let records = try RoomOpeningMaterialBindings.canonicalMaterials()
+        let clear = try XCTUnwrap(records.first { $0.id.rawValue == "mat.opening.glass" })
+        let frosted = try XCTUnwrap(records.first { $0.id.rawValue == "mat.opening.glass.frosted" })
+        let security = try XCTUnwrap(records.first { $0.id.rawValue == "mat.opening.glass.security" })
+        XCTAssertNotEqual(clear, frosted)
+        XCTAssertNotEqual(clear, security)
+        XCTAssertNotEqual(frosted, security)
+        XCTAssertGreaterThan(frosted.roughness.factor, clear.roughness.factor, "frosted glass scatters light")
+        XCTAssertLessThan(security.transmission.amount, clear.transmission.amount, "laminate transmits less than clear glass")
+    }
+
+    /// Opening components draw the finish their authored semantics name. Frames, leaves, glazing, ledges, and casing
+    /// are checked member by member against the pharmacy bay's authored openings.
+    func testOpeningFinishesFollowEachAssembliesAuthoredSemantics() throws {
+        let scene = try pharmacy()
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        let openingIDs = scene.wallOpenings.map(\.id.rawValue)
+        var kinds = Set<RoomOpeningComponentKind>()
+        var checked = 0
         for entry in output.meshes {
             guard case let .opening(kind) = entry.kind else { continue }
-            seen.insert(kind)
-            let wanted = try XCTUnwrap(expected[kind], "\(kind)")
-            XCTAssertEqual(
-                names(entry),
-                Array<String?>(repeating: wanted, count: entry.mesh.submeshes.count),
-                entry.mesh.name
-            )
+            kinds.insert(kind)
+            let name = entry.mesh.name
+            let opening = try XCTUnwrap(openingIDs.first { name.hasPrefix($0 + ".") }, name)
+            let member = String(name.dropFirst(opening.count + 1))
+            let wanted = try XCTUnwrap(expectedFinish(opening: opening, member: member), name)
+            XCTAssertEqual(names(entry), Array<String?>(repeating: wanted, count: entry.mesh.submeshes.count), name)
+            checked += 1
         }
-        XCTAssertEqual(seen, Set(RoomOpeningComponentKind.allCases), "the pharmacy bay has every opening component kind")
+        XCTAssertEqual(kinds, Set(RoomOpeningComponentKind.allCases), "the pharmacy bay has every opening component kind")
+        XCTAssertGreaterThan(checked, 20, "every opening member was checked")
     }
 
     func testCanonicalBindingsMatchTheDefaultGeneration() throws {
@@ -105,10 +140,16 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
     /// Each slot fails three ways: no entry, an entry naming no material, and a name the scene does not
     /// declare. Each failure is typed to its slot, and generation returns no output.
     func testEachSlotFailsWithTypedMissingNilAndUnknownBindings() throws {
-        let scene = try pharmacy()
+        let pharmacyScene = try pharmacy()
+        let woodDoor = try doorScene(
+            materials: Fixtures.standardMaterials() + RoomArchitecturalMaterialCompatibility.canonicalMaterials(),
+            frame: .wood
+        )
         let canonical = RoomOpeningMaterialBindings.canonical.identifiers
         let unknownName = "mat.opening.unknown"
         for slot in RoomOpeningMaterialSlot.allCases {
+            // The bay has no wood door, so the wood leaf and wood frame slots draw from a scene that has one.
+            let scene = [RoomOpeningMaterialSlot.leaf, .woodFrame].contains(slot) ? woodDoor : pharmacyScene
             var missing = canonical
             missing.removeValue(forKey: slot)
             var nilled = canonical
@@ -139,21 +180,18 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
         }
     }
 
-    /// A scene that does not declare the canonical opening materials fails on its first frame component.
-    /// Declaring them restores generation for the same geometry.
-    func testUndeclaredOpeningMaterialFailsAndDeclaringItRestoresGeneration() throws {
+    /// A valid custom V1 palette that predates the opening records still generates. Its opening components draw the
+    /// canonical defaults, so the output equals the output of a palette that declares them. This is the O04 witness,
+    /// which failed before the compatibility path existed.
+    func testCustomV1PaletteWithoutOpeningRecordsResolvesToDeclaredDefaults() throws {
         let undeclared = try doorScene(materials: Fixtures.standardMaterials())
-        XCTAssertThrowsError(try RoomNeutralSceneGenerator.generate(undeclared)) { error in
-            XCTAssertEqual(
-                error as? RoomNeutralSceneError,
-                RoomNeutralSceneError.openingMaterial(.unknownMaterial(slot: .frame, materialID: "mat.opening.frame"))
-            )
-        }
         let declared = try doorScene(
-            materials: Fixtures.standardMaterials() + RoomOpeningMaterialBindings.canonicalMaterials()
+            materials: Fixtures.standardMaterials() + RoomArchitecturalMaterialCompatibility.canonicalMaterials()
         )
-        let output = try RoomNeutralSceneGenerator.generate(declared)
-        XCTAssertTrue(output.meshes.contains { $0.kind == .opening(.leaf) }, "the door leaf is generated")
+        let output = try RoomNeutralSceneGenerator.generate(undeclared)
+        XCTAssertEqual(output, try RoomNeutralSceneGenerator.generate(declared))
+        let leaf = try XCTUnwrap(output.meshes.first { $0.kind == .opening(.leaf) })
+        XCTAssertEqual(names(leaf), ["mat.opening.leaf.metal"], "a hollow-metal door draws the metal leaf record")
     }
 
     /// A nil submesh material reaches output only through a hand-built part, and output validation rejects it.
@@ -199,13 +237,13 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
 
     // MARK: Material-only changes
 
-    /// Rebinding only the leaf slot to the frame material changes that binding and the output digest. Node
+    /// Rebinding only the hollow-metal leaf to the frame material changes that binding and the output digest. Node
     /// names, transforms, geometry, UV0, tangents, indices, and submesh ranges stay identical.
     func testMaterialOnlyRebindingChangesOnlyTheBindingAndDigest() throws {
         let scene = try pharmacy()
         let canonical = try RoomNeutralSceneGenerator.generate(scene)
         var identifiers = RoomOpeningMaterialBindings.canonical.identifiers
-        identifiers[.leaf] = "mat.opening.frame"
+        identifiers[.metalLeaf] = "mat.opening.frame"
         let rebound = RoomOpeningMaterialBindings(identifiers: identifiers)
         let first = try RoomNeutralSceneGenerator.generate(scene, openingMaterials: rebound)
         let second = try RoomNeutralSceneGenerator.generate(scene, openingMaterials: rebound)

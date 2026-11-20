@@ -14,16 +14,20 @@ public enum RoomOpeningMaterialError: Error, Equatable, Sendable {
 
 /// The scene material that each opening material slot draws.
 ///
-/// Frame, sill, and header members all draw the frame slot, so they share the frame material. Glazing keeps
-/// its own glass material, so frame and glass semantics never merge. The table is a value, so generation can
-/// take a different table, and every way that table can fail is typed.
+/// Each slot names one authored finish. Metal frame members share the metal frame record, and each glazing finish
+/// keeps its own glass record, so no two finishes merge. The table is a value, so generation can take a different
+/// table, and every way that table can fail is typed.
 public struct RoomOpeningMaterialBindings: Equatable, Sendable {
-    /// The canonical table. Factory scenes and fixtures declare the materials it names.
+    /// The canonical table. Factory scenes and the compatibility path declare the materials it names.
     public static let canonical = RoomOpeningMaterialBindings(identifiers: [
         .frame: "mat.opening.frame",
+        .woodFrame: "mat.opening.frame.wood",
         .leaf: "mat.opening.leaf",
+        .metalLeaf: "mat.opening.leaf.metal",
         .casing: "mat.opening.casing",
         .glazing: "mat.opening.glass",
+        .frostedGlazing: "mat.opening.glass.frosted",
+        .securityGlazing: "mat.opening.glass.security",
         .ledge: "mat.opening.ledge"
     ])
 
@@ -34,13 +38,26 @@ public struct RoomOpeningMaterialBindings: Equatable, Sendable {
         self.identifiers = identifiers
     }
 
-    /// The declared materials for the canonical table, in slot order.
+    /// The declared opening materials for the canonical table, one record per opening material ID.
+    ///
+    /// Security laminate has no bundled resource of its own, so its record reuses the clear glass albedo and
+    /// declares the laminate tint and transmission itself.
     public static func canonicalMaterials() throws -> [RoomPBRMaterial] {
         try [
             opaque("mat.opening.frame", "Opening frame", resource: "builtin.metal.frame"),
+            opaque("mat.opening.frame.wood", "Wood frame", resource: "builtin.wood.trim"),
             opaque("mat.opening.leaf", "Door leaf", resource: "builtin.wood.door"),
+            opaque("mat.opening.leaf.metal", "Hollow-metal door leaf", resource: "builtin.metal.frame"),
             opaque("mat.opening.casing", "Casing trim", resource: "builtin.wood.trim"),
             glass("mat.opening.glass", "Glazing", resource: "builtin.glass.clear"),
+            glass("mat.opening.glass.frosted", "Frosted glazing", resource: "builtin.glass.frosted", roughness: 0.4),
+            glass(
+                "mat.opening.glass.security",
+                "Security laminate glazing",
+                resource: "builtin.glass.clear",
+                tint: RoomPBRColor(red: 0.92, green: 0.96, blue: 0.94),
+                transmission: 0.9
+            ),
             opaque("mat.opening.ledge", "Counter ledge", resource: "builtin.laminate.counter"),
         ]
     }
@@ -71,19 +88,27 @@ public struct RoomOpeningMaterialBindings: Equatable, Sendable {
         )
     }
 
-    /// Clear glass: fully transmissive and smooth, with the index of refraction of soda-lime glass.
-    private static func glass(_ id: String, _ name: String, resource: String) throws -> RoomPBRMaterial {
+    /// Glass with the index of refraction of soda-lime glass. Clear glass is fully transmissive and smooth.
+    /// Frosted glass scatters, so its roughness is raised. A laminate tint or partial transmission sets its own values.
+    private static func glass(
+        _ id: String,
+        _ name: String,
+        resource: String,
+        tint: RoomPBRColor = RoomPBRColor(red: 1, green: 1, blue: 1),
+        transmission: Double = 1,
+        roughness: Double = 0
+    ) throws -> RoomPBRMaterial {
         RoomPBRMaterial(
             id: try RoomArchitecturalIdentifier(validating: id),
             displayName: name,
             uvScale: RoomArchitecturalUVScale(widthMeters: 0.6096, heightMeters: 0.6096),
             albedoResourceID: try RoomArchitecturalIdentifier(validating: resource),
-            baseColorTint: RoomPBRColor(red: 1, green: 1, blue: 1),
+            baseColorTint: tint,
             normal: RoomPBRNormalChannel(strength: 1, mapResourceID: nil),
-            roughness: RoomPBRScalarChannel(factor: 0, mapResourceID: nil),
+            roughness: RoomPBRScalarChannel(factor: roughness, mapResourceID: nil),
             metallic: RoomPBRScalarChannel(factor: 0, mapResourceID: nil),
             opacity: 1,
-            transmission: RoomPBRTransmission(indexOfRefraction: 1.52, amount: 1, roughness: 0),
+            transmission: RoomPBRTransmission(indexOfRefraction: 1.52, amount: transmission, roughness: roughness),
             emission: RoomPBREmission(color: RoomPBRColor(red: 0, green: 0, blue: 0), intensityNits: 0, mapResourceID: nil)
         )
     }

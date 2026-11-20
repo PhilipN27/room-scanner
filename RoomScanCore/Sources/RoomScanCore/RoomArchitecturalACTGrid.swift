@@ -24,12 +24,16 @@ enum RoomArchitecturalACTGrid {
     static let teeHeightMeters = 0.0381
 
     private static let tileSlot = 0
-    /// Tees carry the metal-frame slot, distinct from the tile slot.
+    /// Tee submeshes use their own local slot, distinct from the tile slot. The scene record that a tee draws is
+    /// the grid material ID the caller passes, so a tee never inherits its tile's finish.
     private static let teeSlot = 1
 
+    /// The tiles of one ACT ceiling and its main and cross tees. Tiles draw the ceiling's material, and every tee
+    /// draws `gridMaterialID`, which the generator has already checked against the declared materials.
     static func components(
         for ceiling: RoomArchitecturalCeiling,
-        pitch: RoomArchitecturalCeilingGridPitch
+        pitch: RoomArchitecturalCeilingGridPitch,
+        gridMaterialID: RoomArchitecturalIdentifier
     ) throws -> [RoomArchitecturalShellComponent] {
         let name = ceiling.id.rawValue
         let region = try RoomNeutralFootprintRegion.make(ceiling.footprint, name: name)
@@ -101,6 +105,7 @@ enum RoomArchitecturalACTGrid {
                 rectangle: mainRectangle(flanges.mains[index], halfWidth: flangeHalf),
                 bottom: tileTop,
                 height: teeFlangeHeightMeters,
+                materialID: gridMaterialID,
                 triangles: triangles
             )
         }
@@ -112,6 +117,7 @@ enum RoomArchitecturalACTGrid {
                 rectangle: mainRectangle(webs.mains[index], halfWidth: webHalf),
                 bottom: webBottom,
                 height: webHeight,
+                materialID: gridMaterialID,
                 triangles: triangles
             )
         }
@@ -123,6 +129,7 @@ enum RoomArchitecturalACTGrid {
                 rectangle: crossRectangle(flanges.crosses[index], halfWidth: flangeHalf),
                 bottom: tileTop,
                 height: teeFlangeHeightMeters,
+                materialID: gridMaterialID,
                 triangles: triangles
             )
         }
@@ -134,6 +141,7 @@ enum RoomArchitecturalACTGrid {
                 rectangle: crossRectangle(webs.crosses[index], halfWidth: webHalf),
                 bottom: webBottom,
                 height: webHeight,
+                materialID: gridMaterialID,
                 triangles: triangles
             )
         }
@@ -201,6 +209,7 @@ enum RoomArchitecturalACTGrid {
         rectangle: RoomArchitecturalACTPlanClip.Rectangle,
         bottom: Double,
         height: Double,
+        materialID: RoomArchitecturalIdentifier,
         triangles: [[RoomArchitecturalPlanPoint]]
     ) throws -> [RoomArchitecturalShellComponent] {
         let pieces = try RoomArchitecturalACTPlanClip.pieces(in: rectangle, triangles: triangles, name: member)
@@ -212,7 +221,7 @@ enum RoomArchitecturalACTGrid {
                 height: height,
                 slot: teeSlot
             )
-            return RoomArchitecturalShellMeshes.makeComponent(kind, mesh, nil, closed: true)
+            return RoomArchitecturalShellMeshes.makeComponent(kind, mesh, materialID, closed: true)
         }
     }
 

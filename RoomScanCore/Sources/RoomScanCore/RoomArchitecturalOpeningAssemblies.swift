@@ -12,17 +12,27 @@ public enum RoomOpeningAssemblyFamily: String, CaseIterable, Sendable, Equatable
 
 /// The material slot that a component draws. Every submesh of a component carries `rawValue` as its
 /// material slot, so no index refers to an undeclared slot. `RoomOpeningMaterialBindings` maps each slot to a scene material.
+///
+/// Each slot is one authored finish, so a component's slot follows its frame, leaf, or glazing semantics.
 public enum RoomOpeningMaterialSlot: Int, CaseIterable, Sendable, Equatable {
-    /// Jambs, headers, sills, mullions, and transoms.
+    /// Metal frame members: hollow-metal jambs and headers, and storefront and window frames.
     case frame = 0
-    /// Opaque door leaves.
+    /// Wood door leaves.
     case leaf = 1
     /// Trim that projects beyond a cased portal's opening.
     case casing = 2
-    /// Glass panes, and the leaf of a glass-frame door.
+    /// Clear glass: clear panes, and the jambs, headers, and leaf of a glass-frame door.
     case glazing = 3
     /// Counter ledges that project from both wall faces at sill height.
     case ledge = 4
+    /// Wood door jambs and headers.
+    case woodFrame = 5
+    /// Hollow-metal door leaves.
+    case metalLeaf = 6
+    /// Frosted glass panes.
+    case frostedGlazing = 7
+    /// Security laminate glass panes.
+    case securityGlazing = 8
 }
 
 /// The semantic role of a component within its opening assembly.
