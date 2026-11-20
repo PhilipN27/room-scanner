@@ -8169,3 +8169,56 @@ Limits:
 - The endcap product-proxy default is now on, so default endcaps include stocked proxies.
 - Milestone 4 interactive snapping and optional finish sculpting were not added.
 - Still open from scrutiny and outside this feature: fixture name collision, emissive slots, cold storage swing, and signage mirroring.
+
+## 2026-11-20, ArchViz Milestone 2 clinical sweep and emissive binding (`m2-clinical-sweep-emissive-binding-fix`)
+
+Scope: M2-B14. Refrigerator, freezer, and safe door leaves, pivots, pulls, hardware, and clearance sweeps now come from one neutral layout, `RoomPharmacyDoorLayout`. The refrigerator LED and the compounding hood task strip bind their own emissive slots, `ledGlow` and `taskLight`. Fixture IDs are unchanged, and no under-counter refrigerator ID was added.
+
+Changes:
+
+- `RoomPharmacyDoorLayout` (Foundation only) gives each leaf its width, pivot edge, free edge, and closed direction. A single leaf turns on the side its declared swing names. A double door turns on both outer edges, and each leaf is half the inner width.
+- Refrigerator leaves sit 1.5 inches inside each cabinet wall. On the 30-inch default that is a 27-inch single leaf or two 13.5-inch leaves. Freezer, safe, and cooler leaves span the full width.
+- Pulls, the safe lever and latch bolt, the combination dial, and the safe knuckles are placed from each leaf's free or pivot edge. Earlier code placed them by leaf index, so they ignored handing.
+- The clearance planner builds each hinge and radius from the same layout. The radius is now the measured leaf width. It was the cabinet width before, which caused the disclosed refrigerator false collision.
+- The refrigerator LED moves to component `interiorLEDGlow` with slot `ledGlow`. The hood task strip moves from the powder-hood enclosure to a new `taskLightStrip` component with slot `taskLight`. The enclosure stays on `hood`.
+- Cooler handles stand 2.25 to 3 inches inboard of each leaf's free edge, so they follow handing. Earlier code put every handle on the right edge.
+- Legacy documents: a refrigerator saved without `ledGlow` takes its `interior` material, and a compounding station saved without `taskLight` takes its `hood` material. Only a missing slot is filled. Families without a predecessor still reject a missing slot, and out-of-order assignments still throw. Current-format bytes are unchanged.
+
+Tests:
+
+- New `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyDoorSweepOracleTests.swift` (10 tests). The oracles rebuild each hinge and radius from the generated leaf vertices and the declared handing, then build analytic quarter-disc sectors. Cases: single leaves for both handings and rotated placements, double leaves at measured widths, hardware on the free edge in every rotation, the refrigerator false collision (now clear), an independently built obstacle inside the true sweep (still red), the boundary following the quarter-disc radius, and rotated right-hand and double-leaf sweeps. Three mutation-control tests cover the cabinet-width sweep, the wrong-side hinge, and the wrong-side pull.
+- New `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyEmissiveBindingTests.swift` (9 tests). These compose the pharmacy bay with a declared palette and check submesh material IDs and PBR values. The refrigerator LED resolves to its emissive material apart from the shelves and temperature display. Refrigerator glazing keeps its declared transmission. The task strip resolves apart from the hood enclosure. A shared-slot mutant and an opaque-rebound mutant both fail. Legacy refrigerator and compounding documents decode with migrated slots, the decode order check still rejects out-of-order input, and a family without a predecessor still rejects a missing slot.
+- Updated `RoomClearanceContractCoverageTests` (refrigerator single and double counterparts use the measured 33-inch and 16.5-inch leaves at the 36-inch width) and `RoomPharmacyFixtureClinicalAssemblyTests` (the LED assertion uses `ledGlow`; door fixtures use a per-family inset).
+
+Commands run from the repository root on macOS. Logs are under `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-clinical-sweep-emissive-binding-fix/`:
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift build --build-tests` before production edits | 0 | `baseline-build.log`, build complete. |
+| `swift test --filter RoomPharmacyDoorSweepOracleTests` before production edits | red | `baseline-oracle-red.log`: 7 oracle tests, 44 failures on the original geometry. |
+| `swift build --build-tests` on final code | 0 | `build-3.log`, build complete. |
+| `swift test --filter 'RoomPharmacyEmissiveBindingTests\|RoomPharmacyDoorSweepOracleTests'` | 0 | 19 tests, 0 failures (`emissive-oracle-2.log`). |
+| `swift test --filter 'RoomPharmacy\|RoomClearance\|RoomNeutralScene'` on final code | 0 | 655 tests, 0 failures, 0 unexpected, 1250 s (`focused-2.log`). An earlier focused run, before the emissive tests and the three mutation-control tests existed, ran 643 tests with 0 failures (`focused-1.log`). |
+| `swift test` (full unfiltered Core suite) | 0 | 1515 tests, 0 failures, 0 unexpected, 1445 s. That is the 1496 recorded by the retail entry plus the 19 new tests. The 20 deprecation warnings are in unchanged store, recovery, and wall-budget tests (`full-swift-test.log`). |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | `Ran 166 tests`, `OK` (`python-tests.log`). |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`, 305 s (`scaffold-verify.log`). |
+| `git diff --check` | 0 | No whitespace errors. |
+| Unsigned generic iOS build with a feature-specific external `-derivedDataPath` | 0 | `** BUILD SUCCEEDED **`, `CODE_SIGNING_ALLOWED=NO` (`ios-build.log`). |
+
+Mutation and restoration. Each production mutant was applied to the working file, then built with `swift build --build-tests` and run with the focused filter. Each file was then restored from a saved copy under `<readiness>/mutants/`. The restored files match the saved originals byte for byte (`cmp` exit 0, identical SHA-256). A restored build and filtered run followed each restore.
+
+| Control | Change | Result |
+| --- | --- | --- |
+| Cabinet-width sweep | `radius: leaf.width` replaced by the cabinet width in `RoomClearanceSwings.swift` | 31 failures: 3 in clearance contract coverage, 26 in the door-sweep oracle, 2 in clinical assembly. Restored: 29 tests, 0 failures. |
+| Wrong-side hinge and pull | Handing swapped in `RoomPharmacyDoorLayout.swift` | 83 failures, all in the door-sweep oracle. Restored: 29 tests, 0 failures. |
+| Shared-slot LED | `ledGlow` changed to `interior` in `RoomPharmacyColdStorageAssemblies.swift` | 5 failures: 4 in emissive binding, 1 in clinical assembly. Restored: 29 tests, 0 failures. |
+| Opaque-rebound LED | Test palette binds the LED to the opaque shelf material | Test-side mutant. The emissive test asserts that the oracle reports the rebound, and that test passes. |
+
+Evidence tier: macOS SwiftPM XCTest in debug, mutation controls on the working tree with byte-identical restores, the static scaffold check, and the unsigned generic iOS build named above. No Simulator, device, UI, or rendered-image check was run. The app does not reference the changed types.
+
+Limits:
+
+- The emissive tests declare their own palette. The default pharmacy bay palette declares no emissive material, so emissive values in a composed scene come from the caller.
+- Dimensions are design choices within the catalog ranges: the 1.5-inch refrigerator inset, the 3-inch pull and lever offsets, the 9-inch dial offset, and the 2.25 to 3-inch cooler handle reach. The validation contract does not fix them.
+- The legacy fill is a migration policy. It keeps a saved look. Documents saved after this change carry both slots explicitly.
+- Still open from scrutiny and outside this feature: fixture name collision and extruded sign mirroring.
