@@ -7743,3 +7743,11 @@ Limits:
 
 - √3 is irrational, so an acute tangent cannot be exact in binary doubles. The tangent-acute sliver is inherent to the stored input. Treating a 9.6e-18 m miss as contact would break the strict-side rule, so that was not done.
 - Evidence tier: macOS host Swift package tests (debug), comparing neutral mesh output bit for bit. Not Simulator, not physical device, and no visual review.
+
+## 2026-11-19, M2-B02 unsigned iOS build (`m2-wall-positive-area-cut-closure-fix`, addendum)
+
+The reconciliation above says no unsigned iOS build was run for this round. One was run afterward, on the source at `2cd9c96`:
+
+- `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: exit 0, `** BUILD SUCCEEDED **`. The log is kept in the readiness folder at `m2-wall-positive-area-cut-closure-fix/identity-vs-head/unsigned-ios-build.log`.
+- The log has 0 errors and 1 warning. The warning is an AppIntents metadata-extraction notice from the app target, not from RoomScanCore sources.
+- Evidence tier: unsigned generic iOS device build (compile and link only). Not Simulator, not device run, and no code signing. The iPhone and iPad Simulator schemes were not run.
