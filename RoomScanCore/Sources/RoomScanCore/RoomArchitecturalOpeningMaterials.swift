@@ -14,13 +14,14 @@ public enum RoomOpeningMaterialError: Error, Equatable, Sendable {
 
 /// The scene material that each opening material slot draws.
 ///
-/// Each slot names one authored finish. Metal frame members share the metal frame record, and each glazing finish
-/// keeps its own glass record, so no two finishes merge. The table is a value, so generation can take a different
-/// table, and every way that table can fail is typed.
+/// Each slot names one authored finish. Storefront and service-window frames draw their own record, which reuses the
+/// metal frame albedo. Each glazing finish keeps its own glass record, so no two finishes merge. The table is a value,
+/// so generation can take a different table, and every way that table can fail is typed.
 public struct RoomOpeningMaterialBindings: Equatable, Sendable {
     /// The canonical table. Factory scenes and the compatibility path declare the materials it names.
     public static let canonical = RoomOpeningMaterialBindings(identifiers: [
         .frame: "mat.opening.frame",
+        .storefrontFrame: "mat.opening.frame.storefront",
         .woodFrame: "mat.opening.frame.wood",
         .leaf: "mat.opening.leaf",
         .metalLeaf: "mat.opening.leaf.metal",
@@ -45,6 +46,7 @@ public struct RoomOpeningMaterialBindings: Equatable, Sendable {
     public static func canonicalMaterials() throws -> [RoomPBRMaterial] {
         try [
             opaque("mat.opening.frame", "Opening frame", resource: "builtin.metal.frame"),
+            opaque("mat.opening.frame.storefront", "Storefront frame", resource: "builtin.metal.frame"),
             opaque("mat.opening.frame.wood", "Wood frame", resource: "builtin.wood.trim"),
             opaque("mat.opening.leaf", "Door leaf", resource: "builtin.wood.door"),
             opaque("mat.opening.leaf.metal", "Hollow-metal door leaf", resource: "builtin.metal.frame"),

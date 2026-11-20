@@ -194,7 +194,8 @@ enum RoomOpeningFamilyBuilder {
     /// frame takes clear glass. A storefront never has a door profile, so it never reaches this helper.
     private static func doorFrameSlot(_ frame: RoomOpeningFrame) -> RoomOpeningMaterialSlot {
         switch frame {
-        case .hollowMetal, .aluminumStorefront: return .frame
+        case .hollowMetal: return .frame
+        case .aluminumStorefront: return .storefrontFrame
         case .wood: return .woodFrame
         case .glass: return .glazing
         }
@@ -325,19 +326,19 @@ enum RoomOpeningFamilyBuilder {
 
         var members = [
             try x.member(
-                "jamb-left", .jamb, .frame,
+                "jamb-left", .jamb, .storefrontFrame,
                 RoomOpeningBox(u0: x.u0, u1: x.u0 + member, h0: x.sill, h1: x.head, depth: depth)
             ),
             try x.member(
-                "jamb-right", .jamb, .frame,
+                "jamb-right", .jamb, .storefrontFrame,
                 RoomOpeningBox(u0: x.u1 - member, u1: x.u1, h0: x.sill, h1: x.head, depth: depth)
             ),
             try x.member(
-                "sill", .sill, .frame,
+                "sill", .sill, .storefrontFrame,
                 RoomOpeningBox(u0: low, u1: high, h0: x.sill, h1: sillTop, depth: depth)
             ),
             try x.member(
-                "header", .header, .frame,
+                "header", .header, .storefrontFrame,
                 RoomOpeningBox(u0: low, u1: high, h0: headBottom, h1: x.head, depth: depth)
             )
         ]
@@ -357,7 +358,7 @@ enum RoomOpeningFamilyBuilder {
             }
             for index in 0..<bays {
                 let box = RoomOpeningBox(u0: bayLeft(index), u1: bayRight(index), h0: bottom, h1: top, depth: depth)
-                members.append(try x.member("transom-\(index + 1)", .transom, .frame, box))
+                members.append(try x.member("transom-\(index + 1)", .transom, .storefrontFrame, box))
             }
             rows = [("lower", sillTop, bottom), ("upper", top, headBottom)]
         }
@@ -375,7 +376,7 @@ enum RoomOpeningFamilyBuilder {
             guard box.u0 >= low - tolerance, box.u1 <= high + tolerance else {
                 throw x.doesNotFit("mullion-\(index)")
             }
-            members.append(try x.member("mullion-\(index)", .mullion, .frame, box))
+            members.append(try x.member("mullion-\(index)", .mullion, .storefrontFrame, box))
         }
 
         let thickness = RoomOpeningProfile.glassThicknessMeters(spec.glazing)
@@ -396,8 +397,8 @@ enum RoomOpeningFamilyBuilder {
         )
     }
 
-    /// Jambs, a sill, and a header frame one glass pane. A declared ledge projects from both wall faces
-    /// above the sill, ends at the jamb inner faces, and the pane sits on top of it.
+    /// Jambs, a sill, and a header frame one glass pane, drawn in the storefront profile and frame slot. A declared
+    /// ledge projects from both wall faces above the sill, ends at the jamb inner faces, and the pane sits on top of it.
     private static func window(
         _ x: RoomOpeningExtent,
         family: RoomOpeningAssemblyFamily,
@@ -411,19 +412,19 @@ enum RoomOpeningFamilyBuilder {
         let sillTop = x.sill + member
         var members = [
             try x.member(
-                "jamb-left", .jamb, .frame,
+                "jamb-left", .jamb, .storefrontFrame,
                 RoomOpeningBox(u0: x.u0, u1: x.u0 + member, h0: x.sill, h1: x.head, depth: depth)
             ),
             try x.member(
-                "jamb-right", .jamb, .frame,
+                "jamb-right", .jamb, .storefrontFrame,
                 RoomOpeningBox(u0: x.u1 - member, u1: x.u1, h0: x.sill, h1: x.head, depth: depth)
             ),
             try x.member(
-                "sill", .sill, .frame,
+                "sill", .sill, .storefrontFrame,
                 RoomOpeningBox(u0: low, u1: high, h0: x.sill, h1: sillTop, depth: depth)
             ),
             try x.member(
-                "header", .header, .frame,
+                "header", .header, .storefrontFrame,
                 RoomOpeningBox(u0: low, u1: high, h0: x.head - member, h1: x.head, depth: depth)
             )
         ]

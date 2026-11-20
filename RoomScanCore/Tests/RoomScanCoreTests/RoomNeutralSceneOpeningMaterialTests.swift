@@ -47,15 +47,15 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
         case "opening.door.bay-a":
             return member == "leaf-1" ? "mat.opening.leaf.metal" : "mat.opening.frame"
         case "opening.storefront.east":
-            return member.hasPrefix("pane") ? "mat.opening.glass" : "mat.opening.frame"
+            return member.hasPrefix("pane") ? "mat.opening.glass" : "mat.opening.frame.storefront"
         case "opening.rx.pickup":
             switch member {
             case "ledge": return "mat.opening.ledge"
             case "glazing": return "mat.opening.glass.security"
-            default: return "mat.opening.frame"
+            default: return "mat.opening.frame.storefront"
             }
         case "opening.drive-thru":
-            return member == "glazing" ? "mat.opening.glass.frosted" : "mat.opening.frame"
+            return member == "glazing" ? "mat.opening.glass.frosted" : "mat.opening.frame.storefront"
         case "opening.portal":
             return "mat.opening.casing"
         default:
@@ -75,7 +75,8 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
             .glazing: "mat.opening.glass",
             .frostedGlazing: "mat.opening.glass.frosted",
             .securityGlazing: "mat.opening.glass.security",
-            .ledge: "mat.opening.ledge"
+            .ledge: "mat.opening.ledge",
+            .storefrontFrame: "mat.opening.frame.storefront"
         ]
         let records = try RoomOpeningMaterialBindings.canonicalMaterials()
         let declared = Set(records.map(\.id))
@@ -269,6 +270,155 @@ final class RoomNeutralSceneOpeningMaterialTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(reboundMeshes, 0, "the pharmacy bay has a door leaf to rebind")
+    }
+
+    /// Rebinding the storefront frame slot to the hollow-metal record changes only the storefront frame members. Their
+    /// binding and the output digest change, while nodes, geometry, UV0, topology, and every pane keep their bytes.
+    func testStorefrontRebindingChangesOnlyTheStorefrontMembers() throws {
+        let scene = try pharmacy()
+        let canonical = try RoomNeutralSceneGenerator.generate(scene)
+        var identifiers = RoomOpeningMaterialBindings.canonical.identifiers
+        identifiers[.storefrontFrame] = "mat.opening.frame"
+        let rebound = RoomOpeningMaterialBindings(identifiers: identifiers)
+        let output = try RoomNeutralSceneGenerator.generate(scene, openingMaterials: rebound)
+
+        XCTAssertNotEqual(output.digest, canonical.digest, "the digest records the storefront binding")
+        XCTAssertEqual(output.nodes, canonical.nodes)
+        XCTAssertEqual(output.meshes.map(\.kind), canonical.meshes.map(\.kind))
+        XCTAssertEqual(output.meshes.map(\.mesh), canonical.meshes.map(\.mesh), "geometry, UV0, topology, and ranges are unchanged")
+        XCTAssertEqual(output.meshes.map(\.mesh.digest), canonical.meshes.map(\.mesh.digest))
+
+        var reboundMembers = 0
+        for (changed, original) in zip(output.meshes, canonical.meshes) {
+            if names(original).contains("mat.opening.frame.storefront") {
+                reboundMembers += 1
+                XCTAssertEqual(
+                    names(changed),
+                    Array<String?>(repeating: "mat.opening.frame", count: changed.mesh.submeshes.count),
+                    changed.mesh.name
+                )
+            } else {
+                XCTAssertEqual(changed.submeshMaterialIDs, original.submeshMaterialIDs, changed.mesh.name)
+            }
+        }
+        XCTAssertGreaterThan(reboundMembers, 0, "the pharmacy bay has storefront frame members to rebind")
+    }
+
+    // MARK: Mixed scene and storefront frames
+
+    /// The finish each member of the mixed scene draws. Hollow-metal, wood, and glass frames keep their own records,
+    /// and an aluminum storefront draws the storefront frame record rather than the hollow-metal record.
+    private func mixedFinish(opening: String, member: String) -> String? {
+        switch opening {
+        case "opening.door.hollow":
+            return member == "leaf-1" ? "mat.opening.leaf.metal" : "mat.opening.frame"
+        case "opening.door.wood":
+            return member == "leaf-1" ? "mat.opening.leaf" : "mat.opening.frame.wood"
+        case "opening.door.glass":
+            return "mat.opening.glass"
+        case "opening.storefront":
+            return member.hasPrefix("pane") ? "mat.opening.glass" : "mat.opening.frame.storefront"
+        default:
+            return nil
+        }
+    }
+
+    /// One 320 in wall carries a hollow-metal door, a wood door, a glass-frame door, and an aluminum storefront. Each
+    /// frame member must draw the record its authored semantics name, so no frame collapses to the hollow-metal record.
+    func testMixedSceneFramesResolveFromAuthoredSemantics() throws {
+        func door(_ frame: RoomOpeningFrame) -> RoomWallOpeningKind {
+            .singleSwingDoor(RoomDoorSpecification(
+                frame: frame,
+                swing: RoomDoorSwing(side: .leftHand, direction: .intoRoom, arcDegrees: 90)
+            ))
+        }
+        let storefront = RoomWallOpeningKind.storefront(RoomStorefrontSpecification(
+            frame: .aluminumStorefront,
+            glazing: .clear,
+            mullionSpacingMeters: try Fixtures.inches(36),
+            transomHeightMeters: try Fixtures.inches(72)
+        ))
+        let scene = try Fixtures.makeScene(
+            floorNodes: [try Fixtures.node("node.a", 0, 0), try Fixtures.node("node.b", 320, 0)],
+            walls: [try Fixtures.wall("wall.main", from: "node.a", to: "node.b")],
+            wallOpenings: [
+                try Fixtures.opening("opening.door.hollow", host: "wall.main", offsetInches: 12, widthInches: 36, kind: door(.hollowMetal)),
+                try Fixtures.opening("opening.door.wood", host: "wall.main", offsetInches: 60, widthInches: 36, kind: door(.wood)),
+                try Fixtures.opening("opening.door.glass", host: "wall.main", offsetInches: 108, widthInches: 36, kind: door(.glass)),
+                try Fixtures.opening("opening.storefront", host: "wall.main", offsetInches: 156, widthInches: 96, headInches: 96, kind: storefront)
+            ]
+        )
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        let openingIDs = scene.wallOpenings.map(\.id.rawValue)
+        var finishes = Set<String>()
+        var checked = 0
+        for entry in output.meshes where entry.mesh.name.hasPrefix("opening.") {
+            let name = entry.mesh.name
+            let opening = try XCTUnwrap(openingIDs.first { name.hasPrefix($0 + ".") }, name)
+            let member = String(name.dropFirst(opening.count + 1))
+            let wanted = try XCTUnwrap(mixedFinish(opening: opening, member: member), name)
+            XCTAssertEqual(names(entry), Array<String?>(repeating: wanted, count: entry.mesh.submeshes.count), name)
+            finishes.insert(wanted)
+            checked += 1
+        }
+        XCTAssertEqual(checked, 27, "four doors and a storefront: 4 + 4 + 4 + 15 members")
+        XCTAssertEqual(finishes, [
+            "mat.opening.frame",
+            "mat.opening.leaf.metal",
+            "mat.opening.frame.wood",
+            "mat.opening.leaf",
+            "mat.opening.glass",
+            "mat.opening.frame.storefront"
+        ])
+    }
+
+    /// Every frame member of an aluminum storefront, including its jambs, sill, header, transoms, and mullions, draws
+    /// the storefront frame record. Only the glass panes draw glazing, and no storefront member draws the hollow-metal record.
+    func testStorefrontFrameMembersDrawTheStorefrontRecordNeverTheHollowMetalRecord() throws {
+        let storefront = RoomWallOpeningKind.storefront(RoomStorefrontSpecification(
+            frame: .aluminumStorefront,
+            glazing: .clear,
+            mullionSpacingMeters: try Fixtures.inches(36),
+            transomHeightMeters: try Fixtures.inches(72)
+        ))
+        let scene = try Fixtures.makeScene(
+            floorNodes: [try Fixtures.node("node.a", 0, 0), try Fixtures.node("node.b", 144, 0)],
+            walls: [try Fixtures.wall("wall.main", from: "node.a", to: "node.b")],
+            wallOpenings: [
+                try Fixtures.opening("opening.storefront", host: "wall.main", offsetInches: 12, widthInches: 120, headInches: 90, kind: storefront)
+            ]
+        )
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        let members = output.meshes.filter { $0.mesh.name.hasPrefix("opening.storefront.") }
+        XCTAssertEqual(members.count, 19, "11 frame members and 8 glass panes")
+        var frameMembers = 0
+        for entry in members {
+            let member = String(entry.mesh.name.dropFirst("opening.storefront.".count))
+            if member.hasPrefix("pane") {
+                XCTAssertEqual(names(entry), Array<String?>(repeating: "mat.opening.glass", count: entry.mesh.submeshes.count), entry.mesh.name)
+            } else {
+                frameMembers += 1
+                XCTAssertEqual(
+                    names(entry),
+                    Array<String?>(repeating: "mat.opening.frame.storefront", count: entry.mesh.submeshes.count),
+                    entry.mesh.name
+                )
+                XCTAssertFalse(names(entry).contains("mat.opening.frame"), entry.mesh.name)
+            }
+        }
+        XCTAssertEqual(frameMembers, 11, "two jambs, a sill, a header, three mullions, and four transom segments")
+    }
+
+    /// The storefront frame record is a declared canonical record on the bundled metal frame albedo. It adds no texture
+    /// bytes and differs from the hollow-metal record by identifier.
+    func testStorefrontFrameRecordIsDeclaredOnTheSharedMetalAlbedo() throws {
+        let records = try RoomOpeningMaterialBindings.canonicalMaterials()
+        let storefront = try XCTUnwrap(records.first { $0.id.rawValue == "mat.opening.frame.storefront" })
+        let hollow = try XCTUnwrap(records.first { $0.id.rawValue == "mat.opening.frame" })
+        XCTAssertEqual(storefront.albedoResourceID.rawValue, "builtin.metal.frame")
+        XCTAssertEqual(storefront.albedoResourceID, hollow.albedoResourceID, "the record reuses the bundled metal albedo")
+        XCTAssertNotEqual(storefront.id, hollow.id)
+        XCTAssertEqual(storefront.uvScale, hollow.uvScale)
     }
 
     // MARK: Factory scenes

@@ -243,6 +243,11 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertEqual(assembly.components(of: .sill).count, 1)
         XCTAssertEqual(assembly.components(of: .header).count, 1)
         XCTAssertEqual(assembly.components.count, 19)
+        // Every frame member draws the storefront record. Only the panes draw glazing.
+        XCTAssertEqual(
+            Set(assembly.components.filter { $0.kind != .glazing }.map(\.materialSlot)),
+            [.storefrontFrame]
+        )
 
         // Mullions stand on 36 in stations from the 24 in start, at 60, 96, and 132 in, between sill and header.
         assertExtent(try component(assembly, "mullion-1").mesh, x: (59, 61), y: (2, 88), z: (-2.25, 2.25))
@@ -329,7 +334,7 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertNil(assembly.frame)
         XCTAssertEqual(assembly.glazing, .frosted)
         XCTAssertEqual(kinds(assembly), [.jamb, .jamb, .sill, .header, .ledge, .glazing])
-        XCTAssertEqual(slots(assembly), [.frame, .frame, .frame, .frame, .ledge, .frostedGlazing])
+        XCTAssertEqual(slots(assembly), [.storefrontFrame, .storefrontFrame, .storefrontFrame, .storefrontFrame, .ledge, .frostedGlazing])
         assertExtent(try component(assembly, "sill").mesh, x: (26, 58), y: (36, 38), z: (-2.25, 2.25))
         assertExtent(try component(assembly, "header").mesh, x: (26, 58), y: (70, 72), z: (-2.25, 2.25))
         // The ledge ends at the jamb inner faces, projects 12 in beyond each wall face, and is 1-1/2 in thick.

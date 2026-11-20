@@ -8040,3 +8040,45 @@ Limits:
 - Storefront and window frame members still draw the hollow-metal frame record. No separate aluminum frame record is bundled.
 - Security laminate uses the clear glass resource with a tint, not a dedicated resource.
 - Texture repeats and UV scales are unchanged. They belong to `m2-resource-scale-calibration-fix`.
+
+## 2026-11-20, ArchViz Milestone 2 storefront frame material closure (`m2-storefront-frame-material-closure-fix`)
+
+This entry closes the storefront part of M2-B10. The 2026-11-20 material resolution entry above left aluminum storefront and window frame members on the hollow-metal record, `mat.opening.frame`. That limit is superseded here. Earlier entries are unchanged.
+
+Change:
+
+- `RoomArchitecturalOpeningAssemblies.swift`: new `RoomOpeningMaterialSlot.storefrontFrame` (raw value 9). The `frame` slot is documented as hollow metal only.
+- `RoomArchitecturalOpeningMaterials.swift`: the canonical table binds `storefrontFrame` to `mat.opening.frame.storefront`. The record is opaque and reuses `builtin.metal.frame`. No texture bytes or resource were added.
+- `RoomArchitecturalOpeningMembers.swift`: aluminum storefront jambs, sills, headers, transoms, and mullions draw `storefrontFrame`. Pass-through and drive-thru window jambs, sills, and headers draw it too, because those windows keep the shared storefront profile. Hollow-metal door frames still draw `frame`, wood frames draw `woodFrame`, and glass-frame doors draw `glazing`. Leaves, panes, ledges, and casings keep their slots.
+- Compatibility: `RoomArchitecturalMaterialCompatibility.swift` needed no code change. A predating palette receives the record as a derived default, and its stored bytes are not rewritten. The factory palette declares the record. The pharmacy fixture palette count in `RoomArchitecturalSceneTests.swift` moves from 17 to 18.
+
+Tests:
+
+- `RoomNeutralSceneOpeningMaterialTests.swift`: `testMixedSceneFramesResolveFromAuthoredSemantics` (hollow metal, wood, glass, and aluminum storefront on one wall, 27 members); `testStorefrontFrameMembersDrawTheStorefrontRecordNeverTheHollowMetalRecord` (19 members, 11 of them frame members); `testStorefrontFrameRecordIsDeclaredOnTheSharedMetalAlbedo`; `testStorefrontRebindingChangesOnlyTheStorefrontMembers`. The canonical table and the storefront finish expectations now include `storefrontFrame`. The missing, nil, and unknown binding control iterates every slot, so it covers `storefrontFrame` without a special case.
+- `RoomArchitecturalMaterialCompatibilityTests.swift`: `testPredatingPaletteSuppliesTheStorefrontRecordWithoutStoringIt`. The predating-document default check asserts the storefront record.
+- `RoomArchitecturalOpeningAssemblyTests.swift`: the Rx pass-through slots expect `storefrontFrame`, and the storefront test pins every frame member to `storefrontFrame`.
+
+Commands and results (repository root; logs are in `room-scanner-archviz-readiness/m2-storefront-frame-material-closure-fix/`, outside the repository):
+
+- Red, before source edits: `swift build --build-tests` exit 0. `swift test --filter 'RoomArchitecturalMaterialCompatibilityTests|RoomArchitecturalOpeningAssemblyTests|RoomArchitecturalSceneTests|RoomArchitecturalWallJoinRegressionTests|RoomArchitecturalWallVolumeTests|RoomNeutralSceneGeneratorFailureTests|RoomNeutralSceneGeneratorTests|RoomNeutralSceneGridMaterialTests|RoomNeutralSceneOpeningMaterialTests|RoomWallGeometryBudgetTests'`: exit 1, "Executed 145 tests, with 51 failures (0 unexpected)". All 51 failures are in `RoomNeutralSceneOpeningMaterialTests` (49) and `RoomArchitecturalMaterialCompatibilityTests` (2). The hollow-metal, wood, and glass controls passed (`red-focused.log`).
+- Green, same filter: exit 0, "Executed 146 tests, with 0 failures (0 unexpected)" (`green-same-filter-as-red.log`). The one test beyond the red count is the storefront rebinding control, which was added after the red run.
+- Unfiltered `swift test`: exit 0, "Executed 1467 tests, with 0 failures (0 unexpected) in 1234.494 seconds" (`full-core.log`). That is the 1,462-test baseline from `1c05680` plus five new controls.
+- Mutation: all 11 `.storefrontFrame` uses in `RoomArchitecturalOpeningMembers.swift` were changed to `.frame`, including the unreachable door branch. `swift test --skip-build` with the eight-class filter (`RoomNeutralSceneOpeningMaterialTests|RoomArchitecturalMaterialCompatibilityTests|RoomArchitecturalOpeningAssemblyTests|RoomArchitecturalSceneTests|RoomArchitecturalSceneOpeningTests|RoomArchitecturalOpeningJointTests|RoomArchitecturalOpeningEditingTests|RoomNeutralSceneGridMaterialTests`): exit 1, "Executed 94 tests, with 56 failures (0 unexpected)" (`mutant-focused.log`). Failing controls include `testMixedSceneFramesResolveFromAuthoredSemantics`, `testStorefrontFrameMembersDrawTheStorefrontRecordNeverTheHollowMetalRecord`, the missing, nil, and unknown `storefrontFrame` cases of `testEachSlotFailsWithTypedMissingNilAndUnknownBindings`, `testStorefrontRebindingChangesOnlyTheStorefrontMembers`, `testOpeningFinishesFollowEachAssembliesAuthoredSemantics`, `testStorefrontCountsMullionsAndPanesFromSpacingAndTransom`, `testRxPassThroughHasGlazingSillHeaderAndLedge`, and `testPredatingDocumentGeneratesTheDeclaredDefaultsAndNoOtherIdentifier`.
+- Restore: the green file was copied before the mutation. After the copy back, `cmp` exited 0, and SHA-256 matched the pre-mutation hash `0f1d19334fc8fd0dd2f61b433199aea6e09b40f04354bb1c2503ba6ed20f9e59` (`members-green.sha256`). The restored run with the same filter gave exit 0, "Executed 94 tests, with 0 failures (0 unexpected)" (`restored-focused.log`).
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, "static structure passed".
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, "Ran 166 tests", "OK".
+- `python3 -B Scripts/verify_agent_guides.py`: exit 0, "0 findings".
+- `python3 -B Scripts/verify_archviz_resources.py` (source tree): exit 0 (`archviz-resources-source.log`).
+- Unsigned generic iOS build: `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath <readiness>/derived-data CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`: exit 0 (`unsigned-ios-build.log`).
+- `python3 -B Scripts/verify_archviz_resources.py --compiled-app <built RoomScanStudio.app> --report <readiness>/compiled-inventory.json`: exit 0 (`archviz-resources-compiled.log`).
+- `xcodebuild ... -destination 'platform=iOS Simulator,id=<discovered iPhone, iOS 26.3>' -only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests test`: exit 0, "Executed 13 tests, with 0 failures (0 unexpected)", "TEST SUCCEEDED" (`archviz-resource-iphone-test.log`).
+- `git diff --check`: exit 0.
+- Disk gate: important-usage capacity read 52.69 GB before the Core suite and 52.66 GB after the structural checks, and raw free space stayed at 11 GiB at each reading. No stop condition was reached.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest (debug), a generic iOS unsigned build, the compiled-app resource inventory, and one iPhone Simulator run of the resource library tests. The full RoomScanStudio scheme on iPhone and iPad Simulators was not run, and no UI check was run.
+- Storefront and window frames share the `builtin.metal.frame` albedo with hollow metal. The distinct record is a declaration and binding, not new texture bytes.
+- Security glazing still shares clear glass bytes with its tint record. No new texture assets were added.
+- A predating palette receives the storefront record as a derived default, not a stored one. Code that reads `scene.materials` alone will not see it, as the 2026-11-20 material resolution entry records.
+- The aluminum-storefront branch of `doorFrameSlot` is unreachable, because a storefront never has a door profile.

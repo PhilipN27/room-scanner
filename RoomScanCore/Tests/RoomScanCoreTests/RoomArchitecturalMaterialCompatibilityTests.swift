@@ -43,7 +43,19 @@ final class RoomArchitecturalMaterialCompatibilityTests: XCTestCase {
         let used = Set(output.meshes.flatMap { $0.submeshMaterialIDs.compactMap { $0 } })
         XCTAssertTrue(used.isSubset(of: allowed), "undeclared identifiers: \(used.subtracting(allowed).map(\.rawValue))")
         XCTAssertTrue(used.contains(try RoomArchitecturalIdentifier(validating: "mat.opening.frame")))
+        XCTAssertTrue(used.contains(try RoomArchitecturalIdentifier(validating: "mat.opening.frame.storefront")))
         XCTAssertTrue(used.contains(try RoomArchitecturalIdentifier(validating: "mat.ceiling.grid")))
+    }
+
+    /// A predating palette receives the storefront record from the canonical defaults. Compatibility supplies it only to
+    /// generation, so the stored palette and its bytes stay unchanged.
+    func testPredatingPaletteSuppliesTheStorefrontRecordWithoutStoringIt() throws {
+        let scene = try predatingScene()
+        let committed = try RoomArchitecturalSceneCodec.encode(scene)
+        XCTAssertFalse(scene.materials.contains { $0.id.rawValue == "mat.opening.frame.storefront" })
+        let effective = try RoomArchitecturalMaterialCompatibility.effectiveMaterials(for: scene)
+        XCTAssertEqual(effective.filter { $0.id.rawValue == "mat.opening.frame.storefront" }.count, 1)
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), committed, "the stored bytes are not rewritten")
     }
 
     /// A scene-free document has no opening or tee to bind. Its output is empty, and the digest is the empty digest.

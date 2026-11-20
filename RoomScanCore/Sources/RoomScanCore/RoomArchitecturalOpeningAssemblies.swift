@@ -15,7 +15,7 @@ public enum RoomOpeningAssemblyFamily: String, CaseIterable, Sendable, Equatable
 ///
 /// Each slot is one authored finish, so a component's slot follows its frame, leaf, or glazing semantics.
 public enum RoomOpeningMaterialSlot: Int, CaseIterable, Sendable, Equatable {
-    /// Metal frame members: hollow-metal jambs and headers, and storefront and window frames.
+    /// Hollow-metal jambs and headers.
     case frame = 0
     /// Wood door leaves.
     case leaf = 1
@@ -33,6 +33,9 @@ public enum RoomOpeningMaterialSlot: Int, CaseIterable, Sendable, Equatable {
     case frostedGlazing = 7
     /// Security laminate glass panes.
     case securityGlazing = 8
+    /// Aluminum storefront frame members: jambs, sills, headers, transoms, and mullions. The jambs, sills, and headers of
+    /// pass-through and drive-thru windows draw it too, because those windows keep the shared storefront profile.
+    case storefrontFrame = 9
 }
 
 /// The semantic role of a component within its opening assembly.
