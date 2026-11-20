@@ -57,7 +57,8 @@ enum RoomPharmacyWaitingAssemblies {
             } else if boundary == seats {
                 x = (halfW - panel, halfW)
             } else {
-                x = (edge - thin, edge + thin)
+                // The arm bridges the 3-inch gap between neighboring seats and bears on both backrests.
+                x = (edge - panel, edge + panel)
             }
             try builder.box(.chairArms, .trim, x: x, y: (pharmacyInches(20), pharmacyInches(22)), z: (-halfD + pharmacyInches(2), halfD - pharmacyInches(4)))
         }
@@ -71,12 +72,13 @@ enum RoomPharmacyWaitingAssemblies {
         let wallMounted = input.choice("mounting") == "wall-mount"
         let bodyBottom = wallMounted ? pharmacyInches(10) : pharmacyInches(4)
         if wallMounted {
+            // The plate spans the last inch of depth, so its inner face meets the housing back.
             try builder.box(
                 .kioskHousing,
                 .trim,
                 x: (-halfW + pharmacyInches(2), halfW - pharmacyInches(2)),
                 y: (pharmacyInches(10), height - pharmacyInches(6)),
-                z: (halfD - thin, halfD)
+                z: (halfD - pharmacyInches(1), halfD)
             )
         } else {
             try builder.box(
@@ -88,12 +90,13 @@ enum RoomPharmacyWaitingAssemblies {
             )
         }
         try builder.box(.kioskHousing, .housing, x: (-halfW, halfW), y: (bodyBottom, height - pharmacyInches(4)), z: (-halfD, halfD - pharmacyInches(1)))
+        // The screen stops at the cuff column, so no cuff arm passes through it, and it sits on the housing front.
         try builder.box(
             .touchScreen,
             .screen,
-            x: (-halfW + pharmacyInches(3), halfW - pharmacyInches(3)),
+            x: (-halfW + pharmacyInches(3), halfW - pharmacyInches(9)),
             y: (height - pharmacyInches(32), height - pharmacyInches(14)),
-            z: (-halfD - pharmacyInches(0.5), -halfD + pharmacyInches(0.25))
+            z: (-halfD - pharmacyInches(0.5), -halfD)
         )
         for cuff in 0..<input.count("bpCuffCount") {
             let level = pharmacyInches(24) + Double(cuff) * pharmacyInches(9)

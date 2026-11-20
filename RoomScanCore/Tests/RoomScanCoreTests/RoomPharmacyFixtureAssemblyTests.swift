@@ -134,7 +134,7 @@ final class RoomPharmacyFixtureAssemblyTests: XCTestCase {
         let parts = try Support.parts(.counterPOS)
         let stand = try XCTUnwrap(Support.envelope(parts, .registerStand))
         XCTAssertEqual(stand.hi.y, try Support.inch(36), accuracy: Support.tolerance, "counter height")
-        XCTAssertEqual(Support.meshes(parts, .bagWell).count, 1)
+        XCTAssertEqual(Support.meshes(parts, .bagWell).count, 5, "one open bin: a floor and four rims")
         XCTAssertFalse(Support.meshes(parts, .impulseRack).isEmpty)
         let mount = try XCTUnwrap(Support.envelope(parts, .paymentTerminalMount))
         XCTAssertGreaterThan(mount.lo.x, 0, "right terminal side sits on +x")
@@ -144,7 +144,7 @@ final class RoomPharmacyFixtureAssemblyTests: XCTestCase {
             variant: try Support.standard(.counterPOS, options: ["terminalSide": .choice("left"), "bagWellCount": .count(2)])
         )
         XCTAssertLessThan(try XCTUnwrap(Support.envelope(left, .paymentTerminalMount)).hi.x, 0)
-        XCTAssertEqual(Support.meshes(left, .bagWell).count, 2)
+        XCTAssertEqual(Support.meshes(left, .bagWell).count, 10, "two open bins of five parts each")
     }
 
     // MARK: VAL-MESH-009 waiting, kiosk, cooler

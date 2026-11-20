@@ -204,8 +204,8 @@ public enum RoomPharmacyFixtureCatalog {
         case .gondolaEndcap:
             return standard(
                 "Gondola Endcap",
-                components: [.endPanel, .promoPanel, .runConnector, .endcapShelves],
-                slots: [.frame, .endPanel, .promoPanel, .shelf, .priceRail],
+                components: [.endPanel, .promoPanel, .runConnector, .endcapShelves, .backer, .productProxies],
+                slots: [.frame, .endPanel, .promoPanel, .shelf, .priceRail, .backer, .productProxy],
                 width: .exact([36, 48], default: 36),
                 depth: .within(36...48, default: 36),
                 height: .exact([54, 60, 72], default: 72),
@@ -213,7 +213,7 @@ public enum RoomPharmacyFixtureCatalog {
                     .choice("backer", ["pegboard", "slatwall"], default: "slatwall"),
                     .count("shelfCount", 1...3, default: 2),
                     .flag("priceRail", default: true),
-                    .flag("productProxies", default: false),
+                    .flag("productProxies", default: true),
                 ]
             )
         case .shelvingWall:
