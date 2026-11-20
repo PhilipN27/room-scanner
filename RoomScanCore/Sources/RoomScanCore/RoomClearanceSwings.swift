@@ -215,20 +215,21 @@ enum RoomClearanceSwingPlanner {
         let zAxis = Geometry.rotate(Point(x: 0, z: 1), rotation: rotation)
         let front = Geometry.scale(zAxis, -1)
         let frontCenter = Geometry.subtract(fixture.placement.center, Geometry.scale(zAxis, variant.depthMeters / 2))
-        let width = variant.widthMeters
-        let leftEnd = Geometry.subtract(frontCenter, Geometry.scale(xAxis, width / 2))
-        let rightEnd = Geometry.add(frontCenter, Geometry.scale(xAxis, width / 2))
 
-        let leaves: [RoomClearanceSwingPlan.Leaf]
-        if isDouble {
-            leaves = [
-                RoomClearanceSwingPlan.Leaf(hinge: leftEnd, closed: xAxis, open: front, radius: width / 2),
-                RoomClearanceSwingPlan.Leaf(hinge: rightEnd, closed: Geometry.scale(xAxis, -1), open: front, radius: width / 2)
-            ]
-        } else if swing.side == .leftHand {
-            leaves = [RoomClearanceSwingPlan.Leaf(hinge: leftEnd, closed: xAxis, open: front, radius: width)]
-        } else {
-            leaves = [RoomClearanceSwingPlan.Leaf(hinge: rightEnd, closed: Geometry.scale(xAxis, -1), open: front, radius: width)]
+        // The generated leaves come from the same layout, so each hinge sits on the pivot edge the geometry draws.
+        let layout = RoomPharmacyDoorLayout.make(
+            fixtureID: fixture.fixtureID,
+            width: variant.widthMeters,
+            doorCount: doorCount,
+            side: swing.side
+        )
+        let leaves = layout.leaves.map { leaf in
+            RoomClearanceSwingPlan.Leaf(
+                hinge: Geometry.add(frontCenter, Geometry.scale(xAxis, leaf.pivotX)),
+                closed: Geometry.scale(xAxis, leaf.closedSign),
+                open: front,
+                radius: leaf.width
+            )
         }
         return RoomClearanceSwingPlan(subject: subject, outcome: .leaves(leaves))
     }

@@ -66,6 +66,10 @@ public enum RoomPharmacyMaterialSlot: String, CaseIterable, Codable, Sendable, H
     case frame, deck, backer, shelf, priceRail, productProxy, endPanel, promoPanel, canopy, body
     case counterTop, accessibleTop, interior, glass, panel, hardware, trim, upholstery, seatFrame
     case screen, housing, door, handle, bowl, hood, divider, steel, faceplate, letter, lightPanel
+    /// The emissive LED glow of a refrigerator. It is bound apart from the shelves and the temperature display.
+    case ledGlow
+    /// The emissive task light strip of a compounding hood. It is bound apart from the hood enclosure.
+    case taskLight
 }
 
 /// A named assembly component that a family generates. Each family lists at least three.
@@ -88,6 +92,7 @@ public enum RoomPharmacySignatureComponent: String, CaseIterable, Codable, Senda
     case solidDoorCabinet, drawerSlides
     case steelBody, safeDoors, combinationDial, lockBolts
     case channelLetters, backlitFaceplate, bulkheadBox, mountingBracket
+    case taskLightStrip
 }
 
 /// One approved catalog entry: its identity, display name, signature assembly, material slots,
@@ -345,8 +350,8 @@ public enum RoomPharmacyFixtureCatalog {
         case .rxCompounding:
             return standard(
                 "Non-Sterile Compounding Station",
-                components: [.powderHood, .chemResistantTop, .gooseneckFaucet, .eyeWashIndicator],
-                slots: [.counterTop, .hood, .hardware],
+                components: [.powderHood, .taskLightStrip, .chemResistantTop, .gooseneckFaucet, .eyeWashIndicator],
+                slots: [.counterTop, .hood, .hardware, .taskLight],
                 width: .within(36...72, default: 48),
                 depth: .within(24...30, default: 27),
                 height: .exact([36], default: 36),
@@ -371,7 +376,7 @@ public enum RoomPharmacyFixtureCatalog {
             return standard(
                 "Glass-Door Vaccine and Insulin Refrigerator",
                 components: [.glassDoorCabinet, .interiorLEDGlow, .digitalTempHeader],
-                slots: [.body, .glass, .interior, .handle],
+                slots: [.body, .glass, .interior, .handle, .ledGlow],
                 width: .within(24...36, default: 30),
                 depth: .within(24...30, default: 27),
                 height: .within(72...84, default: 78),

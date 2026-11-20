@@ -131,17 +131,16 @@ enum RoomPharmacyWaitingAssemblies {
         for y in pharmacyLevels(count: input.count("shelfCount"), from: pharmacyInches(6), to: height - pharmacyInches(10)) {
             try builder.box(.interiorShelves, .interior, x: (-halfW + wall, halfW - wall), y: (y, y + thin), z: (-halfD + wall, halfD - wall))
         }
-        let doors = input.count("doorCount")
-        let doorWidth = input.width / Double(doors)
         let handleLength = input.choice("handleStyle") == "recessed" ? pharmacyInches(16) : pharmacyInches(30)
-        for door in 0..<doors {
-            let left = -halfW + Double(door) * doorWidth
-            let right = left + doorWidth
-            try builder.box(.glassDoors, .glass, x: (left, right), y: (0, height), z: (-halfD, -halfD + wall))
+        for leaf in input.doorLayout.leaves {
+            try builder.box(.glassDoors, .glass, x: (leaf.minX, leaf.maxX), y: (0, height), z: (-halfD, -halfD + wall))
+            // Each handle stands between 2.25 and 3 inches inboard of its door's free edge.
+            let near = leaf.inboardX(pharmacyInches(3))
+            let far = leaf.inboardX(pharmacyInches(2.25))
             try builder.box(
                 .doorHandles,
                 .handle,
-                x: (right - pharmacyInches(3), right - pharmacyInches(2.25)),
+                x: (min(near, far), max(near, far)),
                 y: (pharmacyInches(30), pharmacyInches(30) + handleLength),
                 z: (-halfD - pharmacyInches(1.5), -halfD)
             )

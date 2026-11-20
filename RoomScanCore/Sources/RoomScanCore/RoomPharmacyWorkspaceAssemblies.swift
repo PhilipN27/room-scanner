@@ -223,8 +223,8 @@ enum RoomPharmacyWorkspaceAssemblies {
             )
         }
         try builder.box(
-            .powderHood,
-            .hood,
+            .taskLightStrip,
+            .taskLight,
             x: (-hw + pharmacyInches(6), hw - pharmacyInches(6)),
             y: (hoodBody - thin / 2, hoodBody),
             z: (-hd + pharmacyInches(3), hd - pharmacyInches(2))

@@ -63,7 +63,7 @@ public enum RoomPharmacyFixtureAssembly {
             case let (.rxCounter, .rxCounter(counter)):
                 try RoomPharmacyRxCounterAssembly.add(counter, to: &builder)
             case let (id, .standard(variant)) where id != .rxCounter:
-                try addStandard(id, RoomPharmacyStandardInput(fixtureID: id, variant: variant), to: &builder)
+                try addStandard(id, RoomPharmacyStandardInput(fixtureID: id, variant: variant, swing: fixture.swing), to: &builder)
             default:
                 throw RoomPharmacyAssemblyError.unsupportedVariant(fixture.fixtureID)
             }

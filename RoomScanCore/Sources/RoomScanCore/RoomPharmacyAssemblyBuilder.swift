@@ -28,21 +28,31 @@ func pharmacyNearestCount(_ ratio: Double) -> Int {
 /// The resolved dimensions and options of a standard variant. Options that a hand-built variant omits
 /// take the catalog default, so every family reads one complete set.
 struct RoomPharmacyStandardInput {
+    let fixtureID: RoomPharmacyFixtureID
     let width: Double
     let depth: Double
     let height: Double
+    /// The side a door-bearing fixture declares for its swing, or nil when it declares none.
+    let swingSide: RoomDoorSwingSide?
     private let options: [String: RoomPharmacyOptionValue]
 
-    init(fixtureID: RoomPharmacyFixtureID, variant: RoomPharmacyStandardVariant) {
+    init(fixtureID: RoomPharmacyFixtureID, variant: RoomPharmacyStandardVariant, swing: RoomDoorSwing? = nil) {
+        self.fixtureID = fixtureID
         width = variant.widthMeters
         depth = variant.depthMeters
         height = variant.heightMeters
+        swingSide = swing?.side
         var merged: [String: RoomPharmacyOptionValue] = [:]
         if case let .standard(defaults) = RoomPharmacyFixtureCatalog.defaultVariant(for: fixtureID) {
             merged = defaults.options
         }
         merged.merge(variant.options) { _, supplied in supplied }
         options = merged
+    }
+
+    /// The door leaves of this fixture, derived from its width, door count, and declared handing.
+    var doorLayout: RoomPharmacyDoorLayout {
+        RoomPharmacyDoorLayout.make(fixtureID: fixtureID, width: width, doorCount: count("doorCount"), side: swingSide)
     }
 
     /// Catalog validation guarantees every key a family reads, so the fallbacks never apply.

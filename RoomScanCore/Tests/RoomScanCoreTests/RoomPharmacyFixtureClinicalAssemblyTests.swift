@@ -48,7 +48,7 @@ final class RoomPharmacyFixtureClinicalAssemblyTests: XCTestCase {
         XCTAssertEqual(glass.count, 1)
         XCTAssertNotEqual(Support.envelope(glass), Support.envelope(body), "the glass door is separate from the body")
         XCTAssertEqual(Support.select(parts, component: .glassDoorCabinet, slot: .interior).count, 4, "four shelves")
-        XCTAssertFalse(Support.select(parts, component: .interiorLEDGlow, slot: .interior).isEmpty, "emissive LED interior slot")
+        XCTAssertFalse(Support.select(parts, component: .interiorLEDGlow, slot: .ledGlow).isEmpty, "emissive LED slot")
         XCTAssertFalse(Support.meshes(parts, .digitalTempHeader).isEmpty)
         XCTAssertEqual(try XCTUnwrap(Support.envelope(parts.map(\.mesh))).hi.y, try Support.inch(78), accuracy: Support.tolerance)
     }
@@ -98,15 +98,17 @@ final class RoomPharmacyFixtureClinicalAssemblyTests: XCTestCase {
             let id: RoomPharmacyFixtureID
             let options: [String: RoomPharmacyOptionValue]
             let width: Double
+            /// The inset of each leaf from both cabinet sides, in inches.
+            let inset: Double
             let side: RoomDoorSwingSide
             let component: Support.Component
             let slot: RoomPharmacyMaterialSlot
         }
         let cases = [
-            Case(id: .waitingCooler, options: [:], width: 30, side: .leftHand, component: .glassDoors, slot: .glass),
-            Case(id: .rxRefrigerator, options: [:], width: 30, side: .leftHand, component: .glassDoorCabinet, slot: .glass),
-            Case(id: .rxFreezer, options: ["doorCount": .count(2)], width: 30, side: .doubleLeaf, component: .solidDoorCabinet, slot: .door),
-            Case(id: .rxSafe, options: [:], width: 24, side: .leftHand, component: .safeDoors, slot: .door),
+            Case(id: .waitingCooler, options: [:], width: 30, inset: 0, side: .leftHand, component: .glassDoors, slot: .glass),
+            Case(id: .rxRefrigerator, options: [:], width: 30, inset: 1.5, side: .leftHand, component: .glassDoorCabinet, slot: .glass),
+            Case(id: .rxFreezer, options: ["doorCount": .count(2)], width: 30, inset: 0, side: .doubleLeaf, component: .solidDoorCabinet, slot: .door),
+            Case(id: .rxSafe, options: [:], width: 24, inset: 0, side: .leftHand, component: .safeDoors, slot: .door),
         ]
         for testCase in cases {
             let variant = try Support.standard(testCase.id, width: testCase.width, options: testCase.options)
@@ -131,8 +133,9 @@ final class RoomPharmacyFixtureClinicalAssemblyTests: XCTestCase {
             // Under a half-turn the front face lies at world z = center.z + depth / 2. The fixture center is at z = 30 inches.
             let frontZ = try Support.inch(30) + depth / 2
             XCTAssertEqual(door.hi.z, frontZ, accuracy: Support.tolerance, "\(testCase.id.rawValue) door sits on the front")
-            let width = try Support.inch(testCase.width)
-            let expectedRadius = testCase.side == .doubleLeaf ? width / 2 : width
+            // The leaves span the cabinet less each side inset, and a double door splits them in half.
+            let leafInches = (testCase.width - 2 * testCase.inset) / (testCase.side == .doubleLeaf ? 2 : 1)
+            let expectedRadius = try Support.inch(leafInches)
             XCTAssertEqual(measurement.measuredMeters, expectedRadius, accuracy: Support.tolerance, "\(testCase.id.rawValue) leaf radius")
         }
     }

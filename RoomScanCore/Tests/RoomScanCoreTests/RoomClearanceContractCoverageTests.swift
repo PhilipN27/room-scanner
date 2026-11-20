@@ -140,17 +140,19 @@ final class RoomClearanceContractCoverageTests: XCTestCase {
             let fridge = try Support.fixture(
                 .rxRefrigerator, name: "fixture.fridge.contract", x: 120, z: 120, variant: variant, swing: swing
             )
-            // Front z = 105 inches; the left hinge is (102, 105). This 4-inch
-            // column spans x=106...110, z=97...101, wholly inside that quarter disk.
-            // Its farthest corner is sqrt(8^2 + 8^2) inches from the hinge, less
-            // than even the double door's 18-inch radius. Its full area is intruded.
+            // The leaves stand inside 1.5-inch side walls, so the 36-inch cabinet has 33 inches of door. The left
+            // hinge is at x = 103.5 and the front face is at z = 105. A single leaf reaches 33 inches, and each
+            // double leaf reaches 16.5. This 4-inch column spans x = 106...110 and z = 97...101, inside the quarter
+            // disc of the lower leaf. Its farthest corner is about 10.3 inches from the hinge.
             let column = try Support.rectangularColumn(
                 "column.fridge.contract", centerX: 108, centerZ: 99, widthInches: 4, depthInches: 4
             )
-            let leafRadius = 0.9144 / Double(doorCount)
-            XCTAssertLessThan(2 * pow(try Support.inches(8), 2), leafRadius * leafRadius)
+            let leafRadius = try Support.inches(33 / Double(doorCount))
+            let farthestCorner = try hypot(Support.inches(110 - 103.5), Support.inches(105 - 97))
+            XCTAssertLessThan(farthestCorner, leafRadius)
             if doorCount == 2 {
-                XCTAssertGreaterThan(try Support.inches(28), leafRadius, "the other hinge cannot reach this column")
+                let otherHingeGap = try Support.inches(136.5 - 110)
+                XCTAssertGreaterThan(otherHingeGap, leafRadius, "the upper hinge cannot reach this column")
             }
             let clear = RoomClearanceValidator.evaluateSwing(
                 .fixture(fridge.id), in: try Support.room(depthInches: 240, fixtures: [fridge])
@@ -163,7 +165,7 @@ final class RoomClearanceContractCoverageTests: XCTestCase {
             XCTAssertEqual(clear.subject, .swing(.fixture(fridge.id)))
             XCTAssertEqual(blocked.subject, .swing(.fixture(fridge.id)))
             let clearMeasurement = try XCTUnwrap(Support.assertEvaluated(clear, color: .green, label: .pass))
-            XCTAssertEqual(clearMeasurement.measuredMeters, leafRadius)
+            XCTAssertEqual(clearMeasurement.measuredMeters, leafRadius, accuracy: 1e-12)
             XCTAssertEqual(clearMeasurement.segments.count, doorCount)
             XCTAssertEqual(clearMeasurement.polygons.count, doorCount)
             XCTAssertEqual(clearMeasurement.obstructionIDs, [])
