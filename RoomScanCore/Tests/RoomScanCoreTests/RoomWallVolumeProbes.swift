@@ -549,6 +549,7 @@ extension XCTestCase {
         _ volume: RoomArchitecturalWallVolume,
         frame: RoomWallVolumeProbes.Frame,
         boxes: [RoomWallVolumeProbes.Box],
+        tolerance: Double = 1e-12,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
@@ -576,12 +577,12 @@ extension XCTestCase {
         let extents = Probe.localExtents(of: mesh, frame: frame)
         let half = frame.thickness / 2
         let range = frame.uRange
-        XCTAssertEqual(extents.uMin, range.lower, accuracy: 1e-12, file: file, line: line)
-        XCTAssertEqual(extents.uMax, range.upper, accuracy: 1e-12, file: file, line: line)
-        XCTAssertEqual(extents.vMin, -half, accuracy: 1e-12, file: file, line: line)
-        XCTAssertEqual(extents.vMax, half, accuracy: 1e-12, file: file, line: line)
-        XCTAssertEqual(extents.hMin, 0, accuracy: 1e-12, file: file, line: line)
-        XCTAssertEqual(extents.hMax, frame.height, accuracy: 1e-12, file: file, line: line)
+        XCTAssertEqual(extents.uMin, range.lower, accuracy: tolerance, file: file, line: line)
+        XCTAssertEqual(extents.uMax, range.upper, accuracy: tolerance, file: file, line: line)
+        XCTAssertEqual(extents.vMin, -half, accuracy: tolerance, file: file, line: line)
+        XCTAssertEqual(extents.vMax, half, accuracy: tolerance, file: file, line: line)
+        XCTAssertEqual(extents.hMin, 0, accuracy: tolerance, file: file, line: line)
+        XCTAssertEqual(extents.hMax, frame.height, accuracy: tolerance, file: file, line: line)
 
         XCTAssertEqual(volume.slotMaterialIDs.count, RoomArchitecturalWallSlot.allCases.count, file: file, line: line)
         XCTAssertEqual(mesh.submeshes.map(\.materialSlot), [0, 1, 2], file: file, line: line)
@@ -599,8 +600,8 @@ extension XCTestCase {
                 let unit = abs(Probe.dot(normal, normal) - 1) <= 1e-12
                 let placed: Bool
                 switch submesh.materialSlot {
-                case 0: placed = abs(facing - 1) <= 1e-12 && abs(across - half) <= 1e-12
-                case 1: placed = abs(facing + 1) <= 1e-12 && abs(across + half) <= 1e-12
+                case 0: placed = abs(facing - 1) <= 1e-12 && abs(across - half) <= tolerance
+                case 1: placed = abs(facing + 1) <= 1e-12 && abs(across + half) <= tolerance
                 default: placed = !(abs(abs(facing) - 1) <= 1e-9 && abs(abs(across) - half) <= 1e-9)
                 }
                 if !(unit && placed) { misfaced += 1 }

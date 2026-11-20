@@ -337,6 +337,51 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
         try assertOutputRejects([dropped], reason: "open or non-manifold edges")
     }
 
+    // MARK: Output certifies every welded island of a closed part
+
+    /// A closed part whose smaller island is inverted fails output assembly, even though its total volume is positive.
+    func testOutputRejectsReversedSmallerIslandInsideOneClosedPart() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("island.reversed", [
+            try RoomNeutralIslandFixtures.box("island.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            RoomNeutralIslandFixtures.inverted(try RoomNeutralIslandFixtures.box(
+                "island.small", min: SIMD3(10, 0, 0), max: SIMD3(11, 1, 1)
+            ))
+        ])
+        try assertOutputRejects([try closedPart(mesh)], reason: "inverted or zero-volume solid")
+    }
+
+    /// A zero-volume closed island fails output assembly beside a positive island.
+    func testOutputRejectsZeroVolumeIslandBesideAPositiveIsland() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("island.zero", [
+            try RoomNeutralIslandFixtures.box("island.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            try RoomNeutralIslandFixtures.zeroVolumePillow("island.pillow", at: SIMD3(10, 0, 0))
+        ])
+        try assertOutputRejects([try closedPart(mesh)], reason: "inverted or zero-volume solid")
+    }
+
+    /// Two outward islands in one closed part still assemble, so the rule rejects only the inverted island.
+    func testOutputAcceptsDisjointOutwardIslandsInOneClosedPart() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("island.outward", [
+            try RoomNeutralIslandFixtures.box("island.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            try RoomNeutralIslandFixtures.box("island.small", min: SIMD3(10, 0, 0), max: SIMD3(11, 1, 1))
+        ])
+        let output = try RoomNeutralSceneGenerator.assemble(
+            [try closedPart(mesh)],
+            materialIDs: Set(try pharmacy().materials.map(\.id))
+        )
+        XCTAssertEqual(output.meshes.map(\.mesh.name), ["island.outward"])
+        XCTAssertTrue(output.meshes[0].isClosedSolid)
+    }
+
+    private func closedPart(_ mesh: RoomNeutralMesh) throws -> RoomNeutralScenePart {
+        RoomNeutralScenePart(
+            kind: .wall,
+            mesh: mesh,
+            submeshMaterialIDs: [try Fixtures.identifier("mat.wall.paint")],
+            isClosedSolid: true
+        )
+    }
+
     // MARK: Valid boundary controls beside each failure still succeed
 
     func testValidBoundaryControlsBesideEachFailureStillSucceed() throws {

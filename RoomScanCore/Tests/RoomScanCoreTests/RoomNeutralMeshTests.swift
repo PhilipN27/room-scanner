@@ -97,6 +97,136 @@ final class RoomNeutralMeshTests: XCTestCase {
         XCTAssertFalse(report.isClosedManifold)
         XCTAssertGreaterThan(report.boundaryEdgeCount, 0)
     }
+
+    // MARK: Welded islands are certified one at a time (VAL-MESH-002)
+
+    /// Two disjoint outward islands are each closed and outward. Their analytic volumes add to 9 m³.
+    func testDisjointOutwardIslandsEachPassAndSumTheirVolumes() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("islands.outward", [
+            try RoomNeutralIslandFixtures.box("island.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            try RoomNeutralIslandFixtures.box("island.small", min: SIMD3(10, 0, 0), max: SIMD3(11, 1, 1))
+        ])
+        let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
+        XCTAssertTrue(report.isClosedManifold)
+        XCTAssertTrue(report.isOutwardOriented)
+        XCTAssertEqual(report.islandVolumes.count, 2)
+        XCTAssertEqual(report.islandVolumes.first ?? .nan, 8, accuracy: 1e-9)
+        XCTAssertEqual(report.islandVolumes.last ?? .nan, 1, accuracy: 1e-9)
+        XCTAssertEqual(report.signedVolume, 9, accuracy: 1e-9)
+    }
+
+    /// The smaller island is reversed to -1 m³. The total is +7 m³, but the reversed island is inverted, so the mesh fails.
+    func testReversedSmallerIslandCannotHideBehindLargerOutwardIsland() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("islands.reversed", [
+            try RoomNeutralIslandFixtures.box("island.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            RoomNeutralIslandFixtures.inverted(try RoomNeutralIslandFixtures.box(
+                "island.small", min: SIMD3(10, 0, 0), max: SIMD3(11, 1, 1)
+            ))
+        ])
+        let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
+        XCTAssertTrue(report.isClosedManifold)
+        XCTAssertFalse(report.isOutwardOriented)
+        XCTAssertEqual(report.islandVolumes.first ?? .nan, 8, accuracy: 1e-9)
+        XCTAssertEqual(report.islandVolumes.last ?? .nan, -1, accuracy: 1e-9)
+    }
+
+    /// A closed zero-volume island fails even when another island in the same mesh encloses positive volume.
+    func testZeroVolumeIslandFailsEvenBesideAPositiveIsland() throws {
+        let pillow = try RoomNeutralIslandFixtures.zeroVolumePillow("island.pillow", at: SIMD3(10, 0, 0))
+        let alone = RoomNeutralMeshValidator.closedSolidReport(pillow)
+        XCTAssertTrue(alone.isClosedManifold, "the pillow is a closed surface")
+        XCTAssertEqual(alone.signedVolume, 0, accuracy: 1e-12)
+
+        let mesh = try RoomNeutralIslandFixtures.combined("islands.zero", [
+            try RoomNeutralIslandFixtures.box("island.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            pillow
+        ])
+        let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
+        XCTAssertTrue(report.isClosedManifold)
+        XCTAssertFalse(report.isOutwardOriented)
+    }
+
+    /// A unit box whose corners are not exact binary values, about 32,768 m from the origin, has exactly 1 m³ of volume.
+    /// An origin-anchored triple product loses that answer to rounding at this distance.
+    func testBoxWithInexactCornersFarFromTheOriginKeepsItsVolume() throws {
+        let offset = SIMD3<Double>(32_768.1, 0.1, 32_768.1)
+        let report = RoomNeutralMeshValidator.closedSolidReport(try RoomNeutralIslandFixtures.box(
+            "box.far", min: offset, max: offset + SIMD3(1, 1, 1)
+        ))
+        XCTAssertTrue(report.isClosedManifold)
+        XCTAssertTrue(report.isOutwardOriented)
+        XCTAssertEqual(report.signedVolume, 1, accuracy: 1e-9)
+    }
+
+    /// The +8/-1 pair stays rejected when both islands sit 32,768 m from the origin.
+    func testReversedIslandFarFromTheOriginStillFails() throws {
+        let offset = SIMD3<Double>(32_768.1, 0.1, 32_768.1)
+        let mesh = try RoomNeutralIslandFixtures.combined("islands.far.reversed", [
+            try RoomNeutralIslandFixtures.box("island.large", min: offset, max: offset + SIMD3(2, 2, 2)),
+            RoomNeutralIslandFixtures.inverted(try RoomNeutralIslandFixtures.box(
+                "island.small", min: offset + SIMD3(10, 0, 0), max: offset + SIMD3(11, 1, 1)
+            ))
+        ])
+        XCTAssertFalse(RoomNeutralMeshValidator.closedSolidReport(mesh).isOutwardOriented)
+    }
+}
+
+/// Closed islands for the welded-solid controls. Every coordinate is exact in binary, so each island has a known volume.
+enum RoomNeutralIslandFixtures {
+    static func box(_ name: String, min lo: SIMD3<Double>, max hi: SIMD3<Double>) throws -> RoomNeutralMesh {
+        try RoomNeutralMeshBuilder.box(name: name, materialSlot: 0, min: lo, max: hi)
+    }
+
+    /// One mesh holding every island. Each island keeps its own vertices, so only positional welding joins them.
+    static func combined(_ name: String, _ islands: [RoomNeutralMesh]) throws -> RoomNeutralMesh {
+        var positions: [SIMD3<Double>] = []
+        var normals: [SIMD3<Double>] = []
+        var tangents: [SIMD4<Double>] = []
+        var uv0: [SIMD2<Double>] = []
+        var indices: [UInt32] = []
+        for island in islands {
+            let base = UInt32(positions.count)
+            positions += island.positions
+            normals += island.normals
+            tangents += island.tangents
+            uv0 += island.uv0
+            indices += island.indices.map { $0 + base }
+        }
+        return try RoomNeutralMesh(
+            name: name,
+            positions: positions,
+            normals: normals,
+            tangents: tangents,
+            uv0: uv0,
+            indices: indices,
+            submeshes: [RoomNeutralSubmesh(materialSlot: 0, indexStart: 0, indexCount: indices.count)]
+        )
+    }
+
+    /// The same triangles with every winding reversed, so the island encloses negative volume.
+    static func inverted(_ mesh: RoomNeutralMesh) -> RoomNeutralMesh {
+        var reversed = mesh
+        for triangle in stride(from: 0, to: reversed.indices.count, by: 3) {
+            reversed.indices.swapAt(triangle + 1, triangle + 2)
+        }
+        return reversed
+    }
+
+    /// A closed two-face surface with no enclosed volume: one triangle and its reverse share all three edges.
+    static func zeroVolumePillow(_ name: String, at offset: SIMD3<Double>) throws -> RoomNeutralMesh {
+        let a = offset
+        let b = offset + SIMD3(1, 0, 0)
+        let c = offset + SIMD3(0, 0, 1)
+        return try RoomNeutralMesh(
+            name: name,
+            positions: [a, b, c, a, c, b],
+            normals: Array(repeating: SIMD3(0, 1, 0), count: 3) + Array(repeating: SIMD3(0, -1, 0), count: 3),
+            tangents: Array(repeating: SIMD4(1, 0, 0, 1), count: 6),
+            uv0: Array(repeating: SIMD2(0, 0), count: 6),
+            indices: [0, 1, 2, 3, 4, 5],
+            submeshes: [RoomNeutralSubmesh(materialSlot: 0, indexStart: 0, indexCount: 6)]
+        )
+    }
 }
 
 /// Mutation controls: deliberately break a valid mesh so the closed-solid checks can be proven.

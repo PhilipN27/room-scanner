@@ -386,6 +386,95 @@ final class RoomArchitecturalWallVolumeTests: XCTestCase {
         assertMeasuredOpenings(hostAfter.mesh, frame: frame, boxes: boxes)
     }
 
+    // MARK: Translation far from the origin
+
+    /// A cased portal in a 120-inch wall starting at `offset` meters, with an unrelated door in a wall at the origin.
+    /// Only the portal wall's nodes move. Openings stay host-relative.
+    private func translatedPortalScene(_ offset: SIMD2<Double>) throws -> RoomArchitecturalScene {
+        let width = try inches(120)
+        let portal = try hosted("opening.portal", offset: 24, width: 36, head: 84, kind: portalKind())
+        let door = try Fixtures.opening(
+            "opening.c.door", host: "wall.c", offsetInches: 24, widthInches: 36, headInches: 84, kind: doorKind()
+        )
+        return try Fixtures.makeScene(
+            materials: Fixtures.standardMaterials() + RoomOpeningMaterialBindings.canonicalMaterials(),
+            floorNodes: [
+                RoomArchitecturalFloorNode(
+                    id: try Fixtures.identifier("node.a"),
+                    position: RoomArchitecturalPlanPoint(x: offset.x, z: offset.y)
+                ),
+                RoomArchitecturalFloorNode(
+                    id: try Fixtures.identifier("node.b"),
+                    position: RoomArchitecturalPlanPoint(x: offset.x + width, z: offset.y)
+                ),
+                try Fixtures.node("node.c", 0, 240),
+                try Fixtures.node("node.d", 120, 240)
+            ],
+            walls: [
+                try Fixtures.wall("wall.a", from: "node.a", to: "node.b"),
+                try Fixtures.wall("wall.c", from: "node.c", to: "node.d")
+            ],
+            wallOpenings: [portal, door]
+        )
+    }
+
+    /// The wall's mesh moved back by its offset, into the origin frame of its declared geometry.
+    private func wallLocal(_ mesh: RoomNeutralMesh, offset: SIMD2<Double>) -> RoomNeutralMesh {
+        var local = mesh
+        local.positions = mesh.positions.map { SIMD3($0.x - offset.x, $0.y, $0.z - offset.y) }
+        return local
+    }
+
+    /// The portal wall at 32,768 m offsets has the same wall-local cut and reveals as the origin case. Its solid and the
+    /// complete scene pass the closed-solid rules, and the unrelated wall is unchanged.
+    func testPortalWallTranslatedFarFromOriginMatchesOriginCaseInWallLocalFrame() throws {
+        let originScene = try translatedPortalScene(SIMD2(0, 0))
+        let originWall = try generate(originScene, wall: "wall.a")
+        let originUnrelated = try generate(originScene, wall: "wall.c")
+        let originReport = RoomNeutralMeshValidator.closedSolidReport(originWall.mesh)
+        let portal = try hosted("opening.portal", offset: 24, width: 36, head: 84, kind: portalKind())
+        let originFrame = try Oracle.frame(named: "wall.a", in: originScene)
+        let boxes = [Probe.Box.hosted(Oracle.declared(portal), thickness: originFrame.thickness)]
+        assertDeclaredWallVolume(originWall, frame: originFrame, boxes: boxes)
+        assertMeasuredOpenings(originWall.mesh, frame: originFrame, boxes: boxes)
+
+        let offsets: [SIMD2<Double>] = [
+            SIMD2(32_768, 0),
+            SIMD2(0, 32_768),
+            SIMD2(32_768, 32_768),
+            SIMD2(-32_768, -32_768)
+        ]
+        for offset in offsets {
+            let scene = try translatedPortalScene(offset)
+            let wall = try generate(scene, wall: "wall.a")
+            // The probes run in the origin frame on the wall moved back by its offset. The subtraction is exact, but the
+            // stored coordinates keep the rounding of 32,768 m, so the declared checks allow two units of that spacing.
+            let local = RoomArchitecturalWallVolume(
+                wallID: wall.wallID,
+                mesh: wallLocal(wall.mesh, offset: offset),
+                slotMaterialIDs: wall.slotMaterialIDs
+            )
+            assertDeclaredWallVolume(local, frame: originFrame, boxes: boxes, tolerance: 2 * Double(32_768).ulp)
+            assertMeasuredOpenings(local.mesh, frame: originFrame, boxes: boxes)
+
+            XCTAssertEqual(wall.mesh.indices, originWall.mesh.indices, "\(offset): same triangles")
+            XCTAssertEqual(wall.mesh.submeshes, originWall.mesh.submeshes, "\(offset): same material slots")
+            XCTAssertEqual(wall.mesh.positions.count, originWall.mesh.positions.count, "\(offset): same vertex count")
+            for (local, origin) in zip(wall.mesh.positions, originWall.mesh.positions) {
+                XCTAssertEqual(local.x - offset.x, origin.x, accuracy: 1e-9, "\(offset): x")
+                XCTAssertEqual(local.y, origin.y, accuracy: 1e-12, "\(offset): height")
+                XCTAssertEqual(local.z - offset.y, origin.z, accuracy: 1e-9, "\(offset): z")
+            }
+
+            let report = RoomNeutralMeshValidator.closedSolidReport(wall.mesh)
+            XCTAssertTrue(report.isClosedManifold, "\(offset): closed")
+            XCTAssertTrue(report.isOutwardOriented, "\(offset): outward")
+            XCTAssertEqual(report.signedVolume, originReport.signedVolume, accuracy: 1e-9, "\(offset): volume")
+            XCTAssertEqual(try generate(scene, wall: "wall.c"), originUnrelated, "\(offset): unrelated wall unchanged")
+            XCTAssertNoThrow(try RoomNeutralSceneGenerator.generate(scene), "\(offset): complete scene generates")
+        }
+    }
+
     func testRepeatedAndReorderedGenerationIsIdentical() throws {
         let door = try hosted("opening.a.door", offset: 6, width: 36, head: 84, kind: doorKind())
         let passThrough = try hosted("opening.b.rx", offset: 60, width: 36, sill: 42, head: 84, kind: passThroughKind())

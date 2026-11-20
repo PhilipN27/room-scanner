@@ -7815,3 +7815,22 @@ Limits:
 - Not run in this round: unsigned iOS build, Simulator, and device. The last unsigned build is recorded above for 2cd9c96.
 
 Evidence tier: macOS host Swift package tests (XCTest, debug), the mutation campaign on the same host, and Python static verifiers. Not Simulator, not physical device, and no visual review.
+
+## 2026-11-19 M2-B03 closed-solid island correction
+
+Feature `m2-closed-solid-local-and-island-fix` corrects M2-B03 on top of `63bf0a1`.
+
+- `RoomNeutralMeshValidator.closedSolidReport` groups non-degenerate triangles into welded connected islands, using union-find over the welded vertex ids. Each island's signed volume is evaluated about its own first vertex, so a far translation does not cancel. `isOutwardOriented` requires every island to enclose positive volume, and the report adds `islandVolumes`. No acceptance epsilon changed. Output assembly reads the same flag.
+- Translated portal wall at 32,768 m: at HEAD the world-origin sum disagreed with the local cell volume, so `RoomArchitecturalWallVolumes` threw `solidVerificationFailed` for `wall.a`. The regression runs its declared-geometry probes on the wall moved back by its offset. The world-frame probes returned ambiguous answers at that magnitude, and the same probes in the wall-local frame returned none. Its declared checks allow two units of the 32,768 m spacing (1.46e-11 m). The origin control runs the same probes at the existing 1e-12 tolerance.
+- Tests added: five in `RoomNeutralMeshTests` (disjoint +8/+1 islands, reversed smaller island, zero-volume island beside a positive one, inexact far box, reversed island far from the origin), three in `RoomNeutralSceneGeneratorFailureTests`, and one in `RoomArchitecturalWallVolumeTests`. The first far-box control used exact integer offsets and passed at HEAD, so it was replaced with fractional offsets.
+
+Commands and results (repository root; logs are in `room-scanner-archviz-readiness/m2-closed-solid-local-and-island-fix/logs/`, outside the repository):
+
+- `swift build --build-tests --scratch-path <readiness>/m2-closed-solid-local-and-island-fix/swiftpm`: exit 0.
+- Focused `swift test --filter 'RoomNeutralMeshTests|RoomNeutralSceneGeneratorFailureTests|RoomArchitecturalWallVolumeTests'`: exit 0, 49 tests, 0 failures (`restored-focused-fix3.log`).
+- Mutation A, world-origin triple product (`reference = SIMD3(0, 0, 0)`): same 49-test inventory, 2 failures, `testPortalWallTranslatedFarFromOriginMatchesOriginCaseInWallLocalFrame` (thrown wall verification error) and `testBoxWithInexactCornersFarFromTheOriginKeepsItsVolume`. The source was restored byte-identically, SHA-256 `af640c17c5abbe1492f94fab2712d61dad69977b1f629a05d284626d3dbb257f` (`mutA2-origin-triple-focused.log`).
+- Mutation B, aggregate-only orientation (`consistent && islandVolumes.reduce(0, +) > 0`): same inventory, 5 failures: `testReversedSmallerIslandCannotHideBehindLargerOutwardIsland`, `testReversedIslandFarFromTheOriginStillFails`, `testZeroVolumeIslandFailsEvenBesideAPositiveIsland`, `testOutputRejectsReversedSmallerIslandInsideOneClosedPart`, and `testOutputRejectsZeroVolumeIslandBesideAPositiveIsland`. The source was restored byte-identically (`mutB-aggregate-orientation-focused.log`).
+- Full Core `swift test`, no filter: exit 0, 1390 tests, 0 failures, 1225.4 s (`full-core-fix.log`). The prior entry reported 1381, and the difference is the nine tests added here.
+- `git diff --check`: exit 0.
+
+Not run: the scaffold, agent-guide, and Python verifiers (no PBX, resource, source-structure, guide, or verifier changes), the unsigned iOS build, Simulator, and device lanes. Evidence tier: macOS host Swift package tests (XCTest, debug) and the mutation controls on the same host.

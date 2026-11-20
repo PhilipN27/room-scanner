@@ -107,8 +107,12 @@ public struct RoomNeutralClosedSolidReport: Equatable, Sendable {
     public let boundaryEdgeCount: Int
     public let nonManifoldEdgeCount: Int
     public let degenerateTriangleCount: Int
+    /// True only when the welds are consistently wound and every welded connected island encloses positive volume.
     public let isOutwardOriented: Bool
+    /// The sum of `islandVolumes`. A positive total alone does not certify orientation.
     public let signedVolume: Double
+    /// The signed volume of each welded connected island, in order of first appearance in the index buffer.
+    public let islandVolumes: [Double]
 
     public var isClosedManifold: Bool {
         boundaryEdgeCount == 0 && nonManifoldEdgeCount == 0 && degenerateTriangleCount == 0
@@ -140,8 +144,16 @@ public enum RoomNeutralMeshValidator {
         let high: Int
     }
 
-    /// Welds vertices by exact position, then checks each undirected edge for two opposite-direction
-    /// incidences and sums the signed volume of the triangles.
+    /// A non-degenerate triangle: the welded id of its first corner and the positions of its three corners.
+    private struct Face {
+        let a: Int
+        let p0: SIMD3<Double>
+        let p1: SIMD3<Double>
+        let p2: SIMD3<Double>
+    }
+
+    /// Welds vertices by exact position, then checks each undirected edge for two opposite-direction incidences.
+    /// Triangles that share a welded vertex form one island; each island's signed volume is certified separately.
     public static func closedSolidReport(_ mesh: RoomNeutralMesh) -> RoomNeutralClosedSolidReport {
         var weldIDs: [WeldKey: Int] = [:]
         var welded: [Int] = []
@@ -158,8 +170,9 @@ public enum RoomNeutralMeshValidator {
         }
 
         var incidences: [Edge: [(from: Int, to: Int)]] = [:]
+        var islands = WeldedIslands(vertexCount: weldIDs.count)
+        var faces: [Face] = []
         var degenerate = 0
-        var volume = 0.0
         var triangle = 0
         while triangle + 2 < mesh.indices.count {
             let a = welded[Int(mesh.indices[triangle])]
@@ -181,11 +194,33 @@ public enum RoomNeutralMeshValidator {
                 degenerate += 1
                 continue
             }
-            volume += dot3(p0, cross3(p1, p2)) / 6.0
+            faces.append(Face(a: a, p0: p0, p1: p1, p2: p2))
+            islands.join(a, b)
+            islands.join(b, c)
             for (from, to) in [(a, b), (b, c), (c, a)] {
                 let edge = Edge(low: min(from, to), high: max(from, to))
                 incidences[edge, default: []].append((from, to))
             }
+        }
+
+        // Each island is measured from its own first vertex. Differences from that vertex stay small, so the sum keeps
+        // the precision of the local geometry however far the island sits from the world origin.
+        var islandIndex: [Int: Int] = [:]
+        var islandVolumes: [Double] = []
+        var references: [SIMD3<Double>] = []
+        for face in faces {
+            let root = islands.root(of: face.a)
+            let index: Int
+            if let known = islandIndex[root] {
+                index = known
+            } else {
+                index = islandVolumes.count
+                islandIndex[root] = index
+                islandVolumes.append(0)
+                references.append(face.p0)
+            }
+            let reference = references[index]
+            islandVolumes[index] += dot3(face.p0 - reference, cross3(face.p1 - reference, face.p2 - reference)) / 6.0
         }
 
         var boundary = 0
@@ -205,12 +240,15 @@ public enum RoomNeutralMeshValidator {
             }
         }
 
+        // Orientation is certified island by island, so a large outward island cannot hide an inverted one.
+        let outward = consistent && !islandVolumes.isEmpty && islandVolumes.allSatisfy { $0 > 0 }
         return RoomNeutralClosedSolidReport(
             boundaryEdgeCount: boundary,
             nonManifoldEdgeCount: nonManifold,
             degenerateTriangleCount: degenerate,
-            isOutwardOriented: consistent && volume > 0,
-            signedVolume: volume
+            isOutwardOriented: outward,
+            signedVolume: islandVolumes.reduce(0, +),
+            islandVolumes: islandVolumes
         )
     }
 
@@ -307,4 +345,30 @@ private func dot3(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
 
 private func cross3(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
     SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+/// Union-find over welded vertex ids, so triangles that share a welded vertex land in one island.
+private struct WeldedIslands {
+    private var parent: [Int]
+
+    init(vertexCount: Int) {
+        parent = Array(0..<vertexCount)
+    }
+
+    mutating func join(_ a: Int, _ b: Int) {
+        let rootA = root(of: a)
+        let rootB = root(of: b)
+        if rootA != rootB {
+            parent[max(rootA, rootB)] = min(rootA, rootB)
+        }
+    }
+
+    mutating func root(of vertex: Int) -> Int {
+        var current = vertex
+        while parent[current] != current {
+            parent[current] = parent[parent[current]]
+            current = parent[current]
+        }
+        return current
+    }
 }
