@@ -64,14 +64,16 @@ enum RoomPharmacySignageAssembly {
             (input.width - 2 * margin) / Double(totalColumns),
             (height - 2 * margin) / Double(glyphRows)
         )
-        let originX = -Double(totalColumns) * unit / 2
+        // Reading runs toward -X. A viewer on the exposed -Z face sees screen-right as -X, so the first glyph
+        // sits at the largest X and the label reads left to right.
+        let originX = Double(totalColumns) * unit / 2
         let originY = (height - Double(glyphRows) * unit) / 2
         var column = 0
         for rows in glyphs {
             for stroke in strokes(rows) {
                 let x = (
-                    originX + Double(column + stroke.columns.lowerBound) * unit,
-                    originX + Double(column + stroke.columns.upperBound) * unit
+                    originX - Double(column + stroke.columns.upperBound) * unit,
+                    originX - Double(column + stroke.columns.lowerBound) * unit
                 )
                 let y = (
                     originY + Double(glyphRows - stroke.rows.upperBound) * unit,
