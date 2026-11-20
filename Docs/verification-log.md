@@ -7713,3 +7713,33 @@ Limits:
 - Per-island and local-volume work is not part of this change and remains separate.
 - Timing: the volume suite runs in about 55 s and the join suite in about 16 s in debug.
 - Not run: Simulator, physical device, the unsigned iOS build, and any visual review of the joined walls.
+
+## 2026-11-19, M2-B02 mesh identity against HEAD (`m2-wall-positive-area-cut-closure-fix`, addendum)
+
+Scope: checks the mesh-identity claim in the reconciliation above against the pre-change commit `118a76b`, not only against in-tree controls. The reconciliation's identity limit stands as written. It describes the right-angle scene that the in-tree test uses. This addendum records the acute and neighbor-wall results. It does not change earlier counts.
+
+Method: `git archive 118a76b` was extracted to a scratch tree. A temporary XCTest, `RoomMeshIdentityDumpTests`, ran there and in the working tree with `swift test --filter RoomMeshIdentityDumpTests` (exit 0 in both, 1 test, 0 failures). For 12 scenes it wrote each scene digest, every node, and every mesh's positions, normals, tangents, UVs, indices, and submeshes as exact Double bit patterns. The test was not committed and was removed from both trees. The dump, the diff scripts, and their outputs are in the readiness folder at `m2-wall-positive-area-cut-closure-fix/identity-vs-head/`.
+
+| Scenes | Result against HEAD |
+| --- | --- |
+| right-plain, acute-plain, obtuse-plain, unequal-acute-plain, equal-6in-right, tangent-right, separated-right, overlap-right-d17 | Scene digest and every mesh identical |
+| unequal-obtuse-plain | Digest differs. Two vertices at x = -2 m, z = 2.25 m: HEAD has -1.9999999999999998, the new code gives exactly -2. A strict neighbor cut exists here (0.50 m wall against 0.25 m wall). |
+| butt-unequal-obtuse | Digest differs. Two vertices, each within 2.2e-16 m of its HEAD counterpart. A strict neighbor cut exists here too. |
+| tangent-acute | Digest differs. The new code splits the opening jamb at the exact crossing. The vertex count goes from 102 to 112, and the smallest triangle area is 3.47e-18 m^2 (HEAD minimum 0.054 m^2). Neither tree has zero-area triangles. |
+| separated-acute | Digest differs. Vertex and triangle counts match HEAD (wall.pa: 88 vertices, 44 triangles). Host-wall jamb positions move by up to 2.2e-16 m. HEAD's jamb is about 3 ulp off and has two values for the same jamb on its two faces (1.2165139803406406 and 1.2165139803406411). The new code uses one value, the stored input offset. |
+
+Neighbor wall check: for tangent-right, separated-right, tangent-acute, and separated-acute, the wall.pb block (header, indices, and every vertex attribute) equals its no-opening scene bit for bit, in HEAD and in the new code. That is 8 of 8 comparisons (`compare_pb.py`).
+
+Exact crossing check: 80-digit decimal arithmetic on the stored doubles (`exact_tangent.py`) puts the crossing of the wall.pb inner face with the wall.pa face at x = 0.21650635094610965871 m. The stored tangent offset is 0.216506350946109649147 m, which is 9.6e-18 m short of that crossing. The stored input is therefore not an exact tangent in binary doubles, and exact classification splits it. The separated offset clears the crossing by 7.6e-6 m, and its topology matches HEAD.
+
+Conclusion:
+
+- Bit-identical to HEAD: 8 of 12 scenes.
+- The neighbor wall (wall.pb) is bit-identical to its no-opening baseline in all four tangent and separated controls, in both trees.
+- Not bit-identical to HEAD: unequal-obtuse-plain and butt-unequal-obtuse (a strict neighbor cut is present), tangent-acute (a strict 9.6e-18 m split), and separated-acute (host-wall jamb rounding only).
+- The requirement that exact tangent and separated host meshes stay identical holds for right angles. For the acute host wall it does not hold. The host-wall differences are rounding-level. Restoring HEAD's jamb values would reintroduce the drift this change removes, so this is a deliberate deviation, not hidden.
+
+Limits:
+
+- √3 is irrational, so an acute tangent cannot be exact in binary doubles. The tangent-acute sliver is inherent to the stored input. Treating a 9.6e-18 m miss as contact would break the strict-side rule, so that was not done.
+- Evidence tier: macOS host Swift package tests (debug), comparing neutral mesh output bit for bit. Not Simulator, not physical device, and no visual review.
