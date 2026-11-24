@@ -8354,3 +8354,49 @@ Limits:
 - The CC0 statement is Poly Haven's license page, fetched 2026-11-18 and recorded in `Docs/dependencies.md`. The asset's category and attributes were read from the provider info API on 2026-11-20.
 - The user-facing preset label "Evening Interior Showcase" is kept. Older spec text still describes the earlier indoor restaurant source.
 - B18 (finish tint and roughness) remains open.
+
+## 2026-11-24, ArchViz Milestone 2 evening HDRI host-offline reconciliation (`m2-evening-exterior-hdri-fix`)
+
+This entry reconciles the 2026-11-20 evening exterior HDRI entry above, which stays unchanged. It adds the bounded host-offline canary evidence that entry lacked, a fresh independent decode, and fresh gates on the current tree. It changes no HDRI bytes. The bundled file is still the commit `a81c95a` source: Poly Haven `qwantani_dusk_2`, 6456886 bytes, SHA-256 `7094cf5245937b55c1a64a97438625eaa13a2879950e2e451c5e01a51e0b9f48`.
+
+Changes:
+
+- `RoomScanStudio/RoomScanStudioTests/ArchVizResourceLibraryTests.swift` (SHA-256 `16ba19649aedad53fe84fc8a4f50002f7b7458e94b1956b4680eeb9f24747264`, 54 insertions and 1 deletion against HEAD) adds `testHostNetworkCanaryMatchesExpectedReachability`. The test is validation-only. It skips unless `ARCHVIZ_CANARY_URL` is set. Otherwise it makes one ephemeral, proxy-free request with a five-second bound. It expects HTTP 200 with body `archviz-canary-ok` when `ARCHVIZ_CANARY_EXPECT_ONLINE=1`, and a denied request otherwise. It never reads resource bytes.
+- The canary server, route and restore scripts, transcripts, and independent decode output stay outside the repository in `room-scanner-archviz-readiness/m2-evening-exterior-hdri-fix/`.
+
+Commands and results (`logs/` paths are in that folder):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| Restored-tree build for testing, iPhone Simulator `B6BA41DF-228F-4FF6-B7C4-98176EAB7B1E` (`logs/restored-build.log`) | 0 | Build succeeded on the restored test file. |
+| Decode-mismatch control: evening oracle set to the replaced indoor values, focused test (`logs/mutation-control.log`) | 65 | Two `XCTAssertEqualWithAccuracy` failures (82.75 against 18112.0, and mean 0.598 against 0.5186). The test file was restored and its SHA-256 matched the pre-mutation value. |
+| Online phase: host probe, then `test-without-building` of the complete `ArchVizResourceLibraryTests` class, canary expecting online (`logs/online/online-class.log`) | 0 | 18 tests, 0 failures. Canary passed (0.214 seconds). The server logged the Simulator request. |
+| Offline phase: route preflight (only en0 active), pre-offline probe, Wi-Fi off, then the complete class with canary expecting denial (`logs/offline-run2-transcript.log`) | 0 | After disable: no active interface and no en0 IPv4. Host probe `curl` rc=7, HTTP 000. Class: 18 tests, 0 failures. Canary passed (0.056 seconds) through the denial branch. Canary requests inside the offline window: 0. |
+| Exit-trap restore (same transcript) | 0 | Wi-Fi on, en0 `192.168.1.162`, post-restore host probe HTTP 200, script exit 0. |
+| Post-restore phase: host probe, then the complete class, canary expecting online (`logs/post-restore-run2-transcript.log`) | 0 | Host probe HTTP 200. 18 tests, 0 failures. Canary passed (0.276 seconds). The server logged the Simulator request at 18:06:46. No listener on port 18765 afterwards. |
+| `swift test` (unfiltered Core, `core-build/`, `logs/core-swift-test.log`) | 0 | Executed 1526 tests, 0 failures (0 unexpected), 1446.1 seconds. |
+| `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath unsigned-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build` (`logs/unsigned-build.log`) | 0 | `** BUILD SUCCEEDED **`, zero `error:` lines. |
+| `python3 -B Scripts/verify_archviz_resources.py` (`logs/verify-archviz-source.log`) | 0 | `ArchViz resource library passed`. |
+| `python3 -B Scripts/verify_archviz_resources.py --compiled-app <built app> --report archviz-compiled-report.json` (`logs/verify-archviz-compiled.log`) | 0 | 55 compiled files, 133288066 unique bytes (127.11 MiB; approximate, not a threshold). |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`logs/python-unittest.log`) | 0 | 184 tests, OK. |
+| `python3 -B Scripts/verify_agent_guides.py` (`logs/verify-agent-guides.log`) | 0 | 9 tracked guides, 57 recognized commands, 0 findings. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` (`logs/verify-xcode-scaffold.log`) | 0 | `static structure passed`. |
+| `git diff --check` (`logs/git-diff-check.log`) | 0 | No output. |
+
+Independent decode: `independent_rgbe.py` reads the bundled bytes directly, separate from the app decoder. It was rerun on the five bundled files (`independent-stats-rerun.json`). All five SHA-256 values are distinct. The evening file is 2048 by 1024 (`-Y 1024 +X 2048`), 6456886 bytes, MD5 `6d1822dac44042b5b9c2a5f9a0ee9f5d`, with no trailing bytes. With the half-step convention, its maximum channel is 82.75 and its mean luminance is 0.598090654950687. The no-half-step variant gives 82.5 and 0.5954472430661996. The app oracle (82.75 and 0.5980906549501058) agrees to about 1e-12. Upper-hemisphere mean is 1.0969 and lower is 0.0993. The brightest pixel is 82.75 at elevation -4.83 degrees, a sun glow near the horizon, not a fixture.
+
+Digest inventory: the compiled evening file's SHA-256 equals the source file's `7094cf52...`. The five compiled values are distinct, and the compiled-app verifier passed.
+
+Evidence tier: Simulator XCTest on an iOS 26.3 runtime, SwiftPM XCTest on macOS, unsigned generic iOS build, compiled-app inventory, and independent Python decode. The offline window used a real Wi-Fi interface change on this Mac, authorized for this bounded run and restored afterwards. Denial was observed host-side (curl to `192.168.1.162:18765` failed, rc=7) and from the Simulator test process (the canary's denial branch). This is not physical-device evidence.
+
+Run history: the first offline run (`logs/offline-run1/`) passed 18 of 18 and restored Wi-Fi. But its restore phase overwrote the server log, so that run cannot show the offline-window request count. The first post-restore run (`logs/post-restore-run1/`) also passed. The run recorded above used per-window request counting and saved transcripts. Both runs used the same prebuilt xctestrun.
+
+Limits:
+
+- `XCTAttachment` defaults to deleting attachments on success, so the canary's outcome string (for example the URL error code) is not exported. Denial evidence is the test's pass branch, which only passes when the request fails in denial mode, the host probe transcript, and the zero-request server count.
+- Route preflight ran before each change. Only en0 was active, with no other IPv4 interface. Router, DNS, proxy, firewall, and account settings were not touched.
+- The canary lives in test code under `RoomScanStudioTests`. The guest-network scanner in `Scripts/verify_xcode_scaffold.py` reads only Core, App, Features, Infrastructure, and Professional sources, so it does not scan the canary. The production source change set is unchanged by this entry.
+- The "networking was not disabled at host level" limit in the 2026-11-20 entry is superseded for the canary by the bounded run above.
+- The full iPhone and iPad schemes were not run here. The integration-export-worker procedure defers them to milestone close. That gate is still open.
+- No physical device, Quick Look, AirDrop, or third-party import evidence.
+- B18 (finish tint and roughness) remains open.

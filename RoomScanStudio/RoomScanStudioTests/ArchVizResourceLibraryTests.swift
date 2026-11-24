@@ -6,7 +6,8 @@ import XCTest
 @testable import RoomScanStudio
 
 /// Bundled ArchViz CC0 library checks: finish inventory, HDRI identity, and the local decode matrix.
-/// Every check reads only the app bundle or temporary copies of it. No test uses the network.
+/// Every check reads only the app bundle or temporary copies of it. The single exception is the validation-only host-network
+/// canary at the end of the class, which sends one bounded request and never reads resource bytes from it.
 final class ArchVizResourceLibraryTests: XCTestCase {
     private static let expectedFinishIDs = [
         "finish.floor.lvp-commercial-light-oak",
@@ -388,5 +389,57 @@ final class ArchVizResourceLibraryTests: XCTestCase {
         XCTAssertThrowsError(try damaged.decodeTexture(for: record.id)) { error in
             XCTAssertEqual(error as? ArchVizResourceError, ArchVizResourceError.digestMismatch(id: record.id))
         }
+    }
+
+    /// Validation-only host-network canary. It is inert unless the mission supplies a canary URL. Then it makes one
+    /// ephemeral, proxy-free, five-second request and checks the reachability the run expects: a 200 with the canary
+    /// body online, or a denied request while the host has no external route. It never reads resource bytes.
+    func testHostNetworkCanaryMatchesExpectedReachability() async throws {
+        guard let urlString = Self.canaryValue("ARCHVIZ_CANARY_URL") else {
+            throw XCTSkip("No validation canary URL was supplied.")
+        }
+        let expectOnline = Self.canaryValue("ARCHVIZ_CANARY_EXPECT_ONLINE") == "1"
+        let url = try XCTUnwrap(URL(string: urlString))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.waitsForConnectivity = false
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 5
+        var outcome = ""
+        let started = Date()
+        do {
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let body = String(decoding: data, as: UTF8.self)
+            outcome = "reachable status=\(status) bodyMatches=\(body == "archviz-canary-ok")"
+            XCTAssertEqual(status, 200, "canary responded with an unexpected status")
+            XCTAssertEqual(body, "archviz-canary-ok")
+            XCTAssertTrue(expectOnline, "canary was reachable but this run expected denial")
+        } catch {
+            let code = (error as? URLError)?.code.rawValue ?? 0
+            outcome = "denied urlErrorCode=\(code)"
+            XCTAssertFalse(expectOnline, "canary was denied but this run expected it online: \(error)")
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        add(XCTAttachment(string: "\(outcome) expectOnline=\(expectOnline ? 1 : 0) elapsedSeconds=\(String(format: "%.2f", elapsed))"))
+        XCTAssertLessThanOrEqual(elapsed, 15, "canary exceeded its five-second bound")
+    }
+
+    /// Reads a canary setting from the process environment, including the simulator and test-runner forms.
+    private static func canaryValue(_ name: String) -> String? {
+        let environment = ProcessInfo.processInfo.environment
+        for key in [name, "SIMCTL_CHILD_" + name, "TEST_RUNNER_" + name] {
+            if let value = environment[key], !value.isEmpty {
+                return value
+            }
+        }
+        return nil
     }
 }
