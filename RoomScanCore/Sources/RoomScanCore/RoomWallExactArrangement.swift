@@ -1,8 +1,9 @@
 import Foundation
 
 /// A plan point of a wall in exact homogeneous form, `(x / w, z / w)`. The `x` coordinate runs along the wall's `u` axis
-/// and `z` runs across it as `v`. A stored corner has `w == 1`. A crossing of two lines has `w` equal to the determinant
-/// of their directions. Nothing here rounds, so every sign taken from these points is exact.
+/// and `z` runs across it as `v`. A stored corner has `w == 1`, and a world-to-plan image carries the frame determinant as `w`.
+/// A crossing of two lines has `w` equal to the cross product of their homogeneous lines. Nothing here rounds, so every sign
+/// taken from these points is exact.
 struct RoomWallExactPoint {
     typealias Expansion = RoomClearanceExactArithmetic.Expansion
 
@@ -51,23 +52,25 @@ enum RoomWallExactSign {
         compare(Exact.product(x, yw), Exact.product(y, xw)) * Exact.sign(xw) * Exact.sign(yw)
     }
 
-    /// The exact crossing of the line through the stored corners `s0` and `e0` with the line through `s1` and `e1`. The
-    /// crossing is `s0 + d0 * t` with `t = num / den`, so its homogeneous form is `(s0 * den + d0 * num, den)`. The lines
-    /// must not be parallel, which makes `den` nonzero.
+    /// The exact crossing of the line through the stored corners `s0` and `e0` with the line through `s1` and `e1`. Corners
+    /// may carry any nonzero `w`, so each line is the homogeneous cross product of its two corners, `a x + b z + c w = 0`, and
+    /// the crossing is the cross product of the two lines. The lines must not be parallel, which makes the crossing's `w` nonzero.
     static func crossing(_ s0: Point, _ e0: Point, _ s1: Point, _ e1: Point) -> Point {
-        let d0x = Exact.difference(e0.x, s0.x)
-        let d0z = Exact.difference(e0.z, s0.z)
-        let d1x = Exact.difference(e1.x, s1.x)
-        let d1z = Exact.difference(e1.z, s1.z)
-        let den = Exact.difference(Exact.product(d0x, d1z), Exact.product(d0z, d1x))
-        let num = Exact.difference(
-            Exact.product(Exact.difference(s1.x, s0.x), d1z),
-            Exact.product(Exact.difference(s1.z, s0.z), d1x)
-        )
+        let first = homogeneousLine(s0, e0)
+        let second = homogeneousLine(s1, e1)
         return Point(
-            x: Exact.sum(Exact.product(s0.x, den), Exact.product(d0x, num)),
-            z: Exact.sum(Exact.product(s0.z, den), Exact.product(d0z, num)),
-            w: den
+            x: Exact.difference(Exact.product(first.b, second.c), Exact.product(first.c, second.b)),
+            z: Exact.difference(Exact.product(first.c, second.a), Exact.product(first.a, second.c)),
+            w: Exact.difference(Exact.product(first.a, second.b), Exact.product(first.b, second.a))
+        )
+    }
+
+    /// The line `a x + b z + c w = 0` through two homogeneous points, as the cross product of their coordinate rows.
+    static func homogeneousLine(_ p: Point, _ q: Point) -> (a: Expansion, b: Expansion, c: Expansion) {
+        (
+            a: Exact.difference(Exact.product(p.z, q.w), Exact.product(p.w, q.z)),
+            b: Exact.difference(Exact.product(p.w, q.x), Exact.product(p.x, q.w)),
+            c: Exact.difference(Exact.product(p.x, q.z), Exact.product(p.z, q.x))
         )
     }
 

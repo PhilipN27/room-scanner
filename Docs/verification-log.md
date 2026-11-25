@@ -8502,3 +8502,66 @@ Limits:
 - The round-7 M2 killing set (beveled-hole x2) reproduces only with the broad always-collinear variant. The narrower absolute-tolerance and no-rejection variants kill nothing. The M2 reproduction is therefore partial, and the narrower variants are reported as not killing.
 - The full iPhone and iPad schemes and the unsigned iOS build were not run for this entry. The change touches Core only.
 - Scrutiny and user-testing validators must re-review round-7 M2-B01 at milestone close.
+
+## 2026-11-25, ArchViz Milestone 2 round-7 M2-B02 wall transform and authored void closure (`m2-r7-b02-wall-transform-void-closure`)
+
+Scope: round-7 M2-B02. A neighboring wall could refill part of an authored aperture. The defect came from wall world-to-plan mapping and realization, and it reproduced after far-field translations. This entry records the fix, a current public-generator red, a legal 32,768 m translated matrix, a binary-exact acute contact control, and a matched mutation and restoration inventory. Accepted bounded conservative enlargement is unchanged: a removed cell enlarges the void and never refills it. The accepted Rx full-rectangle footprint is unchanged.
+
+Changes:
+
+- `RoomArchitecturalWallPlacement.swift`: `local(_:)` returns along and across as exact Cramer quotients of the stored frame, which is the correctly rounded inverse of the frame matrix. Height is `world.y - origin.y`.
+- `RoomArchitecturalWallVolumes.swift`: `RoomWallVoid.localPoint` is the exact Cramer inverse, with the determinant carried as the homogeneous `w`.
+- `RoomArchitecturalWallLattice.swift`: arrangement vertices map to exact homogeneous world points. Realization keeps the nearest grid point unless that point lies on the wrong side of a void edge. If no point in the two-step square keeps the exterior, each bounding void edge supplies candidates on its own exact line: the height above a nearby grid abscissa, and the abscissa beside a nearby grid height. Each candidate must pass the exact orientation test, and the nearest passing candidate is used. If none passes, the wall fails closed with `solidVerificationFailed`. Void bottoms round down, void tops round up, and other heights round to nearest, kept monotone.
+- `RoomWallExactArrangement.swift`: the crossing is the homogeneous line cross product, so corners with a determinant `w` work. `homogeneousLine` is internal for the lattice.
+- Tests: `RoomWallStoredOverlap.swift` closed-form oracle uses the exact inverse. New `RoomWallAuthoredVoidOracle.swift` is a test-owned exact world-space containment oracle that does not reuse production placement or transpose. New `RoomWallCornerScenes.swift` holds shared scene builders. New `RoomArchitecturalWallVoidClosureTests.swift` (7 tests). `RoomArchitecturalWallJoinRegressionTests.swift` delegates its scene builders to `RoomWallCornerScenes`. Its 18 tests match HEAD by name except one rename: `testBinaryExactAcuteTangentLeavesNeighborBitIdenticalToNoOpening` is now `testBinaryExactAcuteNearContactLeavesNeighborBitIdenticalToNoOpening`. Its corners are clear of the face, so it is a near contact, not the exact-contact control.
+
+New tests in `RoomArchitecturalWallVoidClosureTests.swift`:
+
+- `testSiblingWallStaysEmptyInsideAuthoredApertureThroughPublicGenerator`: the neighbor wall stays empty inside the authored aperture.
+- `testLegalTranslatedRightAngleVoidStaysEmptyThroughPublicGeneratorAcrossShortfallMatrix`: a right-angle void at origin 32,768 m, across shortfalls 2^-20, 2^-30, 2^-33, 2^-34, 2^-35, 2^-36, and 2^-40.
+- `testBinaryExactAcuteContactLeavesNeighborBitIdenticalToNoOpening`: a nonempty, zero-area, binary-exact acute contact. The neighbor is bit-identical to its no-opening mesh and closed.
+- `testBinaryExactAcuteOverlapOneStepPastContactCutsNeighbor`: one step past contact (2^-17 m) has positive area and cuts the neighbor.
+- `testBinaryExactAcuteSeparatedOneStepPastContactLeavesNeighborBitIdenticalToNoOpening`: a separated control stays bit-identical.
+- `testStoredFrameMapsWorldToPlanAsCorrectlyRoundedInverse`: the stored frame maps world to plan as the correctly rounded inverse.
+- `testRealizedVoidSillAndHeadStayOutsideTheAuthoredAperture`: realized sill and head stay outside the authored aperture (base 0.1, sill 0.2, head 0.4).
+
+Red evidence. The first focused run, made before the fix (`red-1-focused.log`, with `build-tests-red-1.log` showing no `error:` lines), executed 23 tests with 100 assertion failures. The failures include the sibling-wall, legal translated matrix, exact-contact, and acute positive-overlap matrix tests. This is behavioral red, not a compile error.
+
+Digests (SHA-256). HEAD baseline: Placement `9064e972fa66e58211a091bd19c9e1b06ca033ab0393424a9116c813c5bb9812`, Volumes `357c4aac6835efa2be3e35ad273e8a3239a7d35aae042d15059f93bd4555ecac`, Lattice `c35b33ac3f1279979f9788137cb2f4c1a06009eba93ce27019a51a42e5130c90`, ExactArrangement `951736b06b14558a02c27b3d0b693e1a7a25b8e2d32d2dd0fa03ae8f71b4275a`. Fixed sources, recorded before mutation and checked after restoration: Placement `20c19bbf33b5dcb36714ef017e910ca5e9cfb629a7718d5b63a9b0bbe00dc495`, Volumes `0df16915d00b02f799496fca505c39a749b4f6f982bca726a16549e680bd5dbd`, Lattice `64f58cadb3e52830b3b7b7112ab9dbadab6f4527561d2769f9b71a3519f493e8`, ExactArrangement `8ea7ee0e59b16707c5ec5412603c681bcb0025172c799e07c92eafc97f317d14`. The driver reported `final_digests_match_pre=True`, and a later `shasum` gave the same four values.
+
+Commands and results (macOS SwiftPM, arm64; logs are in `room-scanner-archviz-readiness/m2-r7-b02-wall-transform-void-closure/logs/`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift build --build-tests` (`build-tests-green-5.log`) | 0 | Build complete. Its 10 `warning:` lines all come from `RoomWallGeometryBudgetTests.swift`, which this feature does not change. |
+| `swift test --filter "RoomArchitecturalWall(VoidClosure\|JoinRegression\|Volume)Tests"` (`focused-green-5.log`) | 0 | 49 executed, 0 failures, 89.8 s. Includes `testOpeningOnObtuseNeighborSubtractsTrueVoidAtCorner`, which passes after the fallback fix. |
+| Named mutation driver (`driver-stdout.log`, `mutation-driver.log`, `mutation-inventory.json`) | 0 | Pre-mutation digests verified. Six mutants run. Restored stage 25 of 25 passing, and final digests equal the pre-mutation digests. |
+| `swift test` unfiltered (`full-core-run2.log`) | 0 | 1539 executed, 0 failures (0 unexpected), 1425.9 s. No `warning:` lines in the log. |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`python-unittest-b02.log`) | 0 | Ran 196 tests in 87.3 s, OK. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` (`verify-xcode-scaffold-b02.log`) | 0 | `static structure passed`. |
+| `git diff --check` (`git-diff-check-b02.log`) | 0 | No output. |
+
+Disk gate before the unfiltered run: 45.2 GB important-usage capacity (gate at least 40 GB) and 28.7 GiB raw (gate at least 10 GiB).
+
+Unfiltered run history. The first unfiltered run (`full-core-run1-regression.log`, exit 1, 1539 executed, 1 failure) failed in `RoomArchitecturalWallVolumeTests.testOpeningOnObtuseNeighborSubtractsTrueVoidAtCorner` with `solidVerificationFailed(wall: "wall.a")`. The corner sits on two void edges, and the nearest grid point was not on the exterior side of both. The fallback candidate search fixed it. The reported run is `full-core-run2.log`, the rerun after that fix.
+
+Mutation campaign. Each row patches the fixed sources with one mutant, runs the named 25-case inventory (7 void-closure and 18 join-regression tests), restores the fixed sources byte for byte, and reruns the inventory. The inventory diff against the restored run is empty for all six. Each restored stage passed 25 of 25.
+
+| Mutant (driver id) | Mutant result | Outcome |
+| --- | --- | --- |
+| M1 `head-production-all`: all four production files reverted to HEAD | 4 failing: sibling wall, legal translated matrix, sill and head, stored frame | Killed |
+| M2 `placement-local-transpose`: placement `local` reverted to transpose | 1 failing: stored frame | Killed |
+| M3 `volume-local-point-transpose`: `localPoint` reverted to transpose | 5 failing: 4 acute overlap join tests and sibling wall | Killed |
+| M4 `crossing-unit-homogeneous-w`: crossing reverted to HEAD | 6 failing: 5 acute overlap join tests and sibling wall | Killed |
+| M5 `realization-nearest-grid`: realization replaced by plain nearest rounding | 1 failing: legal translated matrix | Killed |
+| M6 `heights-nearest-rounding`: void bottoms and tops round to nearest | 1 failing: sill and head | Killed |
+
+Evidence tier: macOS SwiftPM XCTest of RoomScanCore, with an independent test-owned exact oracle. This is Core-only. No Simulator, iOS build, device, or rendered output was used.
+
+Limits:
+
+- The full iPhone and iPad schemes and the unsigned iOS build were not run for this entry. The change touches Core only.
+- The unfiltered run time (1425.9 s) is an observation, not a performance gate. No HEAD stash baseline was measured.
+- The mutation set covers six mutants of this change. Other mutants were not run.
+- The untracked user inputs `Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py` are not part of this entry or its commit.
+- Scrutiny and user-testing validators must re-review round-7 M2-B02 at milestone close.

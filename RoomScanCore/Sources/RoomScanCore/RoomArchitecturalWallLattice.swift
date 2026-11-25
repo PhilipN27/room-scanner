@@ -46,10 +46,12 @@ extension RoomWallPlacement {
 /// Derived work is bounded before any array grows. The preflight bounds plan cells and height bands from the cut counts,
 /// and each array asks `resources` for its count, or for the bound on it, before it grows.
 ///
-/// Realization comes last. Each arrangement vertex is rounded once. Vertices that round to one world position become one
-/// realized vertex, so the mesh emits each position once. A rounding-level step that flattens a cell merges its two corners
-/// first. A cell that still cannot be triangulated with area in world is removed, which enlarges the void and never refills it. Each face between a solid and an empty block becomes one planar polygon over
-/// realized vertices, so neighbors share whole edges and the surface is closed by construction.
+/// Realization comes last. Each arrangement vertex is rounded once, to the nearest grid point that keeps it on the exterior
+/// side of every void edge it lies beside. Each void level rounds outward, so a bottom rounds down and a top rounds up.
+/// Vertices that round to one world position become one realized vertex, so the mesh emits each position once. A
+/// rounding-level step that flattens a cell merges its two corners first. A cell that still cannot be triangulated with
+/// area in world is removed, which enlarges the void and never refills it. Each face between a solid and an empty block
+/// becomes one planar polygon over realized vertices, so neighbors share whole edges and the surface is closed by construction.
 struct RoomArchitecturalWallLattice {
     let name: String
     let placement: RoomWallPlacement
@@ -149,23 +151,43 @@ struct RoomArchitecturalWallLattice {
         let az = Exact.expansion(placement.along.z)
         let lx = Exact.expansion(placement.left.x)
         let lz = Exact.expansion(placement.left.z)
-        // Each exact point rounds once per coordinate: world x and z are the exact rational `(o * w + a * x + l * z) / w`.
-        func world(_ point: RoomWallExactPoint) -> SIMD2<Double> {
+        // The exact world image of a plan point is `(o * w + a * x + l * z) / w` per coordinate, kept homogeneous until it rounds.
+        func worldPoint(_ point: RoomWallExactPoint) -> RoomWallExactPoint {
             let x = Exact.sum(Exact.sum(Exact.product(ox, point.w), Exact.product(ax, point.x)), Exact.product(lx, point.z))
             let z = Exact.sum(Exact.sum(Exact.product(oz, point.w), Exact.product(az, point.x)), Exact.product(lz, point.z))
-            return SIMD2(RoomWallExactSign.roundedQuotient(x, point.w), RoomWallExactSign.roundedQuotient(z, point.w))
+            return RoomWallExactPoint(x: x, z: z, w: point.w)
         }
         func planPoint(_ point: RoomWallExactPoint) -> SIMD2<Double> {
             SIMD2(RoomWallExactSign.roundedQuotient(point.x, point.w), RoomWallExactSign.roundedQuotient(point.z, point.w))
         }
-        let worldXZ = plan.points.map(world)
+        // Every cut edge in world, with its cut on the left. A realized corner stays on the exterior side of each edge.
+        let voidEdges = cuts.flatMap { cut -> [(RoomWallExactPoint, RoomWallExactPoint)] in
+            let corners = cut.plan.map(worldPoint)
+            return corners.indices.map { (corners[$0], corners[($0 + 1) % corners.count]) }
+        }
+        let worldXZ = try plan.points.map { try Self.realized(worldPoint($0), voidEdges: voidEdges, wall: name) }
         let planUV = plan.points.map(planPoint)
 
-        // The rounded height of every level, once per level. Rounding never moves a level down.
+        // The rounded height of every level, once per level. A level that is the bottom of a void rounds down, and a level that
+        // is the top of a void rounds up, so no realized height moves into a void. Other levels round to nearest. Rounding never
+        // moves a level down past the one before it.
         let baseY = Exact.expansion(placement.origin.y)
+        let voidBottoms = cuts.map { Self.clamp($0.h0, top: top) }
+        let voidTops = cuts.map { Self.clamp($0.h1, top: top) }
         var heights: [Double] = []
         for level in levels {
-            heights.append(max(Exact.rounded(Exact.sum(baseY, level)), heights.last ?? -.infinity))
+            let exact = Exact.sum(baseY, level)
+            let isBottom = voidBottoms.contains { RoomWallExactSign.compare($0, level) == 0 }
+            let isTop = voidTops.contains { RoomWallExactSign.compare($0, level) == 0 }
+            let height: Double
+            if isBottom, !isTop {
+                height = Self.directed(exact, up: false)
+            } else if isTop, !isBottom {
+                height = Self.directed(exact, up: true)
+            } else {
+                height = Exact.rounded(exact)
+            }
+            heights.append(max(height, heights.last ?? -.infinity))
         }
         // A slab is the pair of adjacent levels that round to distinct heights.
         let slabLows = levels.indices.dropLast().filter { heights[$0] < heights[$0 + 1] }
@@ -560,6 +582,120 @@ struct RoomArchitecturalWallLattice {
             return top
         }
         return value
+    }
+
+    /// The nearest double to an exact value on one side of it: at or below it when `up` is false, at or above it when `up` is true.
+    private static func directed(_ value: Expansion, up: Bool) -> Double {
+        var rounded = Exact.rounded(value)
+        if up {
+            while Exact.sign(Exact.difference(value, Exact.expansion(rounded))) > 0 {
+                rounded = rounded.nextUp
+            }
+            while Exact.sign(Exact.difference(value, Exact.expansion(rounded.nextDown))) <= 0 {
+                rounded = rounded.nextDown
+            }
+        } else {
+            while Exact.sign(Exact.difference(value, Exact.expansion(rounded))) < 0 {
+                rounded = rounded.nextDown
+            }
+            while Exact.sign(Exact.difference(value, Exact.expansion(rounded.nextUp))) >= 0 {
+                rounded = rounded.nextUp
+            }
+        }
+        return rounded
+    }
+
+    /// The realized position of an exact world point. Its nearest grid point is kept unless that point lies on the wrong side
+    /// of a void edge. Each edge keeps its exterior closed, so a corner that is exterior to an edge stays exterior after rounding,
+    /// and no realized corner of a solid cell enters a void. When the nearest point fails, the nearest grid point that passes
+    /// is used, first within two steps in each coordinate and then on each bounding edge. Without such a point the wall fails closed.
+    private static func realized(
+        _ point: RoomWallExactPoint,
+        voidEdges: [(RoomWallExactPoint, RoomWallExactPoint)],
+        wall: String
+    ) throws -> SIMD2<Double> {
+        let nearest = SIMD2(RoomWallExactSign.roundedQuotient(point.x, point.w), RoomWallExactSign.roundedQuotient(point.z, point.w))
+        let bounding = voidEdges.filter { RoomWallExactSign.orientation($0.0, $0.1, point) <= 0 }
+        func keeps(_ position: SIMD2<Double>) -> Bool {
+            let candidate = RoomWallExactPoint(u: position.x, v: position.y)
+            return bounding.allSatisfy { RoomWallExactSign.orientation($0.0, $0.1, candidate) <= 0 }
+        }
+        if keeps(nearest) {
+            return nearest
+        }
+        var best: (position: SIMD2<Double>, cost: Int)?
+        for i in -2...2 {
+            for j in -2...2 {
+                let position = SIMD2(stepped(nearest.x, i), stepped(nearest.y, j))
+                guard keeps(position) else { continue }
+                let cost = i * i + j * j
+                if best.map({ cost < $0.cost }) ?? true {
+                    best = (position, cost)
+                }
+            }
+        }
+        if let best {
+            return best.position
+        }
+        // Two edges that meet at a corner can leave an exterior narrower than the square above, when the corner sits on both
+        // of them. Each bounding edge then supplies grid points on its own line: its exact height above a grid abscissa near
+        // the nearest point, and its exact abscissa beside a grid height near it. The nearest candidate that passes is used.
+        var fallback: (position: SIMD2<Double>, distance: Double)?
+        func consider(_ position: SIMD2<Double>) {
+            guard keeps(position) else { return }
+            let offset = position - nearest
+            let distance = (offset * offset).sum()
+            if fallback.map({ distance < $0.distance }) ?? true {
+                fallback = (position, distance)
+            }
+        }
+        for edge in bounding {
+            for i in -2...2 {
+                let x = stepped(nearest.x, i)
+                guard let z = edgeHeight(edge, at: x) else { continue }
+                for j in -2...2 {
+                    consider(SIMD2(x, stepped(z, j)))
+                }
+            }
+            for j in -2...2 {
+                let z = stepped(nearest.y, j)
+                guard let x = edgeAbscissa(edge, at: z) else { continue }
+                for i in -2...2 {
+                    consider(SIMD2(stepped(x, i), z))
+                }
+            }
+        }
+        guard let fallback else {
+            throw RoomWallVolumeError.solidVerificationFailed(wall: wall)
+        }
+        return fallback.position
+    }
+
+    /// The double nearest to the height where an edge's line crosses the abscissa `x`, or nil when the line is parallel to the
+    /// height axis. The line is `a x + b z + c = 0` in homogeneous coordinates, so the height is `-(a x + c) / b`, rounded once.
+    private static func edgeHeight(_ edge: (RoomWallExactPoint, RoomWallExactPoint), at x: Double) -> Double? {
+        let line = RoomWallExactSign.homogeneousLine(edge.0, edge.1)
+        guard Exact.sign(line.b) != 0 else { return nil }
+        let numerator = Exact.negated(Exact.sum(Exact.product(line.a, Exact.expansion(x)), line.c))
+        return RoomWallExactSign.roundedQuotient(numerator, line.b)
+    }
+
+    /// The double nearest to the abscissa where an edge's line crosses the height `z`, or nil when the line is parallel to the
+    /// abscissa axis. The abscissa is `-(b z + c) / a`, rounded once.
+    private static func edgeAbscissa(_ edge: (RoomWallExactPoint, RoomWallExactPoint), at z: Double) -> Double? {
+        let line = RoomWallExactSign.homogeneousLine(edge.0, edge.1)
+        guard Exact.sign(line.a) != 0 else { return nil }
+        let numerator = Exact.negated(Exact.sum(Exact.product(line.b, Exact.expansion(z)), line.c))
+        return RoomWallExactSign.roundedQuotient(numerator, line.a)
+    }
+
+    /// The double that is `steps` grid steps from `value`, up for positive steps and down for negative ones.
+    private static func stepped(_ value: Double, _ steps: Int) -> Double {
+        var result = value
+        for _ in 0..<abs(steps) {
+            result = steps > 0 ? result.nextUp : result.nextDown
+        }
+        return result
     }
 
     /// The exact values in ascending order, with equal values kept once.

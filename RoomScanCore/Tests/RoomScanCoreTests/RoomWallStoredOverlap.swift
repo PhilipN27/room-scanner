@@ -131,9 +131,10 @@ enum RoomWallStoredOverlap {
             )
             lines.append(Exact.sign(side.value(centroid)) < 0 ? side.negated : side)
         }
-        // The neighbor's boundaries in its own frame, each as `p * u + q * v - r >= 0`, with `u = (W - origin) . along` and
-        // `v = (W - origin) . left`. The faces are `v = +h` and `v = -h`. The start cut keeps `u >= offset + slope * v`, and the
-        // end cut keeps `u <= offset + slope * v`.
+        // The neighbor's boundaries in its own frame, each as `p * u + q * v - r >= 0`. Here `(u, v)` is the exact inverse of the
+        // frame matrix `[along left]` applied to `W - origin`, the same map `localPoint` uses. A transpose is not that inverse
+        // for the rounded stored frame. The faces are `v = +h` and `v = -h`. The start cut keeps `u >= offset + slope * v`, and
+        // the end cut keeps `u <= offset + slope * v`.
         let half = s(frame.halfThickness)
         let startCut = frame.startCut
         let endCut = frame.endCut
@@ -143,12 +144,22 @@ enum RoomWallStoredOverlap {
             (one, Exact.negated(s(startCut.slope)), s(startCut.offset)),
             (Exact.negated(one), s(endCut.slope), Exact.negated(s(endCut.offset)))
         ]
+        // With `det = along.x left.z - left.x along.z`, `u = (left.z dx - left.x dz) / det` and `v = (along.x dz - along.z dx) / det`
+        // for `d = W - origin`. So `det (p u + q v - r) = ax dx + az dz - r det` with `ax = p left.z - q along.z` and
+        // `az = q along.x - p left.x`. That is a world line `ax x + az z + c = 0` with `c = -(ax origin.x + az origin.z) - r det`.
+        // Its kept side flips when `det` is negative.
+        let alongX = s(frame.along.x)
+        let alongZ = s(frame.along.z)
+        let leftX = s(frame.left.x)
+        let leftZ = s(frame.left.z)
+        let determinant = Exact.difference(Exact.product(alongX, leftZ), Exact.product(leftX, alongZ))
+        let determinantSign = Exact.sign(determinant)
         for boundary in boundaries {
-            // `p u + q v - r = a . W + c`, with `a = p along + q left` and `c = -(a . origin) - r`.
-            let ax = Exact.sum(Exact.product(boundary.p, s(frame.along.x)), Exact.product(boundary.q, s(frame.left.x)))
-            let az = Exact.sum(Exact.product(boundary.p, s(frame.along.z)), Exact.product(boundary.q, s(frame.left.z)))
+            let ax = Exact.difference(Exact.product(boundary.p, leftZ), Exact.product(boundary.q, alongZ))
+            let az = Exact.difference(Exact.product(boundary.q, alongX), Exact.product(boundary.p, leftX))
             let originTerm = Exact.sum(Exact.product(ax, s(frame.origin.x)), Exact.product(az, s(frame.origin.z)))
-            lines.append(Line(a: ax, b: az, c: Exact.difference(Exact.negated(originTerm), boundary.r)))
+            let line = Line(a: ax, b: az, c: Exact.difference(Exact.negated(originTerm), Exact.product(boundary.r, determinant)))
+            lines.append(determinantSign < 0 ? line.negated : line)
         }
         var candidates: [Point] = []
         for i in lines.indices {
@@ -277,15 +288,19 @@ enum RoomWallStoredOverlap {
         )
     }
 
-    /// The homogeneous frame coordinates of a homogeneous world point: `u = (W - origin) . along` and `v = (W - origin) . left`,
-    /// each times the same `w`, so the map is exact for points of any denominator.
+    /// The homogeneous frame coordinates of a homogeneous world point, by the exact inverse of the frame matrix `[along left]`.
+    /// With `d = W - origin` and `det = along.x left.z - left.x along.z`, the coordinates are `u = (left.z d.x - left.x d.z) / det`
+    /// and `v = (along.x d.z - along.z d.x) / det`. The homogeneous form multiplies `det` by `p.w`, so it is exact for any `w`.
     private static func localPoint(_ p: Point, in frame: RoomWallPlacement) -> Point {
         let dx = Exact.difference(p.x, Exact.product(s(frame.origin.x), p.w))
         let dz = Exact.difference(p.z, Exact.product(s(frame.origin.z), p.w))
+        let along = (x: s(frame.along.x), z: s(frame.along.z))
+        let left = (x: s(frame.left.x), z: s(frame.left.z))
+        let determinant = Exact.difference(Exact.product(along.x, left.z), Exact.product(left.x, along.z))
         return Point(
-            x: Exact.sum(Exact.product(dx, s(frame.along.x)), Exact.product(dz, s(frame.along.z))),
-            z: Exact.sum(Exact.product(dx, s(frame.left.x)), Exact.product(dz, s(frame.left.z))),
-            w: p.w
+            x: Exact.difference(Exact.product(left.z, dx), Exact.product(left.x, dz)),
+            z: Exact.difference(Exact.product(along.x, dz), Exact.product(along.z, dx)),
+            w: Exact.product(determinant, p.w)
         )
     }
 

@@ -97,9 +97,23 @@ struct RoomWallPlacement {
         origin + along * u + left * v + SIMD3<Double>(0, 1, 0) * h
     }
 
-    /// The wall coordinates of a world point: along, across, and height above the base.
+    /// The wall coordinates of a world point: along, across, and height above the base. This is the inverse of `point` for
+    /// the stored frame. Along and across are the exact Cramer quotients of `[along left]`, each rounded once, so the map is
+    /// the correctly rounded inverse. A transpose would only be an inverse for orthonormal axes, and the stored axes are rounded.
     func local(_ world: SIMD3<Double>) -> SIMD3<Double> {
-        let offset = world - origin
-        return SIMD3<Double>((offset * along).sum(), (offset * left).sum(), world.y - origin.y)
+        typealias Exact = RoomClearanceExactArithmetic
+        func exact(_ value: Double) -> Exact.Expansion {
+            Exact.expansion(value)
+        }
+        let dx = Exact.difference(exact(world.x), exact(origin.x))
+        let dz = Exact.difference(exact(world.z), exact(origin.z))
+        let determinant = Exact.difference(Exact.product(exact(along.x), exact(left.z)), Exact.product(exact(left.x), exact(along.z)))
+        let u = Exact.difference(Exact.product(dx, exact(left.z)), Exact.product(exact(left.x), dz))
+        let v = Exact.difference(Exact.product(exact(along.x), dz), Exact.product(exact(along.z), dx))
+        return SIMD3<Double>(
+            RoomWallExactSign.roundedQuotient(u, determinant),
+            RoomWallExactSign.roundedQuotient(v, determinant),
+            world.y - origin.y
+        )
     }
 }

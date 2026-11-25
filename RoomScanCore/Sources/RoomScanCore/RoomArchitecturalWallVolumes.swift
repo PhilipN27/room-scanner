@@ -423,9 +423,16 @@ struct RoomWallVoid {
         let worldY = Exact.sum(e(host.origin.y), corner.h)
         let dx = Exact.difference(worldX, e(placement.origin.x))
         let dz = Exact.difference(worldZ, e(placement.origin.z))
-        let along = Exact.sum(Exact.product(dx, e(placement.along.x)), Exact.product(dz, e(placement.along.z)))
-        let across = Exact.sum(Exact.product(dx, e(placement.left.x)), Exact.product(dz, e(placement.left.z)))
-        return (RoomWallExactPoint(x: along, z: across), Exact.difference(worldY, e(placement.origin.y)))
+        // The exact inverse of the placement's frame matrix `[along left]`, by Cramer's rule. The determinant rides as the
+        // homogeneous w, so no quotient is taken and the map inverts the host's exact map for any stored frame.
+        let ax = e(placement.along.x)
+        let az = e(placement.along.z)
+        let lx = e(placement.left.x)
+        let lz = e(placement.left.z)
+        let determinant = Exact.difference(Exact.product(ax, lz), Exact.product(lx, az))
+        let along = Exact.difference(Exact.product(lz, dx), Exact.product(lx, dz))
+        let across = Exact.difference(Exact.product(ax, dz), Exact.product(az, dx))
+        return (RoomWallExactPoint(x: along, z: across, w: determinant), Exact.difference(worldY, e(placement.origin.y)))
     }
 
     /// The cut of an own opening in its host's frame: the full thickness between sill and head.

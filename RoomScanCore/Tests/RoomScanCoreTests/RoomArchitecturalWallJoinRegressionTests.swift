@@ -29,7 +29,7 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
 
     /// A plan node at a position in meters.
     private func node(_ name: String, _ x: Double, _ z: Double) throws -> RoomArchitecturalFloorNode {
-        RoomArchitecturalFloorNode(id: try Fixtures.identifier(name), position: RoomArchitecturalPlanPoint(x: x, z: z))
+        try RoomWallCornerScenes.node(name, x, z)
     }
 
     /// A wall of the witness height. Its end at `end` is a miter, and its start uses `startJoin`.
@@ -40,33 +40,12 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
         thickness: Double,
         startJoin: RoomArchitecturalWallJoin = .miter
     ) throws -> RoomArchitecturalWall {
-        RoomArchitecturalWall(
-            id: try Fixtures.identifier(name),
-            startNodeID: try Fixtures.identifier(start),
-            endNodeID: try Fixtures.identifier(end),
-            baseElevationMeters: 0,
-            heightMeters: wallHeight,
-            thicknessMeters: thickness,
-            startJoin: startJoin,
-            endJoin: .miter,
-            leftFaceMaterialID: try Fixtures.identifier(Fixtures.finishMaterial),
-            rightFaceMaterialID: try Fixtures.identifier(Fixtures.finishMaterial),
-            coveBase: nil
-        )
+        try RoomWallCornerScenes.wall(name, from: start, to: end, thickness: thickness, startJoin: startJoin)
     }
 
     /// A portal with no casing, so its opening is only its void. It is 1 m wide and 2 m high from the floor.
     private func portal(_ name: String, host: String, offset: Double) throws -> RoomWallOpening {
-        RoomWallOpening(
-            id: try Fixtures.identifier(name),
-            hostWallID: try Fixtures.identifier(host),
-            startOffsetMeters: offset,
-            widthMeters: 1,
-            sillHeightMeters: 0,
-            headHeightMeters: 2,
-            ledgeDepthMeters: 0,
-            kind: .casedPortal(RoomCasedPortalSpecification(casingWidthMeters: 0))
-        )
+        try RoomWallCornerScenes.portal(name, host: host, offset: offset)
     }
 
     /// A scene that declares the standard and canonical opening materials, so the neutral generator
@@ -76,12 +55,7 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
         walls: [RoomArchitecturalWall],
         openings: [RoomWallOpening] = []
     ) throws -> RoomArchitecturalScene {
-        try Fixtures.makeScene(
-            materials: try Fixtures.standardMaterials() + RoomOpeningMaterialBindings.canonicalMaterials(),
-            floorNodes: nodes,
-            walls: walls,
-            wallOpenings: openings
-        )
+        try RoomWallCornerScenes.scene(nodes: nodes, walls: walls, openings: openings)
     }
 
     /// Two walls leaving "node.p". "wall.pa" runs 3 m along +x to "node.a". "wall.pb" runs 3 m to `b`,
@@ -414,10 +388,9 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
     // MARK: Binary-exact acute control
 
     /// The binary-exact acute joint. "wall.pb" runs to (3, 4), so its length is 5 and its unit direction is (0.6, 0.8).
-    /// Both walls are 0.25 m thick. The inner corner is (0.25, 0.125), which lies exactly on the wall.pa face and on the
-    /// wall.pb inner face (0.8 x - 0.6 z = 0.125). The miter runs through the node and that corner, so its ideal slope is 2.
-    /// The stored frame holds the nearest Doubles to (0.6, 0.8) and to that slope, so the exact checks are exact for the
-    /// stored values rather than for the ideal rationals.
+    /// Both walls are 0.25 m thick. The ideal inner corner is (0.25, 0.125), on the wall.pa face and on the wall.pb inner
+    /// face (0.8 x - 0.6 z = 0.125). The stored Doubles for (0.6, 0.8) put that corner 2^-56 m clear of the wall.pb face, so
+    /// this scene is a near contact. The exact zero-area contact is in RoomArchitecturalWallVoidClosureTests.
     private func binaryAcuteScene(offset: Double?) throws -> RoomArchitecturalScene {
         try cornerScene(
             toB: (3, 4),
@@ -427,18 +400,25 @@ final class RoomArchitecturalWallJoinRegressionTests: XCTestCase {
         )
     }
 
-    /// Exact tangent: the void corner is the inner corner, so the contact has zero area. "wall.pb" must be bit-identical to
-    /// its no-opening mesh, and it must be closed.
-    func testBinaryExactAcuteTangentLeavesNeighborBitIdenticalToNoOpening() throws {
+    /// Near contact: the void corner is the ideal inner corner, which the stored frame places 2^-56 m clear of the wall.pb
+    /// face. The gap is strict, so "wall.pb" must stay bit-identical to its no-opening mesh, and the oracle decides the side
+    /// exactly. The zero-area contact itself is in RoomArchitecturalWallVoidClosureTests.
+    func testBinaryExactAcuteNearContactLeavesNeighborBitIdenticalToNoOpening() throws {
         let baseline = try generatedWall(binaryAcuteScene(offset: nil), "wall.pb")
         assertClosed(baseline)
-        let tangent = try binaryAcuteScene(offset: 0.25)
-        let contact = try Stored.exactOverlapCorners(of: "opening.pa.void", inWall: "wall.pb", in: tangent)
-        XCTAssertFalse(Stored.hasPositiveArea(contact), "the exact tangent contact must have zero area")
-        let mesh = try generatedWall(tangent, "wall.pb")
-        XCTAssertEqual(mesh, baseline, "exact tangent must not cut wall.pb")
+        let nearContact = try binaryAcuteScene(offset: 0.25)
+        let face = RoomWallAuthoredVoidOracle.Frame(
+            start: RoomArchitecturalPlanPoint(x: 0, z: 0),
+            end: RoomArchitecturalPlanPoint(x: 3, z: 4),
+            baseElevation: 0
+        )
+        XCTAssertLessThan(face.signAcross(SIMD3<Double>(0.25, 0, 0.125), minus: -0.125), 0, "the stored corner is clear of the face")
+        let contact = try Stored.exactOverlapCorners(of: "opening.pa.void", inWall: "wall.pb", in: nearContact)
+        XCTAssertFalse(Stored.hasPositiveArea(contact), "the near contact must have zero area")
+        let mesh = try generatedWall(nearContact, "wall.pb")
+        XCTAssertEqual(mesh, baseline, "a near contact must not cut wall.pb")
         assertClosed(mesh)
-        let host = try generatedWall(tangent, "wall.pa")
+        let host = try generatedWall(nearContact, "wall.pa")
         assertClosed(host)
     }
 
