@@ -183,6 +183,40 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
         return count
     }
 
+    /// The face that a vertical ray from far below meets first at plan point `p`. Every triangle whose plan
+    /// projection strictly contains `p` is a candidate, and its height comes from its own plane. The face normal is
+    /// the winding cross product, so a room-facing underside reports `facesDown`.
+    private func firstHitFromBelow(
+        _ p: Point,
+        _ components: [RoomArchitecturalShellComponent]
+    ) -> (height: Double, kind: RoomArchitecturalShellComponentKind, facesDown: Bool)? {
+        var best: (height: Double, kind: RoomArchitecturalShellComponentKind, facesDown: Bool)?
+        for component in components {
+            for triangle in Fixtures.allTriangles(component.mesh) {
+                let a = component.mesh.positions[triangle.0]
+                let b = component.mesh.positions[triangle.1]
+                let c = component.mesh.positions[triangle.2]
+                let s1 = signedSide(p, pt(a.x, a.z), pt(b.x, b.z))
+                let s2 = signedSide(p, pt(b.x, b.z), pt(c.x, c.z))
+                let s3 = signedSide(p, pt(c.x, c.z), pt(a.x, a.z))
+                guard (s1 > 0 && s2 > 0 && s3 > 0) || (s1 < 0 && s2 < 0 && s3 < 0) else {
+                    continue
+                }
+                let ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z
+                let vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z
+                let n = SIMD3(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+                guard abs(n.y) > 1e-12 else {
+                    continue
+                }
+                let height = a.y - (n.x * (p.x - a.x) + n.z * (p.z - a.z)) / n.y
+                if best == nil || height < best!.height {
+                    best = (height, component.kind, n.y < 0)
+                }
+            }
+        }
+        return best
+    }
+
     /// Every sample inside the footprint lies under exactly one upward face. Every sample outside lies under none.
     private func assertTilesCoverFootprint(
         _ tiles: [RoomArchitecturalShellComponent],
@@ -300,8 +334,9 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
             let box = bounds(tile.mesh)
             XCTAssertEqual(box.max.x - box.min.x, pitchX, accuracy: 1e-12)
             XCTAssertEqual(box.max.z - box.min.z, pitchZ, accuracy: 1e-12)
-            XCTAssertEqual(box.min.y, elevation, accuracy: 1e-12)
-            XCTAssertEqual(box.max.y, elevation + tileThickness, accuracy: 1e-12)
+            // Each tile rests on the flange tops, so its underside sits one flange height above the ceiling plane.
+            XCTAssertEqual(box.min.y, elevation + flangeHeight, accuracy: 1e-12)
+            XCTAssertEqual(box.max.y, elevation + flangeHeight + tileThickness, accuracy: 1e-12)
             Fixtures.assertClosedPrism(tile.mesh, area: pitchX * pitchZ, height: tileThickness)
             XCTAssertEqual(tile.materialID, try id("mat.test.finish"))
             XCTAssertEqual(Set(tile.mesh.submeshes.map(\.materialSlot)), [0])
@@ -314,8 +349,9 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
         let all = try generate(.actTwoByTwo, .twoByTwo, outer: outline)
         let tiles = ofKind(all, .actTile)
         XCTAssertEqual(tiles.count, 1)
-        XCTAssertEqual(planArea(tiles[0]), 0.09, accuracy: 1e-12)
-        Fixtures.assertClosedPrism(tiles[0].mesh, area: 0.09, height: tileThickness)
+        let tile = try XCTUnwrap(tiles.first)
+        XCTAssertEqual(planArea(tile), 0.09, accuracy: 1e-12)
+        Fixtures.assertClosedPrism(tile.mesh, area: 0.09, height: tileThickness)
         assertTilesCoverFootprint(tiles, try footprint(outline))
         XCTAssertEqual(ofKind(all, .actMainTee).count, 4)
         XCTAssertEqual(ofKind(all, .actCrossTee).count, 4)
@@ -416,23 +452,137 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
         }
     }
 
-    func testTeesSitAboveTheTileLayerWithoutARoomFacingDuplicate() throws {
+    func testFlangesHangAtTheCeilingPlaneWhileWebsRiseFromTheTiles() throws {
         let all = try generate(.actTwoByFour, .twoByFour, outer: bayFootprintCorners())
+        let flangeTop = elevation + flangeHeight
         let tees = ofKind(all, .actMainTee) + ofKind(all, .actCrossTee)
-        let tileTop = elevation + tileThickness
-        for tee in tees {
-            let box = bounds(tee.mesh)
-            XCTAssertGreaterThanOrEqual(box.min.y, tileTop - 1e-12, "\(tee.mesh.name) sits in the tile layer")
+        for tile in ofKind(all, .actTile) {
+            XCTAssertEqual(bounds(tile.mesh).min.y, flangeTop, accuracy: 1e-12, "\(tile.mesh.name) is not seated on the grid")
         }
-        // The lowest tee face is a flange underside that seats on the tile top, not a second room-facing surface.
-        let lowest = tees.map { bounds($0.mesh).min.y }.min() ?? 0
-        XCTAssertEqual(lowest, tileTop, accuracy: 1e-12)
         for tee in tees where isFlange(tee) {
-            XCTAssertEqual(bounds(tee.mesh).max.y, tileTop + flangeHeight, accuracy: 1e-12)
+            let box = bounds(tee.mesh)
+            XCTAssertEqual(box.min.y, elevation, accuracy: 1e-12, "\(tee.mesh.name) is not exposed at the ceiling plane")
+            XCTAssertEqual(box.max.y, flangeTop, accuracy: 1e-12, "\(tee.mesh.name) does not meet the tile underside")
         }
         for tee in tees where !isFlange(tee) {
-            XCTAssertEqual(bounds(tee.mesh).max.y, elevation + tileThickness + teeHeight, accuracy: 1e-12)
+            let box = bounds(tee.mesh)
+            XCTAssertEqual(box.min.y, flangeTop + tileThickness, accuracy: 1e-12, "\(tee.mesh.name) does not start at the tile top")
+            XCTAssertEqual(box.max.y, elevation + tileThickness + teeHeight, accuracy: 1e-12)
         }
+        let lowest = all.map { bounds($0.mesh).min.y }.min() ?? 0
+        XCTAssertEqual(lowest, elevation, accuracy: 1e-12)
+    }
+
+    func testFirstHitFromBelowFindsExposedFlangesAndSeatedTiles() throws {
+        let all = try generate(.actTwoByFour, .twoByFour, outer: bayFootprintCorners())
+        let flangeTop = elevation + flangeHeight
+        // Five millimetres inside a main flange, away from every cross line.
+        let mainFlange = try XCTUnwrap(firstHitFromBelow(pt(pitchX + 0.005, 0.45), all))
+        XCTAssertEqual(mainFlange.kind, .actMainTee)
+        XCTAssertTrue(mainFlange.facesDown, "the main flange underside must face the room")
+        XCTAssertEqual(mainFlange.height, elevation, accuracy: 1e-12)
+        // Five millimetres inside a cross flange, away from every main line.
+        let crossFlange = try XCTUnwrap(firstHitFromBelow(pt(0.3, 1.524 + 0.005), all))
+        XCTAssertEqual(crossFlange.kind, .actCrossTee)
+        XCTAssertTrue(crossFlange.facesDown)
+        XCTAssertEqual(crossFlange.height, elevation, accuracy: 1e-12)
+        // A tile interior and the tile beside a flange both show the tile underside, seated on the flange top.
+        let tileInterior = try XCTUnwrap(firstHitFromBelow(pt(0.3, 0.6), all))
+        XCTAssertEqual(tileInterior.kind, .actTile)
+        XCTAssertTrue(tileInterior.facesDown)
+        XCTAssertEqual(tileInterior.height, flangeTop, accuracy: 1e-12)
+        let beside = try XCTUnwrap(firstHitFromBelow(pt(pitchX - 0.015, 0.45), all))
+        XCTAssertEqual(beside.kind, .actTile)
+        XCTAssertEqual(beside.height, flangeTop, accuracy: 1e-12)
+    }
+
+    func testFirstHitSweepShowsFlangesOnSeamsAndSeatedTilesElsewhere() throws {
+        // Every seam of the 2-by-4 bay carries a flange: mains at each module line, crosses at each row line.
+        let all = try generate(.actTwoByFour, .twoByFour, outer: bayFootprintCorners())
+        let flangeTop = elevation + flangeHeight
+        let mainLines = [0, pitchX, 2 * pitchX, 3 * pitchX, 4 * pitchX]
+        let crossLines = [0, 0.3048, 1.524, 2.7432, 3.048]
+        let half = flangeWidth / 2
+        let samples = 60
+        var failures: [String] = []
+        for i in 0..<samples {
+            for j in 0..<samples {
+                let p = pt(2.4384 * (Double(i) + 0.3712) / Double(samples), 3.048 * (Double(j) + 0.6181) / Double(samples))
+                guard let hit = firstHitFromBelow(p, all) else {
+                    failures.append("(\(p.x), \(p.z)) has no face below")
+                    continue
+                }
+                let onSeam = mainLines.contains { abs(p.x - $0) < half } || crossLines.contains { abs(p.z - $0) < half }
+                let kindMatches = onSeam
+                    ? (hit.kind == .actMainTee || hit.kind == .actCrossTee)
+                    : hit.kind == .actTile
+                let expectedHeight = onSeam ? elevation : flangeTop
+                if !kindMatches || !hit.facesDown || abs(hit.height - expectedHeight) > 1e-12 {
+                    let expected = onSeam ? "a tee flange" : "a tile"
+                    failures.append("(\(p.x), \(p.z)) first hit \(hit.kind) at \(hit.height), expected \(expected) at \(expectedHeight)")
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty, "\(failures.count) sample(s) disagree, first: \(failures.prefix(3))")
+    }
+
+    func testParallelMainsOfNarrowAndShallowMarginsOccupyEachStripOnce() throws {
+        // A 0.02 m cell has perimeter mains at x = 0 and x = 0.02, and both flanges, 0.0238 m wide, reach the middle.
+        let narrow = rectangle(0.02, 0.3)
+        let narrowAll = try generate(.actTwoByTwo, .twoByTwo, outer: narrow)
+        XCTAssertEqual(ofKind(narrowAll, .actTile).count, 1)
+        assertNoPositiveVolumeOverlap(narrowAll, label: "0.02 by 0.30 m")
+        assertInsideRegion(narrowAll, try footprint(narrow))
+        assertTilesCoverFootprint(ofKind(narrowAll, .actTile), try footprint(narrow))
+        // A 1.2392 m bay with 0.010 m margins has perimeter lines at x = 0 and 0.01, and at 1.2292 and 1.2392.
+        let shallow = rectangle(2 * pitchX + 0.02, 2 * pitchX)
+        let shallowAll = try generate(.actTwoByTwo, .twoByTwo, outer: shallow)
+        assertNoPositiveVolumeOverlap(shallowAll, label: "1.2392 by 1.2192 m")
+        assertInsideRegion(shallowAll, try footprint(shallow))
+        assertTilesCoverFootprint(ofKind(shallowAll, .actTile), try footprint(shallow))
+    }
+
+    func testShaftTangentToAGridLineLeavesACompleteCeilingWithAnEmptyShaft() throws {
+        // The apex touches the x = 0.6096 grid line at one vertex, so the cell beside it keeps a pinched outline.
+        let apex = pt(0.6096, 0.35)
+        let hole: Hole = (id: "hole.tangent", corners: [pt(0.4, 0.2), apex, pt(0.4, 0.5)])
+        let outline = rectangle(1.2192, 1.2192)
+        let footprint = try footprint(outline, holes: [hole])
+        let all = try generate(.actTwoByTwo, .twoByTwo, outer: outline, holes: [hole])
+        let tiles = ofKind(all, .actTile)
+        let shaftArea = 0.5 * abs((0.6096 - 0.4) * (0.5 - 0.2) - (0.4 - 0.4) * (0.35 - 0.2))
+        XCTAssertEqual(tiles.reduce(0) { $0 + planArea($1) }, 1.2192 * 1.2192 - shaftArea, accuracy: 1e-9)
+        assertTilesCoverFootprint(tiles, footprint)
+        assertInsideRegion(all, footprint)
+        assertNoPositiveVolumeOverlap(all, label: "tangent shaft")
+        XCTAssertEqual(coverCount(pt(0.5, 0.35), tiles), 0, "the shaft must stay empty")
+        XCTAssertEqual(coverCount(pt(0.45, 0.3), tiles), 0, "the shaft interior below the grid line must stay empty")
+        XCTAssertEqual(coverCount(pt(0.45, 0.4), tiles), 0, "the shaft interior above the grid line must stay empty")
+        // The apex is binary-exact in its meshes: the tile vertex equals it bit for bit.
+        let apexKept = tiles.contains { tile in tile.mesh.positions.contains { $0.x == apex.x && $0.z == apex.z } }
+        XCTAssertTrue(apexKept, "the shaft apex must appear in the mesh output")
+    }
+
+    func testPositiveAreaCellFromAnAngledEdgeKeepsItsClosedIntersection() throws {
+        // The diagonal edge runs 1e-6 m below the cell corner, so the lower-right cell keeps a sliver of 2.5e-13 m^2.
+        let p = pitchX
+        let d = 1e-6
+        let outline = [pt(0, 0), pt(2 * p, 2 * p - d), pt(0, 2 * p)]
+        let all = try generate(.actTwoByTwo, .twoByTwo, outer: outline)
+        let tiles = ofKind(all, .actTile)
+        XCTAssertEqual(tiles.reduce(0) { $0 + planArea($1) }, 2 * p * p, accuracy: 1e-9)
+        XCTAssertEqual(coverCount(pt(0.609600125, 0.609599875), tiles), 1, "the positive sliver must be ceiling")
+        // The sliver is a right triangle with legs d/2 and p·d/(2p−d), so its area is half their product. Its tile keeps
+        // that area in the mesh output, which is 1.25e-13 m² (doubled area 2.5e-13).
+        let sliverArea = (d / 2) * (p * d / (2 * p - d)) / 2
+        let sliver = tiles.filter { tile in
+            let box = bounds(tile.mesh)
+            return box.min.x >= p - 1e-12 && box.max.x <= p + 1e-5 && box.max.z <= p + 1e-12
+        }
+        XCTAssertEqual(sliver.count, 1)
+        XCTAssertEqual(sliver.reduce(0) { $0 + planArea($1) }, sliverArea, accuracy: 1e-15)
+        assertNoPositiveVolumeOverlap(all, label: "angled outline")
+        assertInsideRegion(all, try footprint(outline))
     }
 
     func testOuterEdgeFlangesAreClippedToTheRoomEdge() throws {

@@ -8619,3 +8619,53 @@ Limits:
 - The full iPhone and iPad schemes were not run. The change touches Core only, and the unsigned iOS build succeeded.
 - Scrutiny and user-testing validators must re-review round-7 M2-B03 at milestone close, together with M2-B02.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-25, ArchViz Milestone 2 round-7 M2-B07 ACT seating and clipping closure (`m2-r7-b07-act-seating-clipping-closure`)
+
+Scope: round-7 M2-B07. Covers the ACT ceiling grid: `RoomArchitecturalACTGrid.swift`, `RoomArchitecturalACTPlanClip.swift`, `RoomArchitecturalACTTeeLayout.swift`, and their test file `RoomArchitecturalACTCeilingTests.swift`. The committed round-7 defects were: flanges buried above the tile tops, parallel mains overlapping by volume in narrow and shallow margins, a shaft tangent to a grid line throwing `invalidMesh`, and a positive sliver cell from an angled edge that was dropped.
+
+Changes:
+
+- Seating: flanges hang at the ceiling plane (bottom at the elevation, height 1/8 in). Tiles sit on the flange tops (bottom at elevation plus 1/8 in, thickness 5/8 in). Webs rise from the tile top to the same tee top as before (elevation plus tile thickness plus tee height).
+- Tee layout: each main and cross occupies its strip once. Parallel members on lines closer than twice the half-width split the gap at its midpoint where their runs overlap. A cross gives up the breadth span of each main it meets.
+- Clipping: a triangle clipped to a cell keeps any polygon with exact positive doubled area. No absolute sliver cutoff is applied. Edge-connected polygons form one solid. A boundary that pinches at a vertex, such as a hole touching the outline, splits at that vertex height into hole-free halves. Fan triangles are checked with exact arithmetic.
+- Solids: the ACT path builds prisms directly, not through `RoomNeutralPolygonExtrusion`, whose validator rejects sub-tolerance rings and holes that touch the outline. Each prism must be a closed, manifold, outward solid whose signed volume matches the exact fan area times height. Shared validator thresholds are unchanged.
+- Tests: the focused file gained `testFirstHitFromBelowFindsExposedFlangesAndSeatedTiles`, `testFirstHitSweepShowsFlangesOnSeamsAndSeatedTilesElsewhere`, `testFlangesHangAtTheCeilingPlaneWhileWebsRiseFromTheTiles`, `testParallelMainsOfNarrowAndShallowMarginsOccupyEachStripOnce`, `testShaftTangentToAGridLineLeavesACompleteCeilingWithAnEmptyShaft`, `testPositiveAreaCellFromAnAngledEdgeKeepsItsClosedIntersection`, `testOuterEdgeFlangesAreClippedToTheRoomEdge`, and `testModuleCapAdmitsExactlyTheMaximumLatticeAndRejectsOneMore`. The first-hit oracle is independent of the generator: it intersects each vertical ray with the triangle planes directly. The test file has no unguarded `tiles[0]` access; `XCTUnwrap` guards the optional lookups.
+
+Red evidence: `red-focused.log` executed 23 tests with 120 failures and 1 unexpected error (the tangent-shaft throw), before the production change.
+
+Digests (SHA-256) of the final sources, checked after the mutation restoration and again before the full run: `RoomArchitecturalACTGrid.swift` `221f44d62423782859a39dfa695c0d643b544ffae3a4de5fd0447b042e1a1408`; `RoomArchitecturalACTPlanClip.swift` `99bdeb16aaf6d6a13a9aba9d61b2b525e5558dceed5e4bb6ff62598010c2a8a2`; `RoomArchitecturalACTTeeLayout.swift` `cad5fcd06de7ce33d21efe7755354a2ee14a488edc6c3733d62eafbfa34ab2d5`; `RoomArchitecturalACTCeilingTests.swift` `dc35be014067ca4e9a4bb437827e8afb51cb957ff96ce13666d57b9f54b1f07a`.
+
+Full-module mutation. The three production ACT files were replaced with their committed versions from `669fbc3`. This mutant reproduces the round-7 defect. The named inventory was `RoomArchitecturalACTCeilingTests|RoomArchitecturalShellMeshTests|RoomNeutralSceneGridMaterialTests|RoomNeutralSceneGeneratorTests|RoomArchitecturalMaterialCompatibilityTests|RoomNeutralSceneGeneratorFailureTests`, which is 80 tests in six suites.
+
+| Stage | Result |
+| --- | --- |
+| Mutant build (`build-mutant.log`) | exit 0 |
+| Mutant tests (`test-mutant.log`) | exit 1 from test failures only. 80 executed, 123 failures (1 unexpected), 7 failing cases, 0 crash or trap lines |
+| Failing cases | first-hit from below, first-hit sweep, flange seating at the ceiling plane, full-module pitch and seating, parallel mains of narrow and shallow margins, angled sliver, tangent shaft |
+| Restoration | the three files were copied back from a backup taken before the mutation. `cmp` matched the backup, and the digests equal the values above |
+| Restored rebuild and rerun (`test-restored.log`) | exit 0. 80 executed, 0 failures. Executed test names match the mutant run exactly |
+
+Commands and results (macOS SwiftPM, scratch path `room-scanner-archviz-readiness/m2-r7-b07/swift-build`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift build --build-tests` | 0 | No `error:` lines |
+| Focused `swift test --filter RoomArchitecturalACTCeilingTests` (`focused-4.log`) | 0 | 24 executed, 0 failures |
+| Related suites (`related-1.log`): shell mesh, grid material, scene generator, material compatibility, generator failure | 0 | 56 executed, 0 failures |
+| Unfiltered `swift test` (`full-core.log`) | 0 | 1549 executed, 0 failures (0 unexpected), 1425.5 s, no `warning:` lines |
+| `python3 -B Scripts/verify_xcode_scaffold.py` (`structural-scaffold.log`) | 0 | `static structure passed` |
+| `python3 -B Scripts/verify_agent_guides.py` (`structural-agent-guides.log`) | 0 | 9 tracked guides, 57 recognized commands, 0 findings |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`structural-python-unittest.log`) | 0 | Ran 196 tests, OK |
+| `git diff --check` (`structural-diff-check.log`) | 0 | No output |
+
+Not run: the unsigned iOS build, the iPhone and iPad schemes, and simulator selection. The change is Core-only, the feature did not require them, and the container had 29 GB free at the time of the check, below the 40 GB figure in the native procedure.
+
+Limits:
+
+- The sliver's area is 1.25e-13 m², and its doubled area is 2.5e-13 m². The round-7 witness's "2.5e-13" is the doubled figure. The test asserts the area with a 1e-15 tolerance, which is the precision the shoelace sum can reach at coordinates near 0.6 m, and checks the point coverage.
+- The overlap check compares plan overlap of upward faces, for members whose bounding boxes overlap in height. It is a plan-based check, not a boolean volume.
+- Tee runs follow the unsplit boundary rings, so a pinch split adds no tee.
+- The 4096-module cap test takes about 8 s of the focused run.
+- Scrutiny and user-testing validators must re-review round-7 M2-B07 at milestone close.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

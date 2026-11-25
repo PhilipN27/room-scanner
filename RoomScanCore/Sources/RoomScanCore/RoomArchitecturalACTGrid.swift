@@ -6,9 +6,10 @@ import Foundation
 /// cells, and a footprint narrower than one module is a single cell. Every cell emits its closed intersection with
 /// the footprint, so no ceiling area is dropped. Whole modules stay exact boxes at the nominal pitch.
 ///
-/// Tees run along the axis-aligned tile edges, so they follow the grid, the margins, and every hole. Each tee is a
-/// flange on the tile tops with a web above it. Flanges and webs are clipped to the footprint, and a cross stops
-/// where it meets a main, so no tee lies outside the contour or inside a shaft and no two tees overlap in volume.
+/// Tees run along the axis-aligned tile edges, so they follow the grid, the margins, and every hole. Each tee has a
+/// flange whose room-facing bottom lies on the ceiling plane, and a web above the tiles. Tiles seat on the flange
+/// tops, so no tile overlaps a flange in volume. Each main and cross occupies its strip once, and a cross stops
+/// where it meets a main, so no tee lies outside the contour or inside a shaft.
 enum RoomArchitecturalACTGrid {
     /// Bounds the module lattice before any tile or tee is built.
     static let maximumModuleCount = 4_096
@@ -64,8 +65,11 @@ enum RoomArchitecturalACTGrid {
         let xCuts = cellBoundaries(from: minX, to: maxX, pitch: moduleX, count: Int(columnQuotient))
         let zCuts = cellBoundaries(from: minZ, to: maxZ, pitch: moduleZ, count: Int(rowQuotient))
 
+        // Tiles sit on the flange tops, so the flanges hang at the ceiling plane and no tile overlaps one.
         let elevation = ceiling.elevationMeters
-        let tileTop = elevation + tileThicknessMeters
+        let tileBottom = elevation + teeFlangeHeightMeters
+        let tileTop = tileBottom + tileThicknessMeters
+        let webHeight = teeHeightMeters - teeFlangeHeightMeters
         var layout = RoomArchitecturalACTTeeLayout()
         var result: [RoomArchitecturalShellComponent] = []
         for row in zCuts.indices.dropLast() {
@@ -77,16 +81,21 @@ enum RoomArchitecturalACTGrid {
                     maxZ: zCuts[row + 1]
                 )
                 let pieces = try RoomArchitecturalACTPlanClip.pieces(in: cell, triangles: triangles, name: name)
-                for (index, piece) in pieces.enumerated() {
-                    let mesh = try solid(
-                        name: "\(name).tile.\(column).\(row).\(index)",
-                        piece: piece,
-                        bottom: elevation,
-                        height: tileThicknessMeters,
-                        slot: tileSlot
-                    )
-                    result.append(RoomArchitecturalShellMeshes.makeComponent(.actTile, mesh, ceiling.materialID, closed: true))
-                    layout.record(piece, column: column, row: row)
+                var index = 0
+                for piece in pieces {
+                    for solid in piece.solids {
+                        let mesh = try closedSolid(
+                            name: "\(name).tile.\(column).\(row).\(index)",
+                            solid: solid,
+                            points: piece.points,
+                            bottom: tileBottom,
+                            height: tileThicknessMeters,
+                            slot: tileSlot
+                        )
+                        result.append(RoomArchitecturalShellMeshes.makeComponent(.actTile, mesh, ceiling.materialID, closed: true))
+                        index += 1
+                    }
+                    layout.record(piece.rings, column: column, row: row)
                 }
             }
         }
@@ -95,15 +104,13 @@ enum RoomArchitecturalACTGrid {
         let webHalf = teeWebThicknessMeters / 2
         let flanges = layout.plan(halfWidth: flangeHalf)
         let webs = layout.plan(halfWidth: webHalf)
-        let webBottom = tileTop + teeFlangeHeightMeters
-        let webHeight = teeHeightMeters - teeFlangeHeightMeters
         for index in flanges.mains.indices {
             result += try teeComponents(
                 member: "\(name).main.\(index)",
                 kind: .actMainTee,
                 part: "flange",
-                rectangle: mainRectangle(flanges.mains[index], halfWidth: flangeHalf),
-                bottom: tileTop,
+                rectangle: mainRectangle(flanges.mains[index]),
+                bottom: elevation,
                 height: teeFlangeHeightMeters,
                 materialID: gridMaterialID,
                 triangles: triangles
@@ -114,8 +121,8 @@ enum RoomArchitecturalACTGrid {
                 member: "\(name).main.\(index)",
                 kind: .actMainTee,
                 part: "web",
-                rectangle: mainRectangle(webs.mains[index], halfWidth: webHalf),
-                bottom: webBottom,
+                rectangle: mainRectangle(webs.mains[index]),
+                bottom: tileTop,
                 height: webHeight,
                 materialID: gridMaterialID,
                 triangles: triangles
@@ -126,8 +133,8 @@ enum RoomArchitecturalACTGrid {
                 member: "\(name).cross.\(index)",
                 kind: .actCrossTee,
                 part: "flange",
-                rectangle: crossRectangle(flanges.crosses[index], halfWidth: flangeHalf),
-                bottom: tileTop,
+                rectangle: crossRectangle(flanges.crosses[index]),
+                bottom: elevation,
                 height: teeFlangeHeightMeters,
                 materialID: gridMaterialID,
                 triangles: triangles
@@ -138,8 +145,8 @@ enum RoomArchitecturalACTGrid {
                 member: "\(name).cross.\(index)",
                 kind: .actCrossTee,
                 part: "web",
-                rectangle: crossRectangle(webs.crosses[index], halfWidth: webHalf),
-                bottom: webBottom,
+                rectangle: crossRectangle(webs.crosses[index]),
+                bottom: tileTop,
                 height: webHeight,
                 materialID: gridMaterialID,
                 triangles: triangles
@@ -175,29 +182,29 @@ enum RoomArchitecturalACTGrid {
         return cuts
     }
 
-    /// The plan rectangle of a main flange or web: its width straddles the main line, and its length follows the run.
+    /// The plan rectangle of a main flange or web: its breadth is the member's allocated width, and its length follows
+    /// the run.
     private static func mainRectangle(
-        _ run: RoomArchitecturalACTTeeLayout.Run,
-        halfWidth: Double
+        _ member: RoomArchitecturalACTTeeLayout.Member
     ) -> RoomArchitecturalACTPlanClip.Rectangle {
         RoomArchitecturalACTPlanClip.Rectangle(
-            minX: run.line - halfWidth,
-            maxX: run.line + halfWidth,
-            minZ: run.lower,
-            maxZ: run.upper
+            minX: member.breadthLower,
+            maxX: member.breadthUpper,
+            minZ: member.run.lower,
+            maxZ: member.run.upper
         )
     }
 
-    /// The plan rectangle of a cross flange or web: its width straddles the cross line, and its length follows the run.
+    /// The plan rectangle of a cross flange or web: its breadth is the member's allocated width, and its length follows
+    /// the run.
     private static func crossRectangle(
-        _ run: RoomArchitecturalACTTeeLayout.Run,
-        halfWidth: Double
+        _ member: RoomArchitecturalACTTeeLayout.Member
     ) -> RoomArchitecturalACTPlanClip.Rectangle {
         RoomArchitecturalACTPlanClip.Rectangle(
-            minX: run.lower,
-            maxX: run.upper,
-            minZ: run.line - halfWidth,
-            maxZ: run.line + halfWidth
+            minX: member.run.lower,
+            maxX: member.run.upper,
+            minZ: member.breadthLower,
+            maxZ: member.breadthUpper
         )
     }
 
@@ -213,27 +220,36 @@ enum RoomArchitecturalACTGrid {
         triangles: [[RoomArchitecturalPlanPoint]]
     ) throws -> [RoomArchitecturalShellComponent] {
         let pieces = try RoomArchitecturalACTPlanClip.pieces(in: rectangle, triangles: triangles, name: member)
-        return try pieces.enumerated().map { index, piece in
-            let mesh = try solid(
-                name: "\(member).\(index).\(part)",
-                piece: piece,
-                bottom: bottom,
-                height: height,
-                slot: teeSlot
-            )
-            return RoomArchitecturalShellMeshes.makeComponent(kind, mesh, materialID, closed: true)
+        var result: [RoomArchitecturalShellComponent] = []
+        for piece in pieces {
+            for solid in piece.solids {
+                let mesh = try closedSolid(
+                    name: "\(member).\(result.count).\(part)",
+                    solid: solid,
+                    points: piece.points,
+                    bottom: bottom,
+                    height: height,
+                    slot: teeSlot
+                )
+                result.append(RoomArchitecturalShellMeshes.makeComponent(kind, mesh, materialID, closed: true))
+            }
         }
+        return result
     }
 
-    /// A closed solid for one plan piece, from `bottom` up by `height`. Axis-aligned rectangles stay exact boxes.
-    private static func solid(
+    /// A closed solid for one plan solid, from `bottom` up by `height`. An axis-aligned rectangle stays an exact box.
+    /// Any other solid is a prism over its fan triangles, with one wall per boundary edge. Its outer loops are walls
+    /// of the outer submesh, and its holes are walls of the reveal submesh.
+    private static func closedSolid(
         name: String,
-        piece: RoomArchitecturalACTPlanClip.Piece,
+        solid: RoomArchitecturalACTPlanClip.Solid,
+        points: [RoomArchitecturalPlanPoint],
         bottom: Double,
         height: Double,
         slot: Int
     ) throws -> RoomNeutralMesh {
-        if piece.holes.isEmpty, let box = axisAlignedRectangle(piece.outer) {
+        if solid.loops.count == 1, !solid.loops[0].isHole,
+           let box = axisAlignedRectangle(solid.loops[0].indices.map { points[$0] }) {
             return try RoomNeutralMeshBuilder.box(
                 name: name,
                 materialSlot: slot,
@@ -241,37 +257,115 @@ enum RoomArchitecturalACTGrid {
                 max: SIMD3(box.maxX, bottom + height, box.maxZ)
             )
         }
-        let holes = try piece.holes.enumerated().map { index, ring in
-            RoomArchitecturalFootprintHole(
-                id: try RoomArchitecturalIdentifier(validating: "hole.\(index)"),
-                kind: .void,
-                polygonCorners: ring
+        let top = bottom + height
+        var buffers = PrismBuffers()
+        // Cap vertices: one set at the top, then one at the bottom, both indexed like `points`.
+        for point in points {
+            buffers.append(
+                position: SIMD3(point.x, top, point.z),
+                normal: SIMD3(0, 1, 0),
+                tangent: SIMD4(1, 0, 0, -1),
+                uv: SIMD2(point.x, point.z)
             )
         }
-        do {
-            return try RoomNeutralPolygonExtrusion.extrude(
-                name: name,
-                footprint: RoomArchitecturalFootprint(polygonCorners: piece.outer, holes: holes),
-                bottomElevationMeters: bottom,
-                heightMeters: height,
-                materialSlots: RoomNeutralPolygonMaterialSlots(top: slot, bottom: slot, wall: slot, reveal: slot)
+        let bottomBase = UInt32(points.count)
+        for point in points {
+            buffers.append(
+                position: SIMD3(point.x, bottom, point.z),
+                normal: SIMD3(0, -1, 0),
+                tangent: SIMD4(1, 0, 0, 1),
+                uv: SIMD2(point.x, point.z)
             )
-        } catch let error as RoomNeutralPolygonError {
-            throw RoomNeutralMeshError(polygonError: error, name: name)
         }
+        // The top faces +Y, so its triangles wind clockwise in plan: swap the last two corners.
+        for triangle in solid.triangles {
+            buffers.indices.append(contentsOf: [UInt32(triangle[0]), UInt32(triangle[2]), UInt32(triangle[1])])
+        }
+        for triangle in solid.triangles {
+            buffers.indices.append(contentsOf: [
+                bottomBase + UInt32(triangle[0]),
+                bottomBase + UInt32(triangle[1]),
+                bottomBase + UInt32(triangle[2])
+            ])
+        }
+        let capIndexCount = solid.triangles.count * 3
+
+        let outerStart = buffers.indices.count
+        for loop in solid.loops where !loop.isHole {
+            buffers.appendWalls(loop.indices.map { points[$0] }, bottom: bottom, top: top)
+        }
+        let outerCount = buffers.indices.count - outerStart
+        let revealStart = buffers.indices.count
+        for loop in solid.loops where loop.isHole {
+            buffers.appendWalls(loop.indices.map { points[$0] }, bottom: bottom, top: top)
+        }
+        let revealCount = buffers.indices.count - revealStart
+
+        var submeshes = [
+            RoomNeutralSubmesh(materialSlot: slot, indexStart: 0, indexCount: capIndexCount),
+            RoomNeutralSubmesh(materialSlot: slot, indexStart: capIndexCount, indexCount: capIndexCount),
+            RoomNeutralSubmesh(materialSlot: slot, indexStart: 2 * capIndexCount, indexCount: outerCount)
+        ]
+        if revealCount > 0 {
+            submeshes.append(RoomNeutralSubmesh(materialSlot: slot, indexStart: revealStart, indexCount: revealCount))
+        }
+        let mesh = try RoomNeutralMesh(
+            name: name,
+            positions: buffers.positions,
+            normals: buffers.normals,
+            tangents: buffers.tangents,
+            uv0: buffers.uv0,
+            indices: buffers.indices,
+            submeshes: submeshes
+        )
+
+        // The exact area of the fan times the stored height, rounded once, must equal the solid's volume.
+        var doubledArea = RoomClearanceExactArithmetic.expansion(0)
+        for triangle in solid.triangles {
+            doubledArea = RoomClearanceExactArithmetic.sum(
+                doubledArea,
+                RoomNeutralPolygonTriangulator.exactDoubledArea(triangle.map { points[$0] })
+            )
+        }
+        let storedHeight = RoomClearanceExactArithmetic.difference(
+            RoomClearanceExactArithmetic.expansion(top),
+            RoomClearanceExactArithmetic.expansion(bottom)
+        )
+        let expectedVolume = RoomClearanceExactArithmetic.rounded(
+            RoomClearanceExactArithmetic.product(doubledArea, storedHeight).map { $0 / 2 }
+        )
+        let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
+        guard report.isClosedManifold,
+              report.isOutwardOriented,
+              abs(report.signedVolume - expectedVolume) <= 1e-9 * max(1, abs(expectedVolume))
+        else {
+            throw RoomNeutralMeshError.invalidMesh(name: name, reason: "clipped tee or tile is not a closed outward solid")
+        }
+        return mesh
     }
 
-    /// The bounds of a four-corner ring whose edges alternate between plan axes, or nil for any other ring.
+    /// The bounds of a rectangle, or nil for any other ring. Points that continue straight through their neighbors are
+    /// not corners, so a rectangle with extra points along its sides still counts.
     private static func axisAlignedRectangle(
         _ ring: [RoomArchitecturalPlanPoint]
     ) -> RoomArchitecturalACTPlanClip.Rectangle? {
-        guard ring.count == 4 else {
+        let corners = ring.indices.compactMap { index -> RoomArchitecturalPlanPoint? in
+            let before = ring[(index + ring.count - 1) % ring.count]
+            let after = ring[(index + 1) % ring.count]
+            let straight = RoomClearanceExactPredicates.orientation(
+                RoomClearanceExactPoint(ring[index]),
+                RoomClearanceExactPoint(before),
+                RoomClearanceExactPoint(after)
+            ) == 0
+            return straight ? nil : ring[index]
+        }
+        guard corners.count == 4 else {
             return nil
         }
         var alongX: [Bool] = []
         for index in 0..<4 {
-            let start = ring[index]
-            let end = ring[(index + 1) % 4]
+            let start = corners[index]
+            let end = corners[(index + 1) % 4]
             guard (start.x == end.x) != (start.z == end.z) else {
                 return nil
             }
@@ -280,13 +374,64 @@ enum RoomArchitecturalACTGrid {
         guard alongX[0] != alongX[1], alongX[1] != alongX[2], alongX[2] != alongX[3], alongX[3] != alongX[0] else {
             return nil
         }
-        let xs = ring.map(\.x)
-        let zs = ring.map(\.z)
+        let xs = corners.map(\.x)
+        let zs = corners.map(\.z)
         return RoomArchitecturalACTPlanClip.Rectangle(
             minX: xs.min() ?? 0,
             maxX: xs.max() ?? 0,
             minZ: zs.min() ?? 0,
             maxZ: zs.max() ?? 0
         )
+    }
+}
+
+/// Growing vertex and index arrays for one prism. Walls get their own vertices, so each keeps a sharp normal.
+private struct PrismBuffers {
+    var positions: [SIMD3<Double>] = []
+    var normals: [SIMD3<Double>] = []
+    var tangents: [SIMD4<Double>] = []
+    var uv0: [SIMD2<Double>] = []
+    var indices: [UInt32] = []
+
+    /// Appends one vertex and returns its index.
+    @discardableResult
+    mutating func append(
+        position: SIMD3<Double>,
+        normal: SIMD3<Double>,
+        tangent: SIMD4<Double>,
+        uv: SIMD2<Double>
+    ) -> UInt32 {
+        positions.append(position)
+        normals.append(normal)
+        tangents.append(tangent)
+        uv0.append(uv)
+        return UInt32(positions.count - 1)
+    }
+
+    /// Two triangles per directed edge of `loop`. The solid lies on the left of each edge, so the right-hand normal
+    /// points out of the material on an outer loop and into the void on a hole.
+    mutating func appendWalls(_ loop: [RoomArchitecturalPlanPoint], bottom: Double, top: Double) {
+        for index in loop.indices {
+            let start = loop[index]
+            let end = loop[(index + 1) % loop.count]
+            let dx = end.x - start.x
+            let dz = end.z - start.z
+            let length = (dx * dx + dz * dz).squareRoot()
+            let tx = dx / length
+            let tz = dz / length
+            let normal = SIMD3<Double>(tz, 0, -tx)
+            // cross(normal, tangent) is -Y, so w = -1 makes the bitangent +Y and V rises with height.
+            let tangent = SIMD4<Double>(tx, 0, tz, -1)
+            let base = UInt32(positions.count)
+            for (point, height) in [(start, bottom), (end, bottom), (end, top), (start, top)] {
+                append(
+                    position: SIMD3(point.x, height, point.z),
+                    normal: normal,
+                    tangent: tangent,
+                    uv: SIMD2(point.x * tx + point.z * tz, height)
+                )
+            }
+            indices.append(contentsOf: [base, base + 2, base + 1, base, base + 3, base + 2])
+        }
     }
 }
