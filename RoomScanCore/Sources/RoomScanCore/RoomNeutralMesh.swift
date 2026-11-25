@@ -195,25 +195,27 @@ public enum RoomNeutralMeshValidator {
             }
         }
 
-        // Each island is measured from its own first vertex. Differences from that vertex stay small, so the sum keeps
-        // the precision of the local geometry however far the island sits from the world origin.
+        // Each island's volume is summed exactly, six times over, so its sign and magnitude hold however far the island
+        // sits from the world origin. Each island is rounded once, after its exact sum.
         var islandIndex: [Int: Int] = [:]
-        var islandVolumes: [Double] = []
-        var references: [SIMD3<Double>] = []
+        var islandSixfold: [RoomClearanceExactArithmetic.Expansion] = []
         for face in faces {
             let root = islands.root(of: face.a)
             let index: Int
             if let known = islandIndex[root] {
                 index = known
             } else {
-                index = islandVolumes.count
+                index = islandSixfold.count
                 islandIndex[root] = index
-                islandVolumes.append(0)
-                references.append(face.p0)
+                islandSixfold.append([])
             }
-            let reference = references[index]
-            islandVolumes[index] += dot3(face.p0 - reference, cross3(face.p1 - reference, face.p2 - reference)) / 6.0
+            islandSixfold[index] = RoomClearanceExactArithmetic.sum(
+                islandSixfold[index],
+                exactSixfoldVolume(face.p0, face.p1, face.p2)
+            )
         }
+        let islandVolumes = islandSixfold.map { RoomClearanceExactArithmetic.rounded($0) / 6.0 }
+        let totalSixfold = islandSixfold.reduce([]) { RoomClearanceExactArithmetic.sum($0, $1) }
 
         var boundary = 0
         var nonManifold = 0
@@ -233,14 +235,35 @@ public enum RoomNeutralMeshValidator {
         }
 
         // Orientation is certified island by island, so a large outward island cannot hide an inverted one.
-        let outward = consistent && !islandVolumes.isEmpty && islandVolumes.allSatisfy { $0 > 0 }
+        let outward = consistent && !islandSixfold.isEmpty
+            && islandSixfold.allSatisfy { RoomClearanceExactArithmetic.sign($0) > 0 }
         return RoomNeutralClosedSolidReport(
             boundaryEdgeCount: boundary,
             nonManifoldEdgeCount: nonManifold,
             degenerateTriangleCount: degenerate,
             isOutwardOriented: outward,
-            signedVolume: islandVolumes.reduce(0, +),
+            signedVolume: RoomClearanceExactArithmetic.rounded(totalSixfold) / 6.0,
             islandVolumes: islandVolumes
+        )
+    }
+
+    /// Six times the signed volume of the tetrahedron from the origin through three stored positions, p0 · (p1 x p2),
+    /// as an exact expansion. Stored coordinates are exact doubles, so no translation is needed.
+    private static func exactSixfoldVolume(
+        _ p0: SIMD3<Double>,
+        _ p1: SIMD3<Double>,
+        _ p2: SIMD3<Double>
+    ) -> RoomClearanceExactArithmetic.Expansion {
+        typealias Exact = RoomClearanceExactArithmetic
+        func exact(_ value: Double) -> Exact.Expansion {
+            Exact.expansion(value)
+        }
+        let crossX = Exact.difference(Exact.product(exact(p1.y), exact(p2.z)), Exact.product(exact(p1.z), exact(p2.y)))
+        let crossY = Exact.difference(Exact.product(exact(p1.z), exact(p2.x)), Exact.product(exact(p1.x), exact(p2.z)))
+        let crossZ = Exact.difference(Exact.product(exact(p1.x), exact(p2.y)), Exact.product(exact(p1.y), exact(p2.x)))
+        return Exact.sum(
+            Exact.sum(Exact.product(exact(p0.x), crossX), Exact.product(exact(p0.y), crossY)),
+            Exact.product(exact(p0.z), crossZ)
         )
     }
 

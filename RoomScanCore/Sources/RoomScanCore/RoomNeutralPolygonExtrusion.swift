@@ -44,21 +44,9 @@ public enum RoomNeutralPolygonExtrusion {
             throw RoomNeutralPolygonError.triangulationFailed(path: "footprint")
         }
 
-        // Each triangle must wind counterclockwise, and together they must cover the contour minus its
-        // holes. The shoelace total is computed here, separately from the triangulator.
-        let expectedArea = RoomArchitecturalPlanGeometry.doubledSignedArea(outer) / 2
-            + holes.reduce(0.0) { $0 + RoomArchitecturalPlanGeometry.doubledSignedArea($1) / 2 }
-        var coveredArea = 0.0
-        for t in stride(from: 0, to: triangles.count, by: 3) {
-            let a = plan[triangles[t]]
-            let b = plan[triangles[t + 1]]
-            let c = plan[triangles[t + 2]]
-            guard RoomNeutralPolygonTriangulator.turnSign(a, b, c) > 0 else {
-                throw RoomNeutralPolygonError.triangulationFailed(path: "footprint")
-            }
-            coveredArea += RoomArchitecturalPlanGeometry.cross(a, b, c) / 2
-        }
-        guard abs(coveredArea - expectedArea) <= 1e-9 * max(1, expectedArea) else {
+        // Each triangle must wind counterclockwise, and together their exact areas must equal the exact area of the
+        // contour minus its holes. The check repeats the triangulator's exact test on its output.
+        guard RoomNeutralPolygonTriangulator.coversRegionExactly(triangles, points: plan, outer: outer, holes: holes) else {
             throw RoomNeutralPolygonError.triangulationFailed(path: "footprint")
         }
 
@@ -138,7 +126,15 @@ public enum RoomNeutralPolygonExtrusion {
             submeshes: submeshes
         )
         let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
-        let expectedVolume = expectedArea * heightMeters
+        // The exact region area times the stored height, rounded once. A float area drifts for a far-field footprint.
+        let region = RoomNeutralPolygonTriangulator.exactDoubledRegionArea(outer: outer, holes: holes)
+        let storedHeight = RoomClearanceExactArithmetic.difference(
+            RoomClearanceExactArithmetic.expansion(top),
+            RoomClearanceExactArithmetic.expansion(bottom)
+        )
+        let expectedVolume = RoomClearanceExactArithmetic.rounded(
+            RoomClearanceExactArithmetic.product(region, storedHeight).map { $0 / 2 }
+        )
         guard report.isClosedManifold,
               report.isOutwardOriented,
               abs(report.signedVolume - expectedVolume) <= 1e-9 * max(1, abs(expectedVolume))
@@ -258,12 +254,16 @@ public enum RoomNeutralPolygonExtrusion {
             && RoomClearanceExactPredicates.dotSign(exactCorner, exactBefore, exactCorner, exactAfter) < 0
     }
 
+    /// Reverses the ring when its exact signed area is negative, so it winds counterclockwise.
     static func counterclockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
-        RoomArchitecturalPlanGeometry.doubledSignedArea(ring) < 0 ? Array(ring.reversed()) : ring
+        RoomClearanceExactArithmetic.sign(RoomNeutralPolygonTriangulator.exactDoubledArea(ring)) < 0
+            ? Array(ring.reversed()) : ring
     }
 
+    /// Reverses the ring when its exact signed area is positive, so it winds clockwise.
     static func clockwise(_ ring: [RoomArchitecturalPlanPoint]) -> [RoomArchitecturalPlanPoint] {
-        RoomArchitecturalPlanGeometry.doubledSignedArea(ring) > 0 ? Array(ring.reversed()) : ring
+        RoomClearanceExactArithmetic.sign(RoomNeutralPolygonTriangulator.exactDoubledArea(ring)) > 0
+            ? Array(ring.reversed()) : ring
     }
 }
 

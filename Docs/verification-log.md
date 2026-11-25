@@ -8449,3 +8449,56 @@ Limits:
 - `testHostNetworkCanaryMatchesExpectedReachability` skipped in both focused runs, as it does without a canary URL.
 
 - B18 (finish tint and roughness) is addressed by this entry. Scrutiny and user-testing validators must re-review it at milestone close.
+
+## 2026-11-25, ArchViz Milestone 2 round-7 M2-B01 cap-area cancellation closure (`m2-r7-b01-cap-area-cancellation-closure`)
+
+Scope: round-7 M2-B01. Two valid shallow triangles were rejected as `triangulationFailed(path: "footprint")` by float cap-coverage checks, depending on the cyclic order that ear clipping emitted. The witnesses are the h8192 triangle (corners (0,0), (8192, 8192 - 3*2^-40), (16384, 16384), height 1 m, exact doubled area 3*2^-26 m^2) and the far-field triangle (corners (0,0), (24000, 24000), (48000, 48000 + 2^-36), height 0.25 m). Valid rings now pass. Genuinely invalid rings still fail with typed errors. This entry also closes the matched mutation and restoration inventory gap for the same change.
+
+Changes:
+
+- `RoomScanCore/Sources/RoomScanCore/RoomNeutralPolygonTriangulator.swift`: `isComplete` checks the triangle count, then calls the new `coversRegionExactly`. That check requires every triangle to turn counterclockwise (exact `turnSign`), and requires the exact sum of triangle doubled areas to equal the exact doubled region area. Helpers: `exactDoubledArea` (triangle and ring) and `exactDoubledRegionArea` (outer ring plus signed holes).
+- `RoomScanCore/Sources/RoomScanCore/RoomNeutralPolygonExtrusion.swift`: the footprint coverage check calls `coversRegionExactly`. The expected volume is the exact region area times the exact stored height (top minus bottom), rounded once. Ring winding uses the exact sign.
+- `RoomScanCore/Sources/RoomScanCore/RoomNeutralMesh.swift`: `closedSolidReport` sums each island's six-times volume exactly, rounds once per island, and certifies outward orientation per island by exact sign. The total signed volume is rounded from the exact total.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomNeutralPolygonExactOracle.swift` (new): `DyadicOracle`, a fixed-point exact arithmetic (multiples of 2^-256, 40 limbs). It shares no code with `RoomClearanceExactArithmetic`.
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomNeutralPolygonShallowCapTests.swift` (new, 6 tests): the oracle reproduces both witness areas; extrusion, slab through the shell path, scene generation, and footprint triangulation each produce exact results in all six cyclic orders of each witness; a bow-tie ring still fails with `selfIntersection`.
+- `RoomNeutralPolygonPreservationTests.swift`, `RoomNeutralPolygonTestSupport.swift`, and `RoomNeutralPolygonBridges.swift` are unchanged from HEAD.
+
+Digests (SHA-256). HEAD baseline before editing: Triangulator `0ac12a184f90e883b021336f506c01d9736be4d05dffcbdc2f15661d2c4f2f53`, Extrusion `c06e51db9dcba9b93ed292b8bf05573c47eccfdd91376197ca44a3e1c8bf556d`, Mesh `1839d41dff01c0be490a0ef45d3e60007bc8921cb679724f4fb9fffe53459d93`, PreservationTests `9685dc7dabe70ef8e94372e353ccf7ad4758dd1505d21ba13be4c7e023f852b2`, TestSupport `14447cef86542b7781f1c0ced0cec2e3c45c27d580e53224d9aaeb89ea06d0ce`. Fixed sources, recorded before mutation and checked again after every restoration: Triangulator `46fd00c8025836493984dfd2c38349a680093c9214c7d779ee6e92f5747701b2`, Extrusion `74e9861848f4209546452be2d5d0085315b7737761f33572c777eabb918a5688`, Mesh `be2d29eb32c625c920919b455d3387489e4fdd2a233a0259dac67788a7473d94`, Bridges (unchanged) `a8650858d9c337b4db2bee5e319b6f48f4d84149fe59625d9fd8af58e8652fa8`. Every restore reported `byteIdentical: true`.
+
+Commands and results (macOS SwiftPM, arm64, macOS 14 target; logs are in `room-scanner-archviz-readiness/m2-r7-b01-cap-area-closure/`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift build --build-tests` (`green-build.log`) | 0 | Build complete, zero `warning:` lines. |
+| `swift test --filter RoomNeutralPolygonShallowCapTests` on HEAD production sources with the new tests (`red-witness.log`) | 1 | 6 executed, 4 failures: the extrusion, scene, slab-through-shell, and footprint-region tests, each in the cyclic-order loop. The oracle and bow-tie control passed. |
+| Same filter after the fix (`green-witness.log`) | 0 | 6 executed, 0 failures. |
+| `swift test --filter RoomNeutral` after the fix (`green-roomneutral.log`) | 0 | 146 executed, 0 failures, 40.9 s. |
+| Mutation campaign (table below) | see table | Each restoration produced an empty inventory diff. |
+| `swift test` unfiltered (`full-swift-test.log`) | 0 | 1532 executed, 0 failures (0 unexpected), 1410.9 s. No `warning:` lines in the log. |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`python-unittest.log`) | 0 | Ran 196 tests in 85.0 s, OK. |
+| `python3 -B Scripts/verify_xcode_scaffold.py` (`verify-xcode-scaffold.log`) | 0 | `static structure passed`. |
+| `git diff --check` (`git-diff-check.log`) | 0 | No output. |
+
+Mutation campaign. Each row applies one mutant to the fixed sources, runs the named inventory, restores the fixed sources byte for byte, reruns the same inventory, and compares the two. Restored runs passed every time. The inventory compare reported `inventoryMatches: true` with empty `extraInMutant` and `missingFromMutant` for all eight rows.
+
+| Mutant (`mutate.py` id) | Inventory | Mutant result | Restored result | Outcome |
+| --- | --- | --- | --- | --- |
+| `m1-absolute-corner`: straight-corner test uses an absolute float area | seven-case | 2 of 7 tests failed (both notch cases; 7 assertion failures) | 7 of 7 passed | Killed both notch cases |
+| `m2-always-collinear`: incident-edge collinearity always true | seven-case | 2 of 7 failed (both beveled-hole cases) | 7 of 7 passed | Killed both beveled-hole cases |
+| `m2-bridge-collinearity`: incident-edge collinearity with absolute float tolerance | seven-case | 0 failed | 7 of 7 passed | Not killed |
+| `m2-no-collinear-rejection`: incident-edge rejection removed | seven-case | 0 failed | 7 of 7 passed | Not killed |
+| `m3-relative-flat-cap`: relative sine threshold 1e-12 in the turn predicate and mesh sliver check | seven-case | 0 failed | 7 of 7 passed | Not killed |
+| `m3-relative-flat-1e-9`: relative sine threshold 1e-9 in the same two places | seven-case | 4 of 7 failed (beveled-hole x2, shallow x2) | 7 of 7 passed | Killed beveled-hole x2 and shallow x2 |
+| `m4-float-coverage`: cap coverage reverted to a float sum with a 1e-9 tolerance | six shallow | 4 of 6 failed | 6 of 6 passed | Killed |
+| `m5-float-volume-terms`: per-face volume terms reverted to float products | six shallow | 3 of 6 failed | 6 of 6 passed | Killed |
+
+Timing. The dense hole test `testDenseLayoutSampleFromSecondSeedTriangulatesAndExtrudes` took 19.8 s in the unfiltered run and 19.7 s in the focused RoomNeutral run. Earlier focused runs in this session recorded about 15.9 to 16.1 s before the exact arithmetic change. No HEAD stash baseline was re-measured for this entry. `testFormerlyRejectedDenseLayoutsTriangulateAndExtrudeAsClosedPrisms` took 6.9 s. These are observations, not gates.
+
+Evidence tier: macOS SwiftPM XCTest of RoomScanCore, with independent exact stored-double oracle. This is Core-only. No Simulator, iOS build, device, or rendered output was used for this entry.
+
+Limits:
+
+- The seven-case inventory is the round-7 review's matched set. The preservation class has eight tests. The eighth, `testFootprintRegionTriangulatesEveryPreservedWitness`, passed in the unfiltered run and is outside that selection.
+- The round-7 M2 killing set (beveled-hole x2) reproduces only with the broad always-collinear variant. The narrower absolute-tolerance and no-rejection variants kill nothing. The M2 reproduction is therefore partial, and the narrower variants are reported as not killing.
+- The full iPhone and iPad schemes and the unsigned iOS build were not run for this entry. The change touches Core only.
+- Scrutiny and user-testing validators must re-review round-7 M2-B01 at milestone close.

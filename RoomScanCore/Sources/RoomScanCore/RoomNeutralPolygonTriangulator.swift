@@ -43,32 +43,78 @@ enum RoomNeutralPolygonTriangulator {
         guard let sequence = RoomNeutralPolygonBridges.mergedRing(points: points, rings: rings) else {
             return nil
         }
-        let expectedArea = RoomArchitecturalPlanGeometry.doubledSignedArea(outer) / 2
-            + holes.reduce(0.0) { $0 + RoomArchitecturalPlanGeometry.doubledSignedArea($1) / 2 }
         var clipper = EarClipper()
         guard let start = clipper.link(sequence, points: points) else {
             return nil
         }
         clipper.earcutLinked(start, pass: 0)
         guard let triangles = restoringUnusedVertices(clipper.triangles, points: points),
-              isComplete(triangles, points: points, expectedArea: expectedArea, holeCount: holes.count) else {
+              isComplete(triangles, points: points, outer: outer, holes: holes) else {
             return nil
         }
         return triangles
     }
 
-    /// True when the triangles have the expected count, each turns counterclockwise, and they cover
-    /// the expected area.
+    /// True when the triangles have the expected count and cover the region exactly, each turning counterclockwise.
     private static func isComplete(
         _ triangles: [Int],
         points: [RoomArchitecturalPlanPoint],
-        expectedArea: Double,
-        holeCount: Int
+        outer: [RoomArchitecturalPlanPoint],
+        holes: [[RoomArchitecturalPlanPoint]]
     ) -> Bool {
-        guard triangles.count == 3 * (points.count + 2 * holeCount - 2) else {
+        guard triangles.count == 3 * (points.count + 2 * holes.count - 2) else {
             return false
         }
-        var covered = 0.0
+        return coversRegionExactly(triangles, points: points, outer: outer, holes: holes)
+    }
+
+    /// Exact twice the signed area of the triangle `a`, `b`, `c` in plan (x, z). Its sign is `turnSign`.
+    static func exactDoubledArea(
+        _ a: RoomArchitecturalPlanPoint,
+        _ b: RoomArchitecturalPlanPoint,
+        _ c: RoomArchitecturalPlanPoint
+    ) -> RoomClearanceExactArithmetic.Expansion {
+        typealias Exact = RoomClearanceExactArithmetic
+        let bx = Exact.difference(Exact.expansion(b.x), Exact.expansion(a.x))
+        let bz = Exact.difference(Exact.expansion(b.z), Exact.expansion(a.z))
+        let cx = Exact.difference(Exact.expansion(c.x), Exact.expansion(a.x))
+        let cz = Exact.difference(Exact.expansion(c.z), Exact.expansion(a.z))
+        return Exact.difference(Exact.product(bx, cz), Exact.product(bz, cx))
+    }
+
+    /// Exact twice the signed area of a closed ring, by the shoelace formula over its stored corners.
+    static func exactDoubledArea(_ ring: [RoomArchitecturalPlanPoint]) -> RoomClearanceExactArithmetic.Expansion {
+        typealias Exact = RoomClearanceExactArithmetic
+        var sum: Exact.Expansion = []
+        for index in ring.indices {
+            let current = ring[index]
+            let next = ring[(index + 1) % ring.count]
+            let cross = Exact.difference(
+                Exact.product(Exact.expansion(current.x), Exact.expansion(next.z)),
+                Exact.product(Exact.expansion(next.x), Exact.expansion(current.z))
+            )
+            sum = Exact.sum(sum, cross)
+        }
+        return sum
+    }
+
+    /// Exact twice the signed area of the contour minus its holes.
+    static func exactDoubledRegionArea(
+        outer: [RoomArchitecturalPlanPoint],
+        holes: [[RoomArchitecturalPlanPoint]]
+    ) -> RoomClearanceExactArithmetic.Expansion {
+        holes.reduce(exactDoubledArea(outer)) { RoomClearanceExactArithmetic.sum($0, exactDoubledArea($1)) }
+    }
+
+    /// True when every triangle turns counterclockwise and the exact triangle areas sum to the exact region area.
+    static func coversRegionExactly(
+        _ triangles: [Int],
+        points: [RoomArchitecturalPlanPoint],
+        outer: [RoomArchitecturalPlanPoint],
+        holes: [[RoomArchitecturalPlanPoint]]
+    ) -> Bool {
+        typealias Exact = RoomClearanceExactArithmetic
+        var covered: Exact.Expansion = []
         for t in stride(from: 0, to: triangles.count, by: 3) {
             let a = points[triangles[t]]
             let b = points[triangles[t + 1]]
@@ -76,9 +122,9 @@ enum RoomNeutralPolygonTriangulator {
             guard turnSign(a, b, c) > 0 else {
                 return false
             }
-            covered += RoomArchitecturalPlanGeometry.cross(a, b, c) / 2
+            covered = Exact.sum(covered, exactDoubledArea(a, b, c))
         }
-        return abs(covered - expectedArea) <= 1e-9 * max(1, expectedArea)
+        return Exact.sign(Exact.difference(covered, exactDoubledRegionArea(outer: outer, holes: holes))) == 0
     }
 
     /// Earcut drops a vertex that lies on the line through its neighbors, so no triangle uses it. Its
