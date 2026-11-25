@@ -8565,3 +8565,57 @@ Limits:
 - The mutation set covers six mutants of this change. Other mutants were not run.
 - The untracked user inputs `Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py` are not part of this entry or its commit.
 - Scrutiny and user-testing validators must re-review round-7 M2-B02 at milestone close.
+
+## 2026-11-25, ArchViz Milestone 2 round-7 M2-B03 edge-connected shell closure (`m2-r7-b03-edge-connected-shell-closure`)
+
+Scope: round-7 M2-B03. `RoomNeutralMeshValidator.closedSolidReport` joined triangles that shared any welded vertex into one island. An inward shell touching an outward shell at one point was therefore certified by their combined positive volume. The round-7 scrutiny witness was a 2x2x2 outward box at [0,0,0] to [2,2,2] plus a reversed unit box at [2,2,2] to [3,3,3], with island volumes +8 and -1. This entry records the fix, current red tests at the validator and closed-part assembly layers, a reachability probe over the public scene catalog, and matched mutation and restoration inventories.
+
+Changes:
+
+- `RoomNeutralMesh.swift`: triangles join an island only through a shared welded edge. `closedSolidReport` records the first face seen on each welded edge and unions every later face on that edge with it. Vertex-only contact no longer joins islands. The union-find runs over face indices (`WeldedIslands(elementCount:)`). Each edge-connected island still has its exact signed volume certified separately, and `isOutwardOriented` still requires every island to be positive. Welding, boundary and non-manifold counting, and the exact volume arithmetic are unchanged. Doc comments now say edge-connected island.
+- Callers are unchanged. Wall volumes, opening solids, profile prisms, polygon extrusions, and the `RoomNeutralSceneGenerator` closed-part checks all read the same report.
+- `RoomNeutralMeshTests.swift`: three tests added. `testReversedShellTouchingOutwardShellAtOneVertexFailsOrientation` expects two islands with +8 and -1 and not outward. `testReversedShellTouchingOutwardShellAtOneVertexFailsFarFromTheOrigin` checks the same pair translated to 32,768 m. `testOutwardShellsTouchingAtOneVertexEachPass` is the control: two outward boxes touching at one vertex still pass with total volume +9.
+- `RoomNeutralSceneGeneratorFailureTests.swift`: two tests added on the closed-part assembly path (`RoomNeutralSceneGenerator.assemble`). `testOutputRejectsReversedShellTouchingOutwardShellAtOneVertex` expects `invalidOutput` with the "inverted or zero-volume solid" reason. `testOutputAcceptsOutwardShellsTouchingAtOneVertex` is the matching control.
+- Existing disjoint-island controls (`testDisjointOutwardIslandsEachPassAndSumTheirVolumes`, `testOutputAcceptsDisjointOutwardIslandsInOneClosedPart`) pass unchanged.
+
+Red evidence. The test-target build with the red tests in place exited 0 with no `error:` lines (`logs/build-tests-red.log`). The focused red run before the fix (`logs/red-focused.log`, exit 1) executed 41 tests, including a temporary reachability probe that was removed afterwards, with 6 assertion failures. All six are in the three new tests. The mesh failures show one island where two were expected, and volumes of 7.0 where 8.0 and -1.0 were expected. The far-from-origin test fails its `XCTAssertFalse`, and the assembly test does not throw. This is behavioral red, not a compile error.
+
+Digests (SHA-256). Fixed production sources, recorded before mutation and checked after restoration: `RoomNeutralMesh.swift` `03e7a72d1ea370523cb0c40a166847bcc0be0e987f9a488ff37b18198e380660`; `RoomNeutralSceneGenerator.swift` `ac6ccb6294391f4dd8c6d3ae7961371e04c6b4a5ddefd74440d6a15516cff053` (not changed by this feature). The driver reported `final_digests_match_pre=True`, and a later `shasum -a 256` gave the same two values. Final test file digests: `RoomNeutralMeshTests.swift` `df68d2d105f737525a53de5d1de221aa5f1e4975c36f23ae699f83e39f6c10e0`; `RoomNeutralSceneGeneratorFailureTests.swift` `f70aa2c53b234a1d84fa31881e9d572c3765d6e6a8b0488a235e71d53258c276`.
+
+Reachability probe (`probe/reachability.txt` in the readiness directory, outside the repository). The probe built 31 scene cases from the public catalog: the pharmacy bay and 18 catalog fixtures at their default variants (19 scenes), plus 12 wall-opening scenes. 28 scenes generated output. Three wall-opening cases were rejected by existing validators before any output (two with `wallConsumedByOpenings`, one with `memberDoesNotFit`). The probe checked 3,258 closed meshes and found `pinches=0`. A control with a deliberate single-vertex contact read `vertexIslands=1 edgeIslands=2`, so the probe does detect contact. Conclusion: the vertex-only point contact was not reached by the probed legal public scenes. Catalog fixtures were probed at default variants only. The variant space is validation-defined and was not enumerated, so this is not proof that no legal variant reaches it. No public-scene regression was added, and no scene restriction was invented.
+
+Commands and results (macOS SwiftPM, arm64; logs are in `room-scanner-archviz-readiness/m2-r7-b03-edge-connected-shell-closure/logs/`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| Test-target build, red tests in place (`build-tests-red.log`) | 0 | No `error:` lines |
+| Focused `swift test`, before fix (`red-focused.log`) | 1 | 41 executed, 6 failures, all in the three new tests |
+| Focused `swift test`, after fix (`green-focused-1.log`) | 0 | `RoomNeutralMeshTests` 22 executed, 0 failures; `RoomNeutralSceneGeneratorFailureTests` 18 executed, 0 failures; 41-test run including the probe, 0 failures |
+| Named mutation driver (`mutation-driver.log`, `mutation-inventory.json`) | 0 | 4 mutants, 85 named cases each; restored run 85 executed, 0 failures; final digests equal pre-mutation digests; inventory diff against restored is 0 for all four stages |
+| Unfiltered `swift test` (`full-core-run1.log`) | 0 | 1544 executed, 0 failures (0 unexpected), 1427.5 s; no `warning:` lines |
+| `python3 -B Scripts/verify_xcode_scaffold.py` (`structural-scaffold.log`) | 0 | `static structure passed` |
+| `python3 -B Scripts/verify_agent_guides.py` (`structural-agent-guides.log`) | 0 | 9 tracked guides, 57 recognized commands, 0 findings |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`structural-python-unittest.log`) | 0 | Ran 196 tests, OK, 112.1 s. The run printed a `Node 24.15.0 version probe could not start` notice; all tests passed |
+| Unsigned generic iOS build, `services.yaml` build command (`unsigned-ios-build.log`) | 0 | `** BUILD SUCCEEDED **`; one `warning:` line, an AppIntents metadata notice |
+| `git diff --check` (`structural-diff-check.log`) | 0 | No output |
+
+Disk gate: before the full run, 44.9 GB important-usage capacity (gate at least 40 GB) and 28.2 GiB raw (gate at least 10 GiB). Before the build, 45.01 GB important-usage and 30.28 GB raw available.
+
+Mutation campaign. Each row patches the fixed production sources with one mutant, runs the 85-case inventory (filter `RoomNeutralMeshTests|RoomNeutralSceneGeneratorFailureTests|RoomNeutralSceneGeneratorTests|RoomArchitecturalWallVolumeTests|RoomArchitecturalWallVoidClosureTests`), restores the sources byte for byte, and reruns the inventory. Every restored stage passed, and the inventory diff is empty.
+
+| Mutant | Failing cases | Outcome |
+| --- | --- | --- |
+| M1 `M1-vertex-only-islands`: islands join through shared vertices (the pre-fix rule) | 3: the three new red tests | Killed |
+| M2 `M2-aggregate-orientation`: total volume sign replaces the per-island check | 8: five mesh tests and three generator tests, including the three new red tests | Killed |
+| M3 `M3-no-edge-join`: edge-based joining removed | 59 of 85 | Killed, but over-broad: it fails many unrelated wall-volume and generator tests. It shows the edge join is load-bearing; it does not isolate the vertex rule |
+| M4 `M4-assembly-total-volume-only`: generator checks only total `signedVolume > 0` | 3: `testOutputRejectsReversedShellTouchingOutwardShellAtOneVertex`, `testOutputRejectsReversedSmallerIslandInsideOneClosedPart`, `testOutputRejectsZeroVolumeIslandBesideAPositiveIsland` | Killed |
+
+Evidence tier: macOS SwiftPM XCTest of RoomScanCore, plus the unsigned generic iOS build. The expected values in the new tests come from hand-computed box volumes (+8, -1, +9), not from production code. No Simulator, device, or rendered output was used.
+
+Limits:
+
+- Reachability is not proven for every catalog variant. The probe covered default variants only, so the 31 scene cases are a sample of the public surface. The assembly-level tests hold the rejection rule directly.
+- M3 is over-broad. M1 is the targeted mutant for the vertex-only rule.
+- The full iPhone and iPad schemes were not run. The change touches Core only, and the unsigned iOS build succeeded.
+- Scrutiny and user-testing validators must re-review round-7 M2-B03 at milestone close, together with M2-B02.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

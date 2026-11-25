@@ -99,11 +99,11 @@ public struct RoomNeutralClosedSolidReport: Equatable, Sendable {
     public let boundaryEdgeCount: Int
     public let nonManifoldEdgeCount: Int
     public let degenerateTriangleCount: Int
-    /// True only when the welds are consistently wound and every welded connected island encloses positive volume.
+    /// True only when the welds are consistently wound and every edge-connected island encloses positive volume.
     public let isOutwardOriented: Bool
     /// The sum of `islandVolumes`. A positive total alone does not certify orientation.
     public let signedVolume: Double
-    /// The signed volume of each welded connected island, in order of first appearance in the index buffer.
+    /// The signed volume of each edge-connected island, in order of first appearance in the index buffer.
     public let islandVolumes: [Double]
 
     public var isClosedManifold: Bool {
@@ -136,16 +136,16 @@ public enum RoomNeutralMeshValidator {
         let high: Int
     }
 
-    /// A non-degenerate triangle: the welded id of its first corner and the positions of its three corners.
+    /// A non-degenerate triangle: the positions of its three corners.
     private struct Face {
-        let a: Int
         let p0: SIMD3<Double>
         let p1: SIMD3<Double>
         let p2: SIMD3<Double>
     }
 
     /// Welds vertices by exact position, then checks each undirected edge for two opposite-direction incidences.
-    /// Triangles that share a welded vertex form one island; each island's signed volume is certified separately.
+    /// Triangles that share a welded edge form one island, and each island's signed volume is certified separately.
+    /// Shells that meet only at a welded vertex stay separate islands, so one cannot offset another's inverted volume.
     public static func closedSolidReport(_ mesh: RoomNeutralMesh) -> RoomNeutralClosedSolidReport {
         var weldIDs: [WeldKey: Int] = [:]
         var welded: [Int] = []
@@ -162,7 +162,8 @@ public enum RoomNeutralMeshValidator {
         }
 
         var incidences: [Edge: [(from: Int, to: Int)]] = [:]
-        var islands = WeldedIslands(vertexCount: weldIDs.count)
+        var edgeFaces: [Edge: Int] = [:]
+        var islands = WeldedIslands(elementCount: mesh.indices.count / 3)
         var faces: [Face] = []
         var degenerate = 0
         var triangle = 0
@@ -186,11 +187,16 @@ public enum RoomNeutralMeshValidator {
                 degenerate += 1
                 continue
             }
-            faces.append(Face(a: a, p0: p0, p1: p1, p2: p2))
-            islands.join(a, b)
-            islands.join(b, c)
+            let face = faces.count
+            faces.append(Face(p0: p0, p1: p1, p2: p2))
             for (from, to) in [(a, b), (b, c), (c, a)] {
                 let edge = Edge(low: min(from, to), high: max(from, to))
+                // Faces join an island only through a shared welded edge, never through a shared vertex alone.
+                if let other = edgeFaces[edge] {
+                    islands.join(other, face)
+                } else {
+                    edgeFaces[edge] = face
+                }
                 incidences[edge, default: []].append((from, to))
             }
         }
@@ -199,8 +205,8 @@ public enum RoomNeutralMeshValidator {
         // sits from the world origin. Each island is rounded once, after its exact sum.
         var islandIndex: [Int: Int] = [:]
         var islandSixfold: [RoomClearanceExactArithmetic.Expansion] = []
-        for face in faces {
-            let root = islands.root(of: face.a)
+        for (faceIndex, face) in faces.enumerated() {
+            let root = islands.root(of: faceIndex)
             let index: Int
             if let known = islandIndex[root] {
                 index = known
@@ -387,12 +393,12 @@ private func cross3(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
     SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
 
-/// Union-find over welded vertex ids, so triangles that share a welded vertex land in one island.
+/// Union-find over face indices, so faces that share a welded edge land in one island.
 private struct WeldedIslands {
     private var parent: [Int]
 
-    init(vertexCount: Int) {
-        parent = Array(0..<vertexCount)
+    init(elementCount: Int) {
+        parent = Array(0..<elementCount)
     }
 
     mutating func join(_ a: Int, _ b: Int) {

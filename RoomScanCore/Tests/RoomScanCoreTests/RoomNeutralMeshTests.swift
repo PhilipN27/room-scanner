@@ -146,6 +146,49 @@ final class RoomNeutralMeshTests: XCTestCase {
         XCTAssertFalse(report.isOutwardOriented)
     }
 
+    // MARK: Shells that touch at one welded vertex are certified separately (M2-B03, round 7)
+
+    /// An outward 2 m cube and an inverted unit cube meet only at (2,2,2). They share no edge, so each is its own
+    /// edge-connected shell, with +8 m³ and -1 m³. The inverted shell must fail even though the pair totals +7 m³.
+    func testReversedShellTouchingOutwardShellAtOneVertexFailsOrientation() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("shells.vertex.reversed", [
+            try RoomNeutralIslandFixtures.box("shell.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            RoomNeutralIslandFixtures.inverted(try RoomNeutralIslandFixtures.box(
+                "shell.small", min: SIMD3(2, 2, 2), max: SIMD3(3, 3, 3)
+            ))
+        ])
+        let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
+        XCTAssertTrue(report.isClosedManifold, "a shared vertex is not a shared edge")
+        XCTAssertEqual(report.islandVolumes.count, 2, "each shell is certified as its own edge-connected island")
+        XCTAssertEqual(report.islandVolumes.first ?? .nan, 8, accuracy: 1e-9)
+        XCTAssertEqual(report.islandVolumes.last ?? .nan, -1, accuracy: 1e-9)
+        XCTAssertFalse(report.isOutwardOriented)
+    }
+
+    /// The same mixed pair translated 32,768 m from the origin fails identically.
+    func testReversedShellTouchingOutwardShellAtOneVertexFailsFarFromTheOrigin() throws {
+        let offset = SIMD3<Double>(32_768, 0, 32_768)
+        let mesh = try RoomNeutralIslandFixtures.combined("shells.vertex.far", [
+            try RoomNeutralIslandFixtures.box("shell.large", min: offset, max: offset + SIMD3(2, 2, 2)),
+            RoomNeutralIslandFixtures.inverted(try RoomNeutralIslandFixtures.box(
+                "shell.small", min: offset + SIMD3(2, 2, 2), max: offset + SIMD3(3, 3, 3)
+            ))
+        ])
+        XCTAssertFalse(RoomNeutralMeshValidator.closedSolidReport(mesh).isOutwardOriented)
+    }
+
+    /// Two outward shells that meet only at (2,2,2) both pass. The contact is not rejected, and the volumes add to 9 m³.
+    func testOutwardShellsTouchingAtOneVertexEachPass() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("shells.vertex.outward", [
+            try RoomNeutralIslandFixtures.box("shell.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            try RoomNeutralIslandFixtures.box("shell.small", min: SIMD3(2, 2, 2), max: SIMD3(3, 3, 3))
+        ])
+        let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
+        XCTAssertTrue(report.isClosedManifold)
+        XCTAssertTrue(report.isOutwardOriented)
+        XCTAssertEqual(report.signedVolume, 9, accuracy: 1e-9)
+    }
+
     /// A unit box whose corners are not exact binary values, about 32,768 m from the origin, has exactly 1 m³ of volume.
     /// An origin-anchored triple product loses that answer to rounding at this distance.
     func testBoxWithInexactCornersFarFromTheOriginKeepsItsVolume() throws {

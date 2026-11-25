@@ -415,6 +415,33 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
         XCTAssertTrue(output.meshes[0].isClosedSolid)
     }
 
+    // MARK: Shells that touch at one welded vertex are certified separately
+
+    /// The inverted shell of a mixed pair fails output assembly, even though the pair sharing one vertex totals +7 m³.
+    func testOutputRejectsReversedShellTouchingOutwardShellAtOneVertex() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("shells.vertex.reversed", [
+            try RoomNeutralIslandFixtures.box("shell.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            RoomNeutralIslandFixtures.inverted(try RoomNeutralIslandFixtures.box(
+                "shell.small", min: SIMD3(2, 2, 2), max: SIMD3(3, 3, 3)
+            ))
+        ])
+        try assertOutputRejects([try closedPart(mesh)], reason: "inverted or zero-volume solid")
+    }
+
+    /// Two outward shells that touch at one vertex still assemble as one closed part.
+    func testOutputAcceptsOutwardShellsTouchingAtOneVertex() throws {
+        let mesh = try RoomNeutralIslandFixtures.combined("shells.vertex.outward", [
+            try RoomNeutralIslandFixtures.box("shell.large", min: SIMD3(0, 0, 0), max: SIMD3(2, 2, 2)),
+            try RoomNeutralIslandFixtures.box("shell.small", min: SIMD3(2, 2, 2), max: SIMD3(3, 3, 3))
+        ])
+        let output = try RoomNeutralSceneGenerator.assemble(
+            [try closedPart(mesh)],
+            materialIDs: Set(try pharmacy().materials.map(\.id))
+        )
+        XCTAssertEqual(output.meshes.map(\.mesh.name), ["shells.vertex.outward"])
+        XCTAssertTrue(output.meshes[0].isClosedSolid)
+    }
+
     private func closedPart(_ mesh: RoomNeutralMesh) throws -> RoomNeutralScenePart {
         RoomNeutralScenePart(
             kind: .wall,
