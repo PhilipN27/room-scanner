@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import struct
@@ -42,8 +43,8 @@ BUILD_CONFIGURATION = re.compile(r"\n\t\t[0-9A-F]{24} /\* (?:Debug|Release) \*/ 
 APP_SOURCES_PHASE = "A80000000000000000000001"
 APP_RESOURCES_PHASE = "A80000000000000000000002"
 TEST_SOURCES_PHASE = "A80000000000000000000004"
-APP_SWIFT_SOURCES = ("ArchVizResourceCatalog.swift", "ArchVizRadianceDecoder.swift")
-TEST_SWIFT_SOURCES = ("ArchVizResourceLibraryTests.swift",)
+APP_SWIFT_SOURCES = ("ArchVizResourceCatalog.swift", "ArchVizRadianceDecoder.swift", "ArchVizFinishResolver.swift")
+TEST_SWIFT_SOURCES = ("ArchVizResourceLibraryTests.swift", "ArchVizFinishResolverTests.swift")
 
 DOCS_HEADING = "## ArchViz CC0 resource library"
 EXPECTED_RESOURCE_RECORDS = 58
@@ -70,6 +71,46 @@ EXPECTED_FINISH_IDS = (
     "finish.glass.clear-tempered",
     "finish.glass.frosted-tempered",
 )
+# The literal procedural oracle mirrored from the design inventory: category, base-color tint, roughness, metallic,
+# and the glass transmission triple (index of refraction, amount, roughness). Opaque finishes carry no transmission.
+WHITE_TINT = (1.0, 1.0, 1.0)
+EXPECTED_PROCEDURAL = {
+    "finish.floor.lvp-commercial-light-oak": ("flooring", WHITE_TINT, 1.0, 0.0, None),
+    "finish.floor.warm-walnut-lvp": ("flooring", WHITE_TINT, 1.0, 0.0, None),
+    "finish.floor.matte-gray-24-porcelain": ("flooring", WHITE_TINT, 1.0, 0.0, None),
+    "finish.floor.terrazzo": ("flooring", WHITE_TINT, 1.0, 0.0, None),
+    "finish.floor.seamless-clinical-epoxy": ("flooring", WHITE_TINT, 1.0, 0.0, None),
+    "finish.floor.charcoal-walk-off-mat": ("flooring", (0.75, 0.75, 0.76), 1.0, 0.0, None),
+    "finish.base.dark-gray-vinyl-cove": ("base", WHITE_TINT, 0.8, 0.0, None),
+    "finish.wall.matte-pure-white-lrv85": ("wall", WHITE_TINT, 1.0, 0.0, None),
+    "finish.wall.warm-greige-eggshell": ("wall", (0.9, 0.86, 0.8), 1.0, 0.0, None),
+    "finish.wall.clinical-sage-teal-accent": ("wall", (0.6, 0.76, 0.7), 1.0, 0.0, None),
+    "finish.ceiling.fissured-2x4-act-tile": ("ceiling", WHITE_TINT, 1.0, 0.0, None),
+    "finish.metal.brushed-aluminum-grid": ("metal", WHITE_TINT, 1.0, 1.0, None),
+    "finish.laminate.white-hpl": ("millwork", WHITE_TINT, 1.0, 0.0, None),
+    "finish.millwork.natural-maple": ("millwork", WHITE_TINT, 1.0, 0.0, None),
+    "finish.countertop.quartz-solid-surface": ("countertop", WHITE_TINT, 1.0, 0.0, None),
+    "finish.metal.brushed-304-stainless": ("metal", WHITE_TINT, 1.0, 1.0, None),
+    "finish.fixture.gondola-steel-alabaster-white": ("fixture", (0.94, 0.93, 0.9), 1.0, 0.0, None),
+    "finish.fixture.gondola-steel-matte-charcoal": ("fixture", (0.17, 0.18, 0.19), 1.0, 0.0, None),
+    "finish.glass.clear-tempered": ("glass", WHITE_TINT, 0.0, 0.0, (1.52, 1.0, 0.0)),
+    "finish.glass.frosted-tempered": ("glass", (0.96, 0.97, 0.98), 0.35, 0.0, (1.52, 1.0, 0.35)),
+}
+ALLOWED_FINISH_CATEGORIES = ("flooring", "base", "wall", "ceiling", "metal", "millwork", "countertop", "fixture", "glass")
+REQUIRED_FINISH_KEYS = (
+    "category",
+    "matchKind",
+    "matchNote",
+    "uvScaleMeters",
+    "baseColorTint",
+    "roughnessFactor",
+    "metallicFactor",
+    "transmission",
+    "normalResourceID",
+    "roughnessResourceID",
+)
+PROCEDURAL_TOLERANCE = 1e-9
+IOR_RANGE = (1.0, 3.0)
 EXPECTED_HDRI_KEYS = ("morning", "midday-clear", "overcast-soft", "golden-hour", "evening-interior-showcase")
 ALLOWED_MATCH_KINDS = ("proxy", "type-match", "procedural-proxy")
 PROXY_MATCH_KINDS = ("proxy", "procedural-proxy")
@@ -511,6 +552,82 @@ def finish_errors(manifest: dict) -> list[str]:
     return errors
 
 
+def is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_unit(value: object) -> bool:
+    return is_number(value) and 0 <= value <= 1
+
+
+def matches_oracle(actual: object, expected: object) -> bool:
+    if expected is None:
+        return actual is None
+    if isinstance(expected, str):
+        return actual == expected
+    if isinstance(expected, tuple):
+        return isinstance(actual, (list, tuple)) and len(actual) == len(expected) and all(
+            matches_oracle(item, value) for item, value in zip(actual, expected)
+        )
+    return is_number(actual) and abs(actual - expected) <= PROCEDURAL_TOLERANCE
+
+
+def procedural_finish_errors(manifest: dict) -> list[str]:
+    """Each finish keeps its own tint, roughness, metallic, and transmission, and each matches the literal oracle."""
+    errors: list[str] = []
+    for finish in manifest.get("finishes", []):
+        identity = finish.get("finishID", "<missing finishID>")
+        missing = [key for key in REQUIRED_FINISH_KEYS if key not in finish]
+        errors.extend(f"{identity} omits {key}" for key in missing)
+        if missing:
+            continue
+        category = finish.get("category")
+        if category not in ALLOWED_FINISH_CATEGORIES:
+            errors.append(f"{identity} has an unapproved category {category!r}")
+        tint = finish.get("baseColorTint")
+        if not isinstance(tint, list) or len(tint) != 3 or not all(is_unit(channel) for channel in tint):
+            errors.append(f"{identity} baseColorTint must be three channels within 0 to 1")
+        for key in ("roughnessFactor", "metallicFactor"):
+            if not is_unit(finish.get(key)):
+                errors.append(f"{identity} {key} must be a finite value within 0 to 1")
+        transmission = finish.get("transmission")
+        if category == "glass":
+            if not isinstance(transmission, dict):
+                errors.append(f"{identity} is transmissive and must carry transmission")
+            else:
+                ior = transmission.get("indexOfRefraction")
+                if not is_number(ior) or not IOR_RANGE[0] <= ior <= IOR_RANGE[1]:
+                    errors.append(f"{identity} indexOfRefraction must be finite within 1 to 3")
+                for key in ("amount", "roughness"):
+                    if not is_unit(transmission.get(key)):
+                        errors.append(f"{identity} transmission {key} must be a finite value within 0 to 1")
+        elif transmission is not None:
+            errors.append(f"{identity} is opaque and must not carry transmission")
+        expected = EXPECTED_PROCEDURAL.get(identity)
+        if expected is None:
+            errors.append(f"{identity} has no literal procedural oracle row")
+            continue
+        expected_category, expected_tint, expected_roughness, expected_metallic, expected_transmission = expected
+        actual_transmission = (
+            None
+            if not isinstance(transmission, dict)
+            else (transmission.get("indexOfRefraction"), transmission.get("amount"), transmission.get("roughness"))
+        )
+        checks = (
+            ("category", category, expected_category),
+            ("baseColorTint", tint, expected_tint),
+            ("roughnessFactor", finish.get("roughnessFactor"), expected_roughness),
+            ("metallicFactor", finish.get("metallicFactor"), expected_metallic),
+            ("transmission", actual_transmission, expected_transmission),
+        )
+        errors.extend(
+            f"{identity} {label} differs from the literal design oracle"
+            for label, actual, expected_value in checks
+            if not matches_oracle(actual, expected_value)
+        )
+    return errors
+
+
 def core_reference_errors(manifest: dict, core_sources: Path) -> list[str]:
     known = {record.get("id") for record in manifest.get("resources", [])}
     return [f"Core references unbundled resource {identity}" for identity in sorted(core_builtin_ids(core_sources) - known)]
@@ -674,6 +791,7 @@ def archviz_resource_errors(
     errors.extend(membership_errors(manifest, pbx))
     errors.extend(app_png_build_setting_errors(pbx))
     errors.extend(finish_errors(manifest))
+    errors.extend(procedural_finish_errors(manifest))
     errors.extend(channel_scale_errors(manifest))
     errors.extend(calibration_errors(manifest))
     errors.extend(core_repeat_table_errors(manifest, core_sources))

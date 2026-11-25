@@ -8400,3 +8400,52 @@ Limits:
 - The full iPhone and iPad schemes were not run here. The integration-export-worker procedure defers them to milestone close. That gate is still open.
 - No physical device, Quick Look, AirDrop, or third-party import evidence.
 - B18 (finish tint and roughness) remains open.
+
+## 2026-11-24, ArchViz Milestone 2 finish procedural resolution (`m2-finish-procedural-resolution-fix`)
+
+Scope: M2-B18 (VAL-MESH-016). The catalog decoded only the albedo, normal, roughness, match, and UV fields of each finish. The manifest's `category`, `baseColorTint`, `roughnessFactor`, `metallicFactor`, and `transmission` values never reached the app. This entry adds typed decoding for those values and an app-local resolver that validates them. It changes no resource bytes, manifest values, or Core code.
+
+Changes:
+
+- `RoomScanStudio/Infrastructure/ArchViz/ArchVizResourceCatalog.swift`: `ArchVizFinishRecord` decodes every procedural key. An absent key fails decoding. `null` is accepted only for `normalResourceID`, `roughnessResourceID`, and `transmission` on non-glass categories. `ArchVizTint` decodes exactly three channels. `ArchVizTransmission` requires indexOfRefraction, amount, and roughness. `ArchVizFinishCategory` is a closed set, and only `glass` is transmissive.
+- `RoomScanStudio/Infrastructure/ArchViz/ArchVizFinishResolver.swift` (new): `ArchVizFinishResolver` checks finish identity (non-blank and unique), transmission presence by category, and finite parameter domains. Factors and tint channels must lie in 0 to 1. The index of refraction must lie in Core's `RoomPBRMaterialLimits.indexOfRefractionRange`. Transmission amount and roughness must lie in 0 to 1, and UV scale must be positive and finite. It also checks each map's existence, role, and verified bytes (size and SHA-256 through `verifiedData`), and that the UV scale equals the albedo's declared meters. It returns `ArchVizResolvedFinish` values and typed `ArchVizFinishResolutionError` cases, and it never substitutes a default. It does not decode PNG pixels. Pixel decode coverage stays in `ArchVizResourceLibraryTests`.
+- `RoomScanStudio/RoomScanStudioTests/ArchVizFinishResolverTests.swift` (new, 14 tests): a literal oracle for all 20 finishes; gondola, glass, walk-off, and cove pairs; distinct procedural signatures; omitted keys; tint length; transmission by category; parameter domains including NaN, infinities, and inclusive boundaries; UV scale; unknown and wrong-role maps; missing and altered map bytes; identity; and exact restoration. Fixtures link the bundled files, and each mutation changes one manifest field or one named file.
+- `RoomScanStudio.xcodeproj/project.pbxproj`: explicit file references, group children, and Sources-phase membership for both new files.
+- `Scripts/verify_archviz_resources.py`: lists the new app and test sources. `EXPECTED_PROCEDURAL` mirrors the design oracle (category, tint, roughness, metallic, transmission). `procedural_finish_errors` checks each finish's keys, domains, and oracle values.
+- `Scripts/test_verify_archviz_resources.py`: 12 new controls for the live pass, omitted roughness and transmission keys, a two-channel tint, glass without transmission, an opaque finish with transmission, frosted transmission roughness drift, a gondola tint swap, stainless metallic drift, roughness out of range, and missing PBX membership for both new files.
+
+The frosted tint row (0.96, 0.97, 0.98) follows the manifest. The design spec gives no frosted tint, so the manifest is the inventory the feature names as the design source.
+
+Mutation check: three faults were applied together. The missing-transmission rejection was skipped, `roughnessFactor` defaulted to 1 when absent, and the UV mismatch rejection was skipped. The focused run exited 65 with four failing test cases (five assertions): `testExactRestorationResolvesEveryFinishAgain`, `testOmittedRequiredFieldsFailDecodingWithoutDefaults`, `testTransmissionFollowsTheDeclaredCategory`, and `testUVScaleMustBePositiveFiniteAndMatchTheAlbedoSize`. Both Swift files were then restored from backups, and `cmp` reported them identical. The focused run repeated on the restored code passed.
+
+Commands and results (iPhone destination chosen by `select_simulators.py`, iOS 26.3 runtime; logs are in the readiness folder `m2-finish-resolver-1795563496898/`):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `xcodebuild ... -only-testing:RoomScanStudioTests/ArchVizFinishResolverTests -only-testing:RoomScanStudioTests/ArchVizResourceLibraryTests ... test` | 0 | ArchVizFinishResolverTests: 14 executed, 0 failures. ArchVizResourceLibraryTests: 18 executed, 1 skipped (`testHostNetworkCanaryMatchesExpectedReachability`, no canary URL supplied), 0 failures. `** TEST SUCCEEDED **` |
+| Same focused command, restored tree | 0 | 14 and 18 as above |
+| Mutation run (three faults, described above) | 65 | Four failing test cases, five assertions, all in the expected tests |
+| `swift test` (unfiltered Core) | 0 | 1526 executed, 0 failures, 1416.7 s |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | 196 tests, OK |
+| `python3 -B -m unittest discover -s Scripts -p 'test_verify_archviz_resources.py' -v` | 0 | 76 tests, OK, including the 12 new controls |
+| `python3 -B Scripts/verify_archviz_resources.py` | 0 | `ArchViz resource library passed` |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` |
+| `python3 -B Scripts/select_simulators.py --self-test` | 0 | `simulator selector self-test passed` |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | 9 tracked guides, 0 findings |
+| `xcodebuild ... -sdk iphoneos -destination 'generic/platform=iOS' ... CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build` | 0 | `** BUILD SUCCEEDED **` |
+| `python3 -B Scripts/verify_archviz_resources.py --compiled-app <built app> --report archviz-compiled-report.json` | 0 | 55 compiled files, 133288066 unique bytes (127.11 MiB) |
+| `python3 -B Scripts/inspect_slice6_ios_artifact.py --app <built app> --output ios-artifact-inspection.json` | 0 | Forbidden-marker positive control PASS; Slice 5 required markers retained PASS |
+| `git diff --check` | 0 | No whitespace errors |
+
+Evidence tier: Simulator XCTest on an iPhone (iOS 26.3), SwiftPM XCTest on macOS, unsigned generic iOS compilation, and static and compiled-app inventories. No iPad or full-scheme run, no physical device, and no rendered output.
+
+Limits:
+
+- The full iPhone and iPad schemes were not run. The integration-export-worker procedure defers them to milestone-close validators.
+- Procedural values are now decoded and validated, but no renderer or USDZ exporter consumes them yet. This entry shows no PBR output.
+- The resolver checks map bytes but does not decode PNG pixels.
+- The compiled app is 127.11 MiB against the approximate 97 MiB target. The manifest marks that target as not a hard threshold, and this feature adds no resources.
+- The resolver imports Core's `RoomPBRMaterialLimits` for the index-of-refraction range only. It adds no codec, renderer, or texture dependency.
+- `testHostNetworkCanaryMatchesExpectedReachability` skipped in both focused runs, as it does without a canary URL.
+
+- B18 (finish tint and roughness) is addressed by this entry. Scrutiny and user-testing validators must re-review it at milestone close.

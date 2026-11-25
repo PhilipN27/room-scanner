@@ -27,6 +27,12 @@ ROUGHNESS_NAME = "builtin-floor-lvp-light-oak-roughness.png"
 TERRAZZO_NAME = "builtin-floor-terrazzo.png"
 EVENING_NAME = "builtin-hdri-evening-interior-showcase.hdr"
 CATALOG_NAME = "ArchVizResourceCatalog.swift"
+LVP_FINISH = "finish.floor.lvp-commercial-light-oak"
+CHARCOAL_FINISH = "finish.fixture.gondola-steel-matte-charcoal"
+ALABASTER_FINISH = "finish.fixture.gondola-steel-alabaster-white"
+STAINLESS_FINISH = "finish.metal.brushed-304-stainless"
+CLEAR_GLASS_FINISH = "finish.glass.clear-tempered"
+FROSTED_GLASS_FINISH = "finish.glass.frosted-tempered"
 # A real 8x8 baseline JPEG. It is a substitution payload for the controls only; no JPEG ships.
 JPEG_PAYLOAD = base64.b64decode(
     "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDy+iiiv6NPuz//2Q=="
@@ -58,6 +64,10 @@ def with_png_chunk(data: bytes, kind: bytes, body: bytes) -> bytes:
 def without_png_chunk(data: bytes, kind: bytes) -> bytes:
     signature, chunks = png_chunks(data)
     return signature + b"".join(raw for name, raw in chunks if name != kind)
+
+
+def finish_record(manifest: dict, finish_id: str) -> dict:
+    return next(item for item in manifest["finishes"] if item["finishID"] == finish_id)
 
 
 class ArchVizResourceOracleTests(unittest.TestCase):
@@ -333,6 +343,68 @@ class ArchVizResourceOracleTests(unittest.TestCase):
         mutated, count = pattern.subn("", self.pbx, count=1)
         self.assertEqual(count, 1)
         self.assert_error_containing(self.errors(pbx=mutated), "missing explicit test Sources membership for ArchVizResourceLibraryTests.swift")
+
+    # Procedural finish controls: each finish keeps its own tint, roughness, metallic, and transmission.
+
+    def test_live_procedural_oracle_passes(self) -> None:
+        self.assertEqual(archviz.procedural_finish_errors(self.manifest), [])
+
+    def test_omitted_roughness_factor_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        del finish_record(manifest, LVP_FINISH)["roughnessFactor"]
+        self.assert_error_containing(self.errors(manifest=manifest), f"{LVP_FINISH} omits roughnessFactor")
+
+    def test_omitted_transmission_key_on_glass_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        del finish_record(manifest, CLEAR_GLASS_FINISH)["transmission"]
+        self.assert_error_containing(self.errors(manifest=manifest), f"{CLEAR_GLASS_FINISH} omits transmission")
+
+    def test_two_channel_tint_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, CHARCOAL_FINISH)["baseColorTint"] = [0.17, 0.18]
+        self.assert_error_containing(self.errors(manifest=manifest), f"{CHARCOAL_FINISH} baseColorTint must be three channels")
+
+    def test_glass_without_transmission_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, CLEAR_GLASS_FINISH)["transmission"] = None
+        self.assert_error_containing(self.errors(manifest=manifest), f"{CLEAR_GLASS_FINISH} is transmissive and must carry transmission")
+
+    def test_opaque_finish_with_transmission_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, LVP_FINISH)["transmission"] = {"indexOfRefraction": 1.5, "amount": 0.5, "roughness": 0.2}
+        self.assert_error_containing(self.errors(manifest=manifest), f"{LVP_FINISH} is opaque and must not carry transmission")
+
+    def test_frosted_transmission_roughness_drift_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, FROSTED_GLASS_FINISH)["transmission"]["roughness"] = 0.2
+        self.assert_error_containing(self.errors(manifest=manifest), f"{FROSTED_GLASS_FINISH} transmission differs from the literal design oracle")
+
+    def test_gondola_variant_taking_the_other_tint_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, ALABASTER_FINISH)["baseColorTint"] = list(finish_record(manifest, CHARCOAL_FINISH)["baseColorTint"])
+        self.assert_error_containing(self.errors(manifest=manifest), f"{ALABASTER_FINISH} baseColorTint differs from the literal design oracle")
+
+    def test_brushed_stainless_metallic_drift_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, STAINLESS_FINISH)["metallicFactor"] = 0.0
+        self.assert_error_containing(self.errors(manifest=manifest), f"{STAINLESS_FINISH} metallicFactor differs from the literal design oracle")
+
+    def test_roughness_outside_unit_interval_is_rejected(self) -> None:
+        manifest = self.fresh_manifest()
+        finish_record(manifest, LVP_FINISH)["roughnessFactor"] = 1.2
+        self.assert_error_containing(self.errors(manifest=manifest), f"{LVP_FINISH} roughnessFactor must be a finite value within 0 to 1")
+
+    def test_missing_resolver_source_membership_is_rejected(self) -> None:
+        pattern = re.compile(r"\n\t\t\t\t[0-9A-F]{24} /\* ArchVizFinishResolver\.swift in Sources \*/,")
+        mutated, count = pattern.subn("", self.pbx, count=1)
+        self.assertEqual(count, 1, "control must remove one real app Sources membership")
+        self.assert_error_containing(self.errors(pbx=mutated), "missing explicit app Sources membership for ArchVizFinishResolver.swift")
+
+    def test_missing_resolver_test_membership_is_rejected(self) -> None:
+        pattern = re.compile(r"\n\t\t\t\t[0-9A-F]{24} /\* ArchVizFinishResolverTests\.swift in Sources \*/,")
+        mutated, count = pattern.subn("", self.pbx, count=1)
+        self.assertEqual(count, 1, "control must remove one real test Sources membership")
+        self.assert_error_containing(self.errors(pbx=mutated), "missing explicit test Sources membership for ArchVizFinishResolverTests.swift")
 
     def test_app_png_recompression_left_enabled_is_rejected(self) -> None:
         mutated = self.pbx.replace("\t\t\t\tCOMPRESS_PNG_FILES = NO;\n", "", 1)

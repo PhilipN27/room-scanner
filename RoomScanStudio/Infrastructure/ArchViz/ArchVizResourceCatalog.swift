@@ -259,15 +259,85 @@ struct ArchVizMotifGrid: Decodable, Equatable {
     let motifHeightMeters: Double
 }
 
-struct ArchVizFinishRecord: Decodable, Equatable {
+/// The reviewed finish categories. Only glass is transmissive, so only glass declares a transmission record.
+enum ArchVizFinishCategory: String, Decodable, Equatable {
+    case flooring, base, wall, ceiling, metal, millwork, countertop, fixture, glass
+
+    var isTransmissive: Bool { self == .glass }
+}
+
+/// One manifest finish. Every procedural value is required, so an omitted key fails decoding and nothing defaults.
+/// `null` is accepted only where the schema allows it: the optional map IDs, and transmission on opaque categories.
+struct ArchVizFinishRecord: Equatable {
     let finishID: String
     let displayName: String
+    let category: ArchVizFinishCategory
     let albedoResourceID: String
     let normalResourceID: String?
     let roughnessResourceID: String?
     let matchKind: String
     let matchNote: String
     let uvScaleMeters: ArchVizUVScale
+    let baseColorTint: ArchVizTint
+    let roughnessFactor: Double
+    let metallicFactor: Double
+    let transmission: ArchVizTransmission?
+}
+
+extension ArchVizFinishRecord: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case finishID, displayName, category, albedoResourceID, normalResourceID, roughnessResourceID
+        case matchKind, matchNote, uvScaleMeters, baseColorTint, roughnessFactor, metallicFactor, transmission
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        finishID = try container.decode(String.self, forKey: .finishID)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        category = try container.decode(ArchVizFinishCategory.self, forKey: .category)
+        albedoResourceID = try container.decode(String.self, forKey: .albedoResourceID)
+        // Decoding an optional type throws when the key is absent and yields nil only for an explicit null.
+        normalResourceID = try container.decode(String?.self, forKey: .normalResourceID)
+        roughnessResourceID = try container.decode(String?.self, forKey: .roughnessResourceID)
+        matchKind = try container.decode(String.self, forKey: .matchKind)
+        matchNote = try container.decode(String.self, forKey: .matchNote)
+        uvScaleMeters = try container.decode(ArchVizUVScale.self, forKey: .uvScaleMeters)
+        baseColorTint = try container.decode(ArchVizTint.self, forKey: .baseColorTint)
+        roughnessFactor = try container.decode(Double.self, forKey: .roughnessFactor)
+        metallicFactor = try container.decode(Double.self, forKey: .metallicFactor)
+        transmission = try container.decode(ArchVizTransmission?.self, forKey: .transmission)
+    }
+}
+
+/// A three-channel base-color multiplier in red, green, blue order. JSON must carry exactly three numbers.
+struct ArchVizTint: Equatable {
+    let red: Double
+    let green: Double
+    let blue: Double
+}
+
+extension ArchVizTint: Decodable {
+    init(from decoder: Decoder) throws {
+        let channels = try decoder.singleValueContainer().decode([Double].self)
+        guard channels.count == 3 else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "baseColorTint must have exactly three channels"
+                )
+            )
+        }
+        red = channels[0]
+        green = channels[1]
+        blue = channels[2]
+    }
+}
+
+/// Glass transmission: the index of refraction, the transmitted amount, and the transmission roughness.
+struct ArchVizTransmission: Decodable, Equatable {
+    let indexOfRefraction: Double
+    let amount: Double
+    let roughness: Double
 }
 
 struct ArchVizUVScale: Decodable, Equatable {

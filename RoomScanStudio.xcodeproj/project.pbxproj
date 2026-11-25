@@ -202,6 +202,8 @@
 		AC4000000000000000000038 /* ArchVizResourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000038 /* ArchVizResourceCatalog.swift */; };
 		AC4000000000000000000039 /* ArchVizRadianceDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */; };
 		AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */; };
+		AC4000000000000000000050 /* ArchVizFinishResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000050 /* ArchVizFinishResolver.swift */; };
+		AC4000000000000000000051 /* ArchVizFinishResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -409,6 +411,8 @@
 		AC2000000000000000000038 /* ArchVizResourceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizResourceCatalog.swift; sourceTree = "<group>"; };
 		AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizRadianceDecoder.swift; sourceTree = "<group>"; };
 		AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizResourceLibraryTests.swift; sourceTree = "<group>"; };
+		AC2000000000000000000050 /* ArchVizFinishResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizFinishResolver.swift; sourceTree = "<group>"; };
+		AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizFinishResolverTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -605,6 +609,7 @@
 				5A51000000000000000000001 /* ProfessionalProjectSyncTests.swift */,
 				5A51000000000000000000002 /* ProfessionalProjectRecoveryTests.swift */,
 				AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */,
+				AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */,
 			);
 			path = RoomScanStudio/RoomScanStudioTests;
 			sourceTree = "<group>";
@@ -919,6 +924,7 @@
 			children = (
 				AC2000000000000000000038 /* ArchVizResourceCatalog.swift */,
 				AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */,
+				AC2000000000000000000050 /* ArchVizFinishResolver.swift */,
 			);
 			path = ArchViz;
 			sourceTree = "<group>";
@@ -1211,6 +1217,7 @@
 				610100000000000000000008 /* PublicationOperationJournal.swift in Sources */,
 				AC4000000000000000000038 /* ArchVizResourceCatalog.swift in Sources */,
 				AC4000000000000000000039 /* ArchVizRadianceDecoder.swift in Sources */,
+				AC4000000000000000000050 /* ArchVizFinishResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1245,6 +1252,7 @@
 				5A50000000000000000000001 /* ProfessionalProjectSyncTests.swift in Sources */,
 				5A50000000000000000000002 /* ProfessionalProjectRecoveryTests.swift in Sources */,
 				AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */,
+				AC4000000000000000000051 /* ArchVizFinishResolverTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
