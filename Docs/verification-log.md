@@ -8863,3 +8863,88 @@ Limits:
 - The sweep samples the accepted domain. It is evidence for the sampled configurations, not a proof for every real value.
 - Scrutiny and user-testing validators must re-review round-7 M2-B11 at milestone close.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+
+## 2026-11-26, ArchViz Milestone 2 round-7 M2-B12 consultation route and Will-Call closure (`m2-r7-b12-consultation-willcall-closure`)
+
+Scope: round-7 M2-B12. Covers the consultation booth and the Will-Call numerals in `RoomPharmacyWaitingAssemblies.swift`, the consultation depth rule in `RoomPharmacyFixtureRules.swift`, and their tests. Against the HEAD production sources (`902f319`) and the new tests, the route, full-height door, sealed-front, and numeral tests fail (control c0 below).
+
+Interpretation: `seatCount` counts seating pairs, each 24 inches long. "Seating for two" in the minimum 60-by-48-inch booth is one pair, so the minimum booth is built with `seatCount` 1. Two pairs need 55 inches of depth. This depth rule is a new validation rule.
+
+Changes:
+
+- `RoomPharmacyWaitingAssemblies.swift`, consultation:
+  - The entrance is a 36-inch opening between jamb faces. It stays centered unless the seating run needs the room. In the 60-inch booth it spans X from -24.5 in to 11.5 in.
+  - Each seating pair runs along the depth against the +X partition, centered in depth. A 1-inch clearance separates the run from the route, and a 2-inch gap separates pairs.
+  - The desk spans the route at the back wall and stops at the route edge.
+  - Full-height: one leaf inside the 36-inch aperture, and privacy glazing above 80 inches.
+  - `minimumConsultationDepthInches(pairs:)` returns 29 inches for one pair and 55 inches for two.
+- `RoomPharmacyFixtureRules.swift`: `rxConsultation` rejects a `seatCount` whose pairs do not fit the depth, with `unsupportedCombination`. Compatibility: a two-pair booth at depth 48 to 54 inches, previously accepted, is now rejected.
+- Will-Call numerals: read from the exposed -Z face, with screen-right at -X and screen-up at +Y. Bay 1 is the top bay at the largest X, and numbers run left to right, then top to bottom. Each digit is a 3-by-5 pixel raster with 0.35-inch pixels, 0.15-inch gaps, and a 1.65-inch advance toward -X. At HEAD the numerals read mirrored.
+
+Tests:
+
+- `RoomPharmacyWaitingRetrievalGeometryTests.swift` (9 methods):
+  - Route: sweeps widths 60, 96, and 120; depths 48, 55, 72, and 96; heights 36, 72, and 96; and one or two pairs where the depth fits.
+  - Route oracle controls: a sealed front and a 35.75-inch narrowed station fail.
+  - Full-height: the aperture is 36 inches with one leaf, glazing above 80 inches, and an open route. Sealed and single-glass fronts fail.
+  - Will-Call: bay centers stay empty while floors, dividers, and backs remain. A filled bay fails.
+  - Numerals are decoded from the exposed face in row and column order.
+  - Rails and the ledge are carried by the carcass. Detached rails and an unsupported ledge fail.
+- `RoomPharmacyFixtureVariantTests.swift`: `testConsultationSeatingPairsNeedTheirLengthOfInteriorDepth` (new). One pair at 48 inches is accepted, two pairs at 55 inches are accepted, and two pairs at 54 inches are rejected.
+
+Route station table (temporary probe, deleted before commit; output `logs/station-probe-2.log` in the external evidence folder):
+
+- Method: stations every 0.25 inch from the entrance face to the desk face. At each station, the clear width is the span inside the 36-inch route band (the entrance jamb faces) between the nearest obstruction faces on each side of the band center.
+
+| Booth | Stations | Minimum route clear width | Station | Stations below 36 in |
+| --- | --- | --- | --- | --- |
+| 60 by 48 by 72, half-enclosed, one pair (minimum) | 104 | 36.000 in (0.914400 m) | z -23.95 in, entrance face | 0 |
+| Same booth, narrowed control (0.25-inch panel at the right jamb, z = 0) | 104 | 35.750 in (0.908050 m) | z -0.45 in | 4 |
+| 60 by 48 by 84, full-height, one pair | 98 | 36.000 in (0.914400 m) | z -22.45 in, behind the leaf | 0 |
+| 96 by 72 by 72, half-enclosed, two pairs (default) | 200 | 36.000 in (0.914400 m) | z -35.95 in, entrance face | 0 |
+
+The entrance measured between jamb faces is 36.000000 in on each booth.
+
+Mutation campaign (`worker-5869d217/driver.py`, summary `worker-5869d217/campaign-summary.json`). Each case edited production sources, built, ran the 42-test selection `RoomPharmacyWaitingRetrievalGeometryTests|RoomPharmacyFixtureVariantTests|RoomPharmacyFixtureClinicalAssemblyTests`, restored each file from a SHA-256-checked backup, and reran the selection. Every run had the same 42-name inventory as the baseline, and the inventory diff was empty in all runs.
+
+| Run | Executed | Failing tests | Restored digests match | Green after restore |
+| --- | --- | --- | --- | --- |
+| Baseline | 42 | 0 | n/a | 42 executed, 0 failures |
+| m1-seat-run-blocks-route (route edge moved into the seat run) | 42 | 3 | yes | 42 executed, 0 failures |
+| m2-entrance-not-shifted (entrance fixed at center) | 42 | 3 | yes | 42 executed, 0 failures |
+| m3-entrance-aperture-narrowed (34 in aperture) | 42 | 4 | yes | 42 executed, 0 failures |
+| m4-numeral-glyphs-mirrored | 42 | 1 | yes | 42 executed, 0 failures |
+| m5-numeral-column-order-reversed | 42 | 1 | yes | 42 executed, 0 failures |
+| m6-depth-rule-removed | 42 | 1 | yes | 42 executed, 0 failures |
+| c0-pre-fix-head-production (HEAD sources with the new tests) | 42 | 6, 0 compile errors | yes | 42 executed, 0 failures |
+
+Failing tests by red run: m1 and m2 fail the full-height route, half-enclosed route, and route-oracle control tests. m3 adds the sealed and single-glass front test. m4 and m5 fail the numeral test. m6 fails the seating-pair depth variant test. c0 fails those six tests, including the numeral test.
+
+Pre-mutation SHA-256, which equals the final SHA-256 after restoration:
+
+- `RoomPharmacyWaitingAssemblies.swift` `c3278bb6c30d599fb4cef2eb654b8c8a80caa26acb850c4ce987d7d278174664`
+- `RoomPharmacyFixtureRules.swift` `ed82f96228a5f2f6e4f9879cfc39d957a4ec514e1a7d951f1bc31dbb90d59340`
+- `RoomPharmacyWaitingRetrievalGeometryTests.swift` `fdee8e54394bab4e464f9d8a4d44253349e575c4eb6d66264c1d4685fb33a786`
+- `RoomPharmacyFixtureVariantTests.swift` `d858efb833ed21d829d79e5931a197a7f68d72e331e09d8a9821f58b5535c5ea`
+- `RoomPharmacyFixtureClinicalAssemblyTests.swift` `fa130c6892ed002e76d8025fbaaba73d78483ae92d67159e3d0f1ef4017820c6`
+
+Checks on the final sources:
+
+- `swift build --build-tests --scratch-path <external>/core-build` (`logs/build-green-1.log`): exit 0, `Build complete!`.
+- Focused `swift test --skip-build --filter 'RoomPharmacyWaitingRetrievalGeometryTests|RoomPharmacyFixtureVariantTests|RoomPharmacyFixtureClinicalAssemblyTests|RoomClearanceContractCoverageTests|RoomClearanceWorkflowLaneTests|RoomClearanceTurningSpaceTests'` (`logs/focused-green-1.log`): exit 0, 79 executed, 0 failures.
+- Unfiltered `swift test` (`logs/full-core.log`): exit 0, 1561 executed, 0 failures, 0 unexpected, 1436.5 s, no `error:` lines, `Test Suite 'All tests' passed`.
+- `git diff --check` (`logs/git-diff-check.log`): exit 0, no output.
+- `python3 -B Scripts/verify_xcode_scaffold.py` was not run. No file was added to or removed from the package, so source membership did not change.
+
+Disk gate: before the build, 43.32 GB important-usage and 26.75 GB raw. Before the unfiltered run, 43.11 GB and 24.72 GiB. Thresholds are 40 GB and 10 GiB.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest in debug, Core only. Not run: the unsigned iOS build, the iPhone and iPad schemes, Simulator, and device checks. The change is Core-only.
+- The station table samples a 0.25-inch grid. The permanent route oracle checks the whole route box for occupancy, not samples.
+- The full-height route starts behind the closed leaf, which stands inside the 36-inch aperture.
+- The seating-pair dimensions and the 55-inch two-pair depth are design choices of this change, not values from a standard.
+- The clinical test expectations are unchanged and pass: five half-enclosed partitions, two glazing panes, glazing from 36 in, desk top at 30 in, 12 seating meshes at two pairs, and 6 at one pair in the full-height preset.
+- Scrutiny and user-testing validators must re-review round-7 M2-B12 at milestone close.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

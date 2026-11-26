@@ -220,6 +220,8 @@ enum RoomPharmacyFixtureValidation {
         case .rxConsultation:
             // A full-height enclosure is a room-height partition, at least 84 inches.
             try require(choice("enclosure") != "full-height" || variant.heightMeters >= inches(84))
+            // Seating pairs run lengthwise along the depth, so the booth must be deep enough for each pair.
+            try require(variant.depthMeters >= inches(RoomPharmacyWaitingAssemblies.minimumConsultationDepthInches(pairs: count("seatCount") ?? 1)))
         case .rxSafe:
             try require(count("doorCount") != 2 || variant.widthMeters >= inches(30))
             // Under-counter safes sit at or below 34 inches; floor safes stand at least 48 inches.

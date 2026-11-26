@@ -198,6 +198,20 @@ final class RoomPharmacyFixtureVariantTests: XCTestCase {
         assertAccepts(.rxConsultation) { try Support.variant(.rxConsultation, options: ["seatCount": count(2)]) }
     }
 
+    func testConsultationSeatingPairsNeedTheirLengthOfInteriorDepth() throws {
+        // Each 24-inch seating pair lies end to end along the depth, with 2-inch gaps between pairs, a 1-inch
+        // clearance at each end, and both 1.5-inch partitions. One pair fits the minimum 48-inch depth. Two pairs
+        // need 55 inches, so 54 is rejected and 55 is accepted.
+        assertAccepts(.rxConsultation) { try Support.variant(.rxConsultation, depthInches: 48, options: ["seatCount": count(1)]) }
+        assertAccepts(.rxConsultation) { try Support.variant(.rxConsultation, depthInches: 55, options: ["seatCount": count(2)]) }
+        assertRejects(.rxConsultation, .unsupportedCombination) {
+            try Support.variant(.rxConsultation, depthInches: 54, options: ["seatCount": count(2)])
+        }
+        assertRejects(.rxConsultation, .unsupportedCombination) {
+            try Support.variant(.rxConsultation, depthInches: 48, options: ["seatCount": count(2)])
+        }
+    }
+
     func testWillCallCubbyRowsAndHangingRailCountsAreBounded() throws {
         assertAccepts(.rxWillCall) { try Support.variant(.rxWillCall, options: ["cubbyRows": count(6)]) }
         assertRejects(.rxWillCall, .optionValueInvalid) { try Support.variant(.rxWillCall, options: ["cubbyRows": count(7)]) }
