@@ -176,6 +176,23 @@ final class RoomPharmacyRxCounterTests: XCTestCase {
         assertRejects(.outOfRange) { try counter(shape: .lShaped, returnInches: 23.5) }
     }
 
+    func testKneeAsHighAsTheSectionMustLeaveDepthBehindTheTop() throws {
+        assertAccepts { try counter(accessibleHeightInches: 27, kneeHeightInches: 27) }
+        // A 27-inch knee under a 27-inch section leaves no depth behind it for the top, so the edit is rejected.
+        assertRejects(.accessibleSectionInvalid) {
+            try counter(
+                depthInches: 18,
+                accessibleHeightInches: 27,
+                kneeDepthInches: 18,
+                kneeHeightInches: 27,
+                storageInches: 0.00000001
+            )
+        }
+        // A knee that runs the full depth under a taller section is accepted, and its cap joins the step.
+        assertAccepts { try counter(depthInches: 18, kneeDepthInches: 18, storageInches: 0.00000001) }
+        assertAccepts { try counter(depthInches: 18, kneeDepthInches: 18, kneeHeightInches: 33, storageInches: 0.00000001) }
+    }
+
     func testUnderCounterStorageCannotEnterTheKneeClearance() throws {
         // 24-inch depth minus the 11-inch knee clearance leaves exactly 13 inches for storage.
         assertAccepts { try counter(depthInches: 24, storageInches: 13) }

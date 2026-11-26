@@ -7,7 +7,8 @@ import Foundation
 /// is the footprint the clearance body uses. The 42-inch transaction tops and the accessible section are
 /// separate solids joined by a vertical step. The accessible top is one cap over the knee volume, at least
 /// one inch thick, or a top behind the knee volume when the knee height equals the section height. The knee
-/// and approach volumes hold no part of the counter.
+/// and approach volumes hold no part of the counter. No two panels share volume, and the under-counter
+/// storage opens to the pharmacy side at the back of its run: the return leg for an L, otherwise the first run.
 enum RoomPharmacyRxCounterAssembly {
     private static let topThickness = pharmacyInches(1.5)
     private static let panel = pharmacyInches(0.75)
@@ -37,14 +38,19 @@ enum RoomPharmacyRxCounterAssembly {
         if let returnLength = counter.returnLengthMeters {
             runs.append((x: (half - depth, half), z: (back, back + returnLength)))
         }
-        // The first run carries the under-counter storage and the privacy divider. Clamped insets keep a narrow run valid.
+        // The storage run carries the under-counter storage and the privacy divider. An L's first run can back onto the
+        // return leg, which would enclose the bin, so the return leg carries the storage: its far end faces the pharmacy side.
+        let storageRun = counter.returnLengthMeters == nil ? 0 : runs.count - 1
         for (index, run) in runs.enumerated() {
-            try addTransactionRun(x: run.x, z: run.z, counter: counter, carriesStorage: index == 0, to: &builder)
+            try addTransactionRun(x: run.x, z: run.z, counter: counter, carriesStorage: index == storageRun, to: &builder)
         }
         try addAccessibleSection(section, x: (left, right), front: front, back: back, to: &builder)
     }
 
-    /// A transaction run at the 42-inch level: a top on a carcass whose end panels stand to the step.
+    /// A transaction run at the 42-inch level. The end panels take the full depth, and the front and rear panels fill
+    /// only the interior between them, so no two panels overlap. The storage run carries the storage bin and its privacy
+    /// divider. Its rear panel is a header only, so the bin's rear face is an open retrieval opening to the pharmacy side.
+    /// This holds for every run width and storage depth in the accepted domain.
     private static func addTransactionRun(
         x: (Double, Double),
         z: (Double, Double),
@@ -55,23 +61,26 @@ enum RoomPharmacyRxCounterAssembly {
         let level = counter.transactionLevelMeters
         let bodyTop = level - topThickness
         let width = x.1 - x.0
-        // A run narrower than two end panels shares them, so no panel is wider than half the run.
-        let endPanel = min(panel, width / 2)
+        // End panels take at most a quarter of the run, so a one-inch remainder keeps a clear interior for storage.
+        let endPanel = min(panel, width / 4)
+        let interior = (x.0 + endPanel, x.1 - endPanel)
         try builder.box(.transactionTop, .counterTop, x: x, y: (bodyTop, level), z: z)
         try builder.box(.transactionTop, .frame, x: (x.0, x.0 + endPanel), y: (0, bodyTop), z: z)
         try builder.box(.transactionTop, .frame, x: (x.1 - endPanel, x.1), y: (0, bodyTop), z: z)
-        try builder.box(.transactionTop, .frame, x: x, y: (0, bodyTop), z: (z.0, z.0 + panel))
-        try builder.box(.transactionTop, .frame, x: x, y: (0, bodyTop), z: (z.1 - panel, z.1))
-        guard carriesStorage else { return }
-        // Insets shrink for a narrow run and the back face shrinks for shallow storage, so no box inverts.
-        let inset = min(panel, width / 4)
-        let backFace = min(panel, counter.storageDepthMeters / 2)
+        try builder.box(.transactionTop, .frame, x: interior, y: (0, bodyTop), z: (z.0, z.0 + panel))
+        guard carriesStorage else {
+            try builder.box(.transactionTop, .frame, x: interior, y: (0, bodyTop), z: (z.1 - panel, z.1))
+            return
+        }
+        // The header closes the top of the rear opening. The bin runs from its knee-side face back to the rear face,
+        // so the rear face is the retrieval opening, and the bin stays above the open base.
+        try builder.box(.transactionTop, .frame, x: interior, y: (bodyTop - panel, bodyTop), z: (z.1 - panel, z.1))
         try builder.box(
             .underCounterStorage,
             .interior,
-            x: (x.0 + inset, x.1 - inset),
+            x: interior,
             y: (2 * panel, bodyTop - panel),
-            z: (z.1 - counter.storageDepthMeters, z.1 - backFace)
+            z: (z.1 - counter.storageDepthMeters, z.1)
         )
         try builder.box(
             .privacyDivider,
@@ -84,8 +93,9 @@ enum RoomPharmacyRxCounterAssembly {
 
     /// The accessible section: a body that stops behind the knee volume, under a top at the declared height. When any
     /// height lies above the knee, the cap spans the full section depth over the knee volume, up to the top thickness
-    /// thick (one inch above a 34/33 knee). When the knee height equals the section height, no cap fits, so the top
-    /// stands behind the knee volume and the knee void stays open to the top.
+    /// thick (one inch above a 34/33 knee). When the knee runs the full depth, no body fits behind it, so the cap has
+    /// no body and joins the step by side contact with the adjacent transaction run. When the knee height equals the
+    /// section height, no cap fits, so the top stands behind the knee volume and the knee void stays open to the top.
     private static func addAccessibleSection(
         _ section: RoomPharmacyAccessibleSection,
         x: (Double, Double),
@@ -100,7 +110,10 @@ enum RoomPharmacyRxCounterAssembly {
         let capThickness = min(topThickness, height - knee)
         if capThickness > tolerance {
             let capBottom = height - capThickness
-            try builder.box(.accessibleSection, .frame, x: x, y: (0, capBottom), z: (kneeBack, back))
+            // A body behind a full-depth knee would have zero depth, so it is omitted.
+            if back - kneeBack > tolerance {
+                try builder.box(.accessibleSection, .frame, x: x, y: (0, capBottom), z: (kneeBack, back))
+            }
             try builder.box(.accessibleSection, .accessibleTop, x: x, y: (capBottom, height), z: (front, back))
         } else {
             let bodyTop = height - topThickness

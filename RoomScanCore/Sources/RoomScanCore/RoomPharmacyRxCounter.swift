@@ -20,7 +20,8 @@ public struct RoomPharmacyAccessibleSection: Codable, Sendable, Equatable {
     public let heightMeters: Double
     /// Clear floor depth in front of the section, at least 48 inches.
     public let approachDepthMeters: Double
-    /// Depth of the knee void under the section, at least 11 inches.
+    /// Depth of the knee void under the section, at least 11 inches and no more than the counter depth. When the knee
+    /// height equals the section height, depth must remain behind the knee for the top.
     public let kneeClearanceDepthMeters: Double
     /// Height of the knee void above the floor, at least 27 inches and no more than the section height.
     public let kneeClearanceHeightMeters: Double
@@ -236,6 +237,13 @@ enum RoomPharmacyRxCounterValidation {
               section.kneeClearanceHeightMeters <= section.heightMeters
         else {
             throw RoomArchitecturalSceneError.invalid(path: "\(base).kneeClearanceHeightMeters", reason: .accessibleSectionInvalid)
+        }
+
+        // With the knee as high as the section, the top stands behind the knee volume, so depth must remain there.
+        let kneeIsFullHeight = section.heightMeters - section.kneeClearanceHeightMeters <= tolerance
+        let depthBehindKnee = counter.depthMeters - section.kneeClearanceDepthMeters
+        guard !kneeIsFullHeight || depthBehindKnee > tolerance else {
+            throw RoomArchitecturalSceneError.invalid(path: "\(base).kneeClearanceDepthMeters", reason: .accessibleSectionInvalid)
         }
 
         // The section must lie on the main run.

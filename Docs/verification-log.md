@@ -8789,3 +8789,77 @@ Limits:
 - Door and storefront sills are compared exactly to zero, as scene validation does, so 1e-12 m is rejected. Storefront pitch uses the 1e-9 m plan tolerance, as scene validation does.
 - Scrutiny and user-testing validators must re-review round-7 M2-B09 at milestone close.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-26, ArchViz Milestone 2 round-7 M2-B11 Rx boundary storage closure (`m2-r7-b11-rx-boundary-storage-closure`)
+
+Scope: round-7 M2-B11. Covers the accepted Rx counter boundaries in `RoomPharmacyRxCounter.swift` and `RoomPharmacyRxCounterAssembly.swift`, with their oracles and tests. Against the HEAD production sources (`88dab88`) and the new tests, four of the 17 selected tests fail (pre-fix control below). The depth-equal knee witness with tolerated storage built a zero-depth body. One-inch remainders and sub-1.5-inch storage were buried inside end or rear panels with no retrieval opening. Adjacent panels shared volume.
+
+The user approved typed rejection of exactly one infeasible combination: knee height equal to the section height and knee depth equal to the counter depth. That combination is now rejected as typed validation before mesh generation. Every other accepted boundary stays accepted. The exact accessible counter dimensions, the conservative full-rectangle footprint, and the open equal-height knee void are unchanged.
+
+Changes:
+
+- `RoomPharmacyRxCounter.swift`: validation rejects the knee-full-height, full-depth combination with `RoomArchitecturalSceneError.invalid(path:reason:)`, reason `accessibleSectionInvalid`, at the knee depth path. No other domain narrowing.
+- `RoomPharmacyRxCounterAssembly.swift`:
+  - End panels take at most a quarter of a run's width. Front and rear panels fill only the interior between the end panels, so no two panels share volume.
+  - The storage run carries the under-counter bin and its privacy divider. On an L counter the storage moves from the first run to the return leg, because the first run backs onto the return leg and would enclose the bin. The return leg's far end faces the pharmacy side.
+  - The storage run's rear panel is a header only. The bin's rear face is an open retrieval opening, and the bin stays above the open base.
+  - The accessible section omits a body behind a full-depth knee. Its cap joins the adjacent transaction run by side contact.
+- Oracles and tests:
+  - `RoomPharmacyRetrievalOracles.swift`: adds box, panel-overlap, and storage-exposure oracles.
+  - `RoomPharmacyRxCounterRetrievalGeometryTests.swift`: adds overlap, exposure, and step-contact assertions. Renames `testInfeasibleStorageIsRejectedAsTypedValidationBeforeAnyPartIsBuilt` to `testInfeasibleBoundariesAreRejectedAsTypedValidationBeforeAnyPartIsBuilt`.
+  - `RoomPharmacyRxCounterTests.swift`: adds `testKneeAsHighAsTheSectionMustLeaveDepthBehindTheTop`.
+
+Accepted-domain sweep (temporary probe, deleted, not committed): 2,500 seeded random counter configurations. 757 were accepted (336 L, 421 straight) and 1,743 were rejected. The validator matched an independent predicate on every configuration, with zero mismatches. Each accepted layout passed the closed-solid, stepped-contact, footprint, panel-overlap, storage-exposure, and single-storage-part checks. An earlier 600-configuration run also passed (189 accepted). Log: `probe-sweep-2500.log` in the external evidence folder `room-scanner-archviz-readiness/m2-r7-b11-rx-boundary-storage-closure/`.
+
+Mutation campaign (`worker-ba271b12/driver.py`, summary `worker-ba271b12/campaign-summary.json`). Each mutant edited one production file, was built, and ran the 17-case selection `RoomPharmacyRxCounterRetrievalGeometryTests|RoomPharmacyWaitingRetrievalGeometryTests`. The mutated file was then restored from backup. The restored SHA-256 matched the pre-mutation digest, and the selection was rerun. Pre-mutation SHA-256 of the five touched files:
+
+- `RoomPharmacyRxCounterAssembly.swift` `41e31ea2560241fc9e095d1dbae66f8b65fdbb3fc8e65f5ae3e843cda54009d7`
+- `RoomPharmacyRxCounter.swift` `c8c0f8716cc8bc8af10dd0c638cce2dbf12d0b0b17f1d35c7c0acba7c5601440`
+- `RoomPharmacyRetrievalOracles.swift` `556e8108ba16982542e9f9dfb8da9edec3899f4c5fdc686d135ee10254f6e441`
+- `RoomPharmacyRxCounterRetrievalGeometryTests.swift` `27dbfc5fee72eae4405a0799ebc6be4c97515f3c441b4f222d08ec0a68b37d00`
+- `RoomPharmacyRxCounterTests.swift` `39aaf58c8b80b500658faf78943f2dbe8ead96ef280f5c614cd4fa70ee91bda9`
+
+| Run | Executed | Failing tests (failed assertions) | Restored digests match | Green after restore |
+| --- | --- | --- | --- | --- |
+| Baseline | 17 | 0 | n/a | 17 executed, 0 failures |
+| m1-rear-panel-buries-storage | 17 | 2 (20) | yes | 17 executed, 0 failures |
+| m2-full-width-front-panel | 17 | 2 (23) | yes | 17 executed, 0 failures |
+| m3-zero-depth-knee-body | 17 | 2 (2) | yes | 17 executed, 0 failures |
+| m4-l-storage-on-first-run | 17 | 1 (9) | yes | 17 executed, 0 failures |
+| m5-validator-guard-removed | 17 | 1 (1) | yes | 17 executed, 0 failures |
+| m6-end-panel-half-width | 17 | 3 (3) | yes | 17 executed, 0 failures |
+| c0-pre-fix-head-production (HEAD sources with the new tests) | 17 | 4 (37, 2 unexpected) | yes | 17 executed, 0 failures |
+
+Failing tests by red run, in the selection (all names begin `RoomScanCoreTests.`):
+
+- m1 and m2: `RoomPharmacyRxCounterRetrievalGeometryTests.testEveryDeclaredVariantComposesClosedPartsWithTheSteppedAndFootprintContracts`, `RoomPharmacyRxCounterRetrievalGeometryTests.testShallowStorageAndOneInchRemaindersGenerateThroughThePublicNeutralGenerator`
+- m3: `testEveryDeclaredVariantComposesClosedPartsWithTheSteppedAndFootprintContracts`, `testMeshFootprintAndClearanceBodiesAgreeForEveryVariant`
+- m4: `testEveryDeclaredVariantComposesClosedPartsWithTheSteppedAndFootprintContracts`
+- m5: `testInfeasibleBoundariesAreRejectedAsTypedValidationBeforeAnyPartIsBuilt`
+- m6: `testEveryDeclaredVariantComposesClosedPartsWithTheSteppedAndFootprintContracts`, `testMeshFootprintAndClearanceBodiesAgreeForEveryVariant`, `testShallowStorageAndOneInchRemaindersGenerateThroughThePublicNeutralGenerator`
+- c0: `testEveryDeclaredVariantComposesClosedPartsWithTheSteppedAndFootprintContracts`, `testInfeasibleBoundariesAreRejectedAsTypedValidationBeforeAnyPartIsBuilt`, `testMeshFootprintAndClearanceBodiesAgreeForEveryVariant`, `testShallowStorageAndOneInchRemaindersGenerateThroughThePublicNeutralGenerator`
+
+Every red run had zero compile-error lines. The 17-name inventory of each green run matched the baseline exactly.
+
+Focused and full Core checks (macOS SwiftPM XCTest, debug):
+
+- `swift test --filter 'RoomPharmacy|RoomClearance'` (`logs/focused-pharmacy-clearance.log`): exit 0, 614 executed, 0 failures, 0 unexpected, 1238.9 s, no `error:` lines.
+- `swift test` (`logs/full-core.log`): exit 0, 1560 executed, 0 failures, 0 unexpected, 1461.3 s, `Test Suite 'All tests' passed`, no `error:` lines.
+
+Structural checks on the final sources:
+
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`logs/structural-scaffold.log`): exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py` (`logs/structural-agent-guides.log`): exit 0, 9 tracked guides, 57 recognized commands, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`logs/structural-python-unittest.log`): exit 0, Ran 196 tests, OK.
+- `git diff --check` (`logs/git-diff-check.log`): exit 0, no output.
+
+The disk gate passed during the run. The last reading was 42.94 GB important-usage (NSURL, the same query the earlier gate used) and 24.7 GiB raw (`df -k`). Thresholds are 40 GB and 10 GiB.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest in debug, Core only. Not run: the unsigned iOS build, the iPhone and iPad schemes, Simulator, and device checks. The change is Core-only, as with B09.
+- The B11 changes were carried over from an earlier uncommitted worker session, which did not append this entry. The runs above were made on the working tree recorded here, and its production digests match the recorded pre-mutation digests.
+- The rejection is exact. Only knee height equal to section height and knee depth equal to counter depth, each within the validator's tolerance, is rejected. Every other accepted boundary is kept.
+- The sweep samples the accepted domain. It is evidence for the sampled configurations, not a proof for every real value.
+- Scrutiny and user-testing validators must re-review round-7 M2-B11 at milestone close.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

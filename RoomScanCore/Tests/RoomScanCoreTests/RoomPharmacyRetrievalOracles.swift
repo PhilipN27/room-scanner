@@ -138,6 +138,46 @@ enum RoomPharmacyRetrievalOracle {
         }
     }
 
+    /// The axis-aligned box of a part, when its mesh has exactly the eight corners of a box.
+    static func box(of part: Part) -> (lo: Vector, hi: Vector)? {
+        guard Set(part.mesh.positions).count == 8, let envelope = Support.envelope([part.mesh]) else { return nil }
+        return (envelope.lo, envelope.hi)
+    }
+
+    /// True when two axis-aligned boxes share positive volume. Touching faces do not count.
+    static func boxesOverlap(_ a: (lo: Vector, hi: Vector), _ b: (lo: Vector, hi: Vector)) -> Bool {
+        Support.overlaps(Support.Envelope(lo: a.lo, hi: a.hi), Support.Envelope(lo: b.lo, hi: b.hi))
+    }
+
+    /// Findings for parts that are not boxes or that share positive volume with another part.
+    static func overlapFindings(_ parts: [Part]) -> [String] {
+        var findings: [String] = []
+        for part in parts where box(of: part) == nil {
+            findings.append("\(part.mesh.name) is not an axis-aligned box")
+        }
+        for i in parts.indices {
+            for j in parts.indices where j > i {
+                guard let a = box(of: parts[i]), let b = box(of: parts[j]) else { continue }
+                if boxesOverlap(a, b) {
+                    findings.append("\(parts[i].mesh.name) overlaps \(parts[j].mesh.name)")
+                }
+            }
+        }
+        return findings
+    }
+
+    /// True when a storage box can be drawn straight back out through its full rear face to the pharmacy side.
+    /// The channel is open when no other part shares volume with it. A box that is buried or whose rear is
+    /// covered by a panel or return leg has no open channel.
+    static func exposed(_ storage: Part, among parts: [Part]) -> Bool {
+        guard let body = box(of: storage) else { return false }
+        let others = parts.filter { $0.mesh.name != storage.mesh.name }
+        // Three meters is past every counter in the declared ranges.
+        let reach = 3.0
+        let rear = (lo: Vector(body.lo.x, body.lo.y, body.hi.z), hi: Vector(body.hi.x, body.hi.y, body.hi.z + reach))
+        return partsTouchingBox(others, lo: rear.lo, hi: rear.hi).isEmpty
+    }
+
     /// The parts that occupy a box: a triangle overlaps its interior, or one of nine interior sample points lies
     /// inside the part's closed solid. The second test catches a solid that encloses the whole box, since no
     /// triangle of such a solid crosses the box interior.

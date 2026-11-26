@@ -85,6 +85,14 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
             ("L minimum depth", try counter(shape: .lShaped, run: 96, returnLength: 48, depth: 18, width: 36, storage: 6)),
             ("L 34/33 knee cap", try counter(shape: .lShaped, run: 120, returnLength: 48, knee: 33)),
             ("L shallow storage", try counter(shape: .lShaped, run: 120, returnLength: 48, storage: 0.5)),
+            ("straight half-inch remainder", try counter(width: 95.5)),
+            ("straight 1.25-inch storage", try counter(storage: 1.25)),
+            ("straight equal-depth knee with tolerated storage", try counter(depth: 18, kneeDepth: 18, storage: 0.00000001)),
+            ("straight equal-depth knee at 33 inches", try counter(depth: 18, knee: 33, kneeDepth: 18, storage: 0.00000001)),
+            ("L section over the return column", try counter(shape: .lShaped, run: 120, returnLength: 48, width: 96, storage: 0.5)),
+            ("L one-inch left remainder", try counter(shape: .lShaped, run: 120, returnLength: 48, start: 1)),
+            ("L deepest storage on the shortest return", try counter(shape: .lShaped, run: 120, returnLength: 24, depth: 30, storage: 19)),
+            ("L equal-depth knee with tolerated storage", try counter(shape: .lShaped, run: 120, returnLength: 48, depth: 18, kneeDepth: 18, storage: 0.00000001)),
         ]
     }
 
@@ -105,6 +113,13 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
         meshes.compactMap { mesh in
             let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
             return report.isClosedManifold && report.signedVolume > 0 ? nil : "\(mesh.name) is not a closed outward solid"
+        }
+    }
+
+    /// Storage that cannot be drawn straight back out through its rear face to the pharmacy side.
+    private func storageExposureFailures(_ parts: [Part]) -> [String] {
+        parts.filter { $0.component == .underCounterStorage }.compactMap { storage in
+            O.exposed(storage, among: parts) ? nil : "\(storage.mesh.name) has no open retrieval channel"
         }
     }
 
@@ -166,6 +181,18 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
         }
         if hasCap, underside < knee - tol {
             failures.append("cap underside \(underside) is inside the knee void below \(knee)")
+        }
+        // The step: the accessible top joins a transaction run by positive-area contact on one of its side faces.
+        let attachedToStep = parts.contains { part in
+            guard part.component == .transactionTop, let run = Support.envelope([part.mesh]) else { return false }
+            let atRightEdge = abs(run.lo.x - right) <= tol
+            let atLeftEdge = abs(run.hi.x - left) <= tol
+            let sharedHeight = min(run.hi.y, accessible.hi.y) - max(run.lo.y, underside)
+            let sharedDepth = min(run.hi.z, back) - max(run.lo.z, topFront)
+            return (atRightEdge || atLeftEdge) && sharedHeight > tol && sharedDepth > tol
+        }
+        if !attachedToStep {
+            failures.append("accessible top has no positive-area contact with a transaction run at the step")
         }
         for x in O.samples(left, right, count: 5) {
             for z in O.samples(topFront, back, count: 4) where !Support.capCovers(accessibleTops, x: x, z: z, height: height) {
@@ -258,6 +285,8 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
             XCTAssertEqual(closedMeshFailures(generated.map(\.mesh)), [], label)
             XCTAssertEqual(try steppedFailures(generated, variant), [], label)
             XCTAssertEqual(try footprintFailures(generated, variant), [], label)
+            XCTAssertEqual(O.overlapFindings(generated), [], label)
+            XCTAssertEqual(storageExposureFailures(generated), [], label)
         }
     }
 
@@ -276,15 +305,24 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
             XCTAssertFalse(meshes.isEmpty, label)
             XCTAssertEqual(closedMeshFailures(meshes), [], label)
             XCTAssertEqual(Support.select(try parts(variant), component: .underCounterStorage, slot: .interior).count, 1, label)
+            XCTAssertEqual(storageExposureFailures(try parts(variant)), [], label)
+            XCTAssertEqual(O.overlapFindings(try parts(variant)), [], label)
         }
     }
 
-    func testInfeasibleStorageIsRejectedAsTypedValidationBeforeAnyPartIsBuilt() throws {
+    func testInfeasibleBoundariesAreRejectedAsTypedValidationBeforeAnyPartIsBuilt() throws {
         XCTAssertThrowsError(try fixture(try counter(storage: 13.25))) { error in
             guard case RoomArchitecturalSceneError.invalid(_, let reason) = error else {
                 return XCTFail("Expected a typed validation rejection, got \(error)")
             }
             XCTAssertEqual(reason, .kneeClearanceObstructed)
+        }
+        // A knee as high as the section and as deep as the counter leaves no depth behind it for a top.
+        XCTAssertThrowsError(try fixture(try counter(depth: 18, height: 27, knee: 27, kneeDepth: 18, storage: 0.00000001))) { error in
+            guard case RoomArchitecturalSceneError.invalid(_, let reason) = error else {
+                return XCTFail("Expected a typed validation rejection, got \(error)")
+            }
+            XCTAssertEqual(reason, .accessibleSectionInvalid)
         }
     }
 
