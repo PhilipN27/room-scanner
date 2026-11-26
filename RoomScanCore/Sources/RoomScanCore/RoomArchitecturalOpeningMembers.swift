@@ -92,6 +92,8 @@ private struct RoomOpeningExtent {
     let name: String
     let u0: Double
     let u1: Double
+    /// The authored width. V1 validation compares a storefront pitch against it.
+    let widthMeters: Double
     let sill: Double
     let head: Double
     let ledgeDepth: Double
@@ -135,6 +137,7 @@ private struct RoomOpeningExtent {
         self.name = name
         u0 = opening.startOffsetMeters
         u1 = end
+        widthMeters = opening.widthMeters
         sill = opening.sillHeightMeters
         head = opening.headHeightMeters
         ledgeDepth = opening.ledgeDepthMeters
@@ -226,6 +229,10 @@ enum RoomOpeningFamilyBuilder {
         leaves: Int,
         _ x: RoomOpeningExtent
     ) throws -> RoomOpeningDraft {
+        // V1 family rule: a door stands on the finished floor, so its sill is exactly zero.
+        guard x.sill == 0 else {
+            throw x.invalid("sillHeightMeters")
+        }
         let isDouble = leaves == 2
         guard (spec.swing.side == .doubleLeaf) == isDouble else {
             throw x.invalid("swing.side")
@@ -292,6 +299,10 @@ enum RoomOpeningFamilyBuilder {
     /// A transom divides into one segment per bay, each ending at the mullion faces beside it. Every pane sits
     /// between mullion faces and transom faces, so no two members share volume.
     private static func storefront(_ spec: RoomStorefrontSpecification, _ x: RoomOpeningExtent) throws -> RoomOpeningDraft {
+        // V1 family rule: a storefront stands on the finished floor, so its sill is exactly zero.
+        guard x.sill == 0 else {
+            throw x.invalid("sillHeightMeters")
+        }
         guard spec.frame == .aluminumStorefront else {
             throw x.invalid("frame")
         }
@@ -299,6 +310,10 @@ enum RoomOpeningFamilyBuilder {
             throw x.nonFinite("mullionSpacingMeters")
         }
         guard spec.mullionSpacingMeters > 0 else {
+            throw x.invalid("mullionSpacingMeters")
+        }
+        // V1 family rule: the pitch lies in (0, width + tolerance], the interval scene validation enforces.
+        guard spec.mullionSpacingMeters <= x.widthMeters + RoomArchitecturalPlanGeometry.lengthTolerance else {
             throw x.invalid("mullionSpacingMeters")
         }
         let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance

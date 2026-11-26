@@ -132,7 +132,8 @@ public enum RoomOpeningAssemblies {
         try scene.wallOpenings.sorted { $0.id < $1.id }.map { try assembly(for: $0, in: scene) }
     }
 
-    /// The assembly of one opening, placed on its host wall in `scene`.
+    /// The assembly of one opening, placed on its host wall in `scene`. It applies the same per-family rules as
+    /// scene validation (sill, frame, swing, and storefront pitch), so a standalone call rejects what the scene would reject.
     public static func assembly(for opening: RoomWallOpening, in scene: RoomArchitecturalScene) throws -> RoomOpeningAssembly {
         let name = opening.id.rawValue
         guard let wall = scene.walls.first(where: { $0.id == opening.hostWallID }) else {

@@ -8732,3 +8732,60 @@ Limits:
 - Not run: the unsigned iOS build and the iPhone and iPad schemes. The change is Core-only, as with B07. The disk gate passed before the full run at 40.71 GiB important-usage and 26.45 GiB raw.
 - Scrutiny and user-testing validators must re-review round-7 M2-B08 at milestone close.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-25, ArchViz Milestone 2 round-7 M2-B09 standalone V1 validation closure (`m2-r7-b09-standalone-v1-validation-closure`)
+
+Scope: round-7 M2-B09. The existing V1 family rules now apply at the standalone opening-assembly entry points. A door, double-door, or storefront sill must be exactly zero. A storefront pitch must lie in (0, width + tolerance]. Witnesses: a 12 in door sill, a 1e-12 m door sill, a 12 in double-door sill, a 12 in storefront sill, and a 121 in storefront pitch on a 120 in storefront.
+
+Changes:
+
+- `RoomArchitecturalOpeningMembers.swift`: the door and double-door builder and the storefront builder reject a nonzero sill with `RoomOpeningAssemblyError.invalidParameter(opening:path:)` at path `sillHeightMeters`. The storefront builder also rejects a pitch above `width + RoomArchitecturalPlanGeometry.lengthTolerance` at path `mullionSpacingMeters`. `RoomOpeningExtent` now carries the authored `widthMeters` for that comparison.
+- `RoomArchitecturalOpeningAssemblies.swift`: the doc comment on `assembly(for:in:)` states that it applies the same per-family rules as scene validation.
+- Audit: the public standalone entry points are `RoomOpeningAssemblies.assemblies(for:)` and `RoomOpeningAssemblies.assembly(for:in:)`. Scene validation (`RoomArchitecturalSceneValidation`) already enforced the sill and pitch rules, and `RoomArchitecturalScene` runs that validation in its initializer, so `assemblies(for:)` already rejected these openings. The gap was the single-opening entry point, which built unvalidated openings. The fix reuses the existing builders, adds no second schema, and uses the scene's tolerance.
+
+Tests added (`RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalOpeningAssemblyTests.swift`, 2 methods):
+
+- `testStandaloneDoorsAndStorefrontRejectNonzeroSillLikeSceneValidation`: door sills of 12 in and 1e-12 m, a double-door sill of 12 in, and a storefront sill of 12 in each throw `.invalidParameter(opening:path:)` at `sillHeightMeters` and produce no assembly. Scene construction rejects each one too. A window (RX pass-through) with a 12 in sill still builds.
+- `testStandaloneStorefrontPitchMatchesTheV1IntervalAtEveryBoundary`: pitches of 121 in, width plus two tolerances, and 0 throw at `mullionSpacingMeters`. Pitches of width plus tolerance, width, and 60 in are accepted. Scene parity is checked for each.
+
+Red and green (macOS SwiftPM XCTest, debug):
+
+| Run | Log | Result |
+| --- | --- | --- |
+| Red, before the production change | focused filter on `RoomArchitecturalOpeningAssemblyTests` (`logs/red-focused.log`) | build exit 0, test exit 1, 24 executed, 6 failures: door.sill12, door.sillTiny, pair.sill12, store.sill12, 121 in pitch, width plus two tolerances |
+| Green, after the fix | focused filter on four suites: `RoomArchitecturalOpeningAssemblyTests`, `RoomArchitecturalOpeningJointTests`, `RoomArchitecturalSceneOpeningTests`, `RoomNeutralSceneOpeningMaterialTests` (`logs/green-focused.log`) | build exit 0, 60 executed, 0 failures |
+
+Mutation campaign (`mutation/campaign-driver.py`, summary in `mutation/campaign-summary.json`). Each mutant was built and run with the four-suite filter. Each mutated file was then restored from a SHA-256-checked backup and rerun. Every run had the same 60-name inventory as the baseline.
+
+| Run | Executed | Failures |
+| --- | --- | --- |
+| Baseline | 60 | 0 |
+| Pre-fix control: HEAD production sources with the new tests | 60 | 6, the same six as the red run |
+| m1-door-sill-removed | 60 | 3: door.sill12, door.sillTiny, pair.sill12 |
+| m2-storefront-sill-removed | 60 | 1: store.sill12 |
+| m3-door-sill-tolerance-band (`x.sill <= tolerance`) | 60 | 1: door.sillTiny |
+| m4-pitch-upper-bound-removed | 60 | 2: 121 in, width plus two tolerances |
+| m5-pitch-strict-upper-bound (`<` in place of `<=`) | 60 | 1: width plus tolerance rejected |
+| m6-pitch-bound-without-tolerance (`<= width`) | 60 | 1: width plus tolerance rejected |
+| Restored runs after m1 through m6, and after the pre-fix control | 60 each | 0 each |
+
+The disk gate passed before the campaign at 43.73 GB important-usage and 26.27 GiB raw (thresholds 40 GB and 10 GiB). `digests-before.txt` and `digests-restored.txt` are identical for the three touched files. SHA-256 of the final sources:
+
+- `RoomArchitecturalOpeningAssemblies.swift` `e7c8015efe54eddbca6e5829b62499dee37c48cbbcebdbaad52e53459311c8c4`
+- `RoomArchitecturalOpeningMembers.swift` `f9d822187e5b7e7eaf77819a5e3dc4a08b945edc45081c8bc957fef13bee91b7`
+- `RoomArchitecturalOpeningAssemblyTests.swift` `5dfb8e658d1e651c41b0421420011436c7b07dcc323ae41c21431cc1ba503d19`
+
+Unfiltered and structural checks on the final sources:
+
+- `swift test` (`logs/full-core.log`): exit 0, 1559 executed, 0 failures, 0 unexpected, 1446.0 s. The log has no `error:` lines.
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`logs/structural-scaffold.log`): exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py` (`logs/structural-agent-guides.log`): exit 0, 9 tracked guides, 57 recognized commands, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`logs/structural-python-unittest.log`): exit 0, Ran 196 tests, OK.
+- `git diff --check` (`logs/git-diff-check.log`): exit 0, no output.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest in debug, Core only. Not run: the unsigned iOS build and the iPhone and iPad schemes. The change is Core-only, as with B07 and B08.
+- Door and storefront sills are compared exactly to zero, as scene validation does, so 1e-12 m is rejected. Storefront pitch uses the 1e-9 m plan tolerance, as scene validation does.
+- Scrutiny and user-testing validators must re-review round-7 M2-B09 at milestone close.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

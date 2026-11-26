@@ -620,4 +620,100 @@ final class RoomArchitecturalOpeningAssemblyTests: XCTestCase {
         XCTAssertEqual(kinds(assembly), [.jamb, .jamb, .header, .leaf, .leaf])
         XCTAssertEqual(assembly.digest, repeated.digest)
     }
+
+    // MARK: Standalone V1 family rules
+
+    /// An opening placed in meters, so a sill or pitch can sit exactly on a V1 boundary.
+    private func exact(
+        _ name: String,
+        widthMeters: Double,
+        sillMeters: Double = 0,
+        headInches: Double,
+        kind: RoomWallOpeningKind
+    ) throws -> RoomWallOpening {
+        RoomWallOpening(
+            id: try Fixtures.identifier(name),
+            hostWallID: try Fixtures.identifier(wallHost),
+            startOffsetMeters: 24 * inch,
+            widthMeters: widthMeters,
+            sillHeightMeters: sillMeters,
+            headHeightMeters: headInches * inch,
+            ledgeDepthMeters: 0,
+            kind: kind
+        )
+    }
+
+    /// Scene validation keeps doors and storefronts on the finished floor, so their sill must be exactly zero.
+    /// Each standalone entry point rejects a nonzero sill with a typed error and returns no assembly.
+    func testStandaloneDoorsAndStorefrontRejectNonzeroSillLikeSceneValidation() throws {
+        let host = try scene()
+        let witnesses = [
+            try exact("door.sill12", widthMeters: 36 * inch, sillMeters: 12 * inch, headInches: 84, kind: door()),
+            try exact("door.sillTiny", widthMeters: 36 * inch, sillMeters: 1e-12, headInches: 84, kind: door()),
+            try exact("pair.sill12", widthMeters: 48 * inch, sillMeters: 12 * inch, headInches: 84, kind: doubleDoor()),
+            try exact("store.sill12", widthMeters: 120 * inch, sillMeters: 12 * inch, headInches: 90, kind: storefront())
+        ]
+        for candidate in witnesses {
+            let name = candidate.id.rawValue
+            XCTAssertThrowsError(try RoomOpeningAssemblies.assembly(for: candidate, in: host), name) { error in
+                XCTAssertEqual(
+                    error as? RoomOpeningAssemblyError,
+                    .invalidParameter(opening: name, path: "sillHeightMeters"),
+                    name
+                )
+            }
+            XCTAssertNil(try? scene([candidate]), "\(name) is also rejected by scene validation")
+        }
+        // A window keeps its sill, so the floor rule reaches only doors and storefronts.
+        let window = try exact("rx.sill12", widthMeters: 36 * inch, sillMeters: 12 * inch, headInches: 72, kind: passThrough())
+        XCTAssertEqual(try RoomOpeningAssemblies.assembly(for: window, in: host).family, .rxPassThrough)
+    }
+
+    /// A storefront pitch lies in (0, width + tolerance], the interval scene validation enforces. A 121 in pitch
+    /// on a 120 in storefront fails at both entry points, while a pitch equal to the width, or to the width plus
+    /// tolerance, stays valid.
+    func testStandaloneStorefrontPitchMatchesTheV1IntervalAtEveryBoundary() throws {
+        let host = try scene()
+        let width = 120 * inch
+        let tolerance = RoomArchitecturalPlanGeometry.lengthTolerance
+        let rejected: [(label: String, pitch: Double)] = [
+            ("121 in", 121 * inch),
+            ("width plus two tolerances", width + 2 * tolerance),
+            ("zero", 0)
+        ]
+        let accepted: [(label: String, pitch: Double)] = [
+            ("width plus tolerance", width + tolerance),
+            ("equal to width", width),
+            ("60 in", 60 * inch)
+        ]
+        func pitchCandidate(_ pitch: Double) throws -> RoomWallOpening {
+            try exact(
+                "store.pitch",
+                widthMeters: width,
+                headInches: 90,
+                kind: .storefront(RoomStorefrontSpecification(
+                    frame: .aluminumStorefront,
+                    glazing: .clear,
+                    mullionSpacingMeters: pitch,
+                    transomHeightMeters: nil
+                ))
+            )
+        }
+        for testCase in rejected {
+            let candidate = try pitchCandidate(testCase.pitch)
+            XCTAssertThrowsError(try RoomOpeningAssemblies.assembly(for: candidate, in: host), testCase.label) { error in
+                XCTAssertEqual(
+                    error as? RoomOpeningAssemblyError,
+                    .invalidParameter(opening: "store.pitch", path: "mullionSpacingMeters"),
+                    testCase.label
+                )
+            }
+            XCTAssertNil(try? scene([candidate]), "scene rejects pitch \(testCase.label)")
+        }
+        for testCase in accepted {
+            let candidate = try pitchCandidate(testCase.pitch)
+            XCTAssertNoThrow(try RoomOpeningAssemblies.assembly(for: candidate, in: host), testCase.label)
+            XCTAssertNotNil(try? scene([candidate]), "scene accepts pitch \(testCase.label)")
+        }
+    }
 }
