@@ -16,6 +16,11 @@ final class RoomArchitecturalCoveShortWallTests: XCTestCase {
     private let rightAngleHalf = 0.125
     /// Half of the 0.125 m acute witness wall.
     private let acuteHalf = 0.0625
+    /// The double-mitered witness host is 0.1377 m long, so its miters cross at z = L / 2 inside the cove band.
+    private let doubleMiteredLength = 0.1377
+    private let doubleMiteredThickness = 0.125
+    /// Half of the 0.125 m double-mitered witness host.
+    private let doubleMiteredHalf = 0.0625
 
     func testRightAngleShortWallCoveRingIsSimpleAndClosed() throws {
         let end = 17.0 / 128.0
@@ -74,6 +79,53 @@ final class RoomArchitecturalCoveShortWallTests: XCTestCase {
         )
     }
 
+    /// Round-8 B08 witness. Host A is 0.1377 m long with miter joins at both ends. Return walls C and D run 1 m in +z
+    /// from its ends, so the two miters cross at z = L / 2, inside the inside cove band. The inside cove must end at that
+    /// crossing as one simple closed triangle, and the outside cove must stay one closed band between the miters.
+    func testDoubleMiteredShortWallCoveRingIsSimpleAndClosed() throws {
+        let scene = try doubleMiteredScene()
+        let coves = try coveMeshes(scene)
+        XCTAssertFalse(coves.isEmpty, "double-mitered host: cove solids are generated")
+        for mesh in coves {
+            assertClosed(mesh)
+            let ring = bottomRing(of: mesh)
+            XCTAssertTrue(isConvexRing(ring), "double-mitered host: \(mesh.name) bottom ring is not a simple convex polygon")
+            for corner in ring {
+                XCTAssertTrue(
+                    doubleMiteredCovers(corner, length: doubleMiteredLength, half: doubleMiteredHalf, tolerance: 1e-12),
+                    "double-mitered host: \(mesh.name) reaches \(corner) outside the joint"
+                )
+            }
+        }
+
+        let inside = coverCount(SIMD3(0.06885, sectionY, 0.065675), in: coves)
+        XCTAssertFalse(inside.undecided, "double-mitered host: the inside witness is decided")
+        XCTAssertEqual(inside.count, 1, "double-mitered host: the inside witness lies in the inside cove")
+        let outside = coverCount(SIMD3(0.06885, sectionY, 0.072025), in: coves)
+        XCTAssertFalse(outside.undecided, "double-mitered host: the outside witness is decided")
+        XCTAssertEqual(outside.count, 0, "double-mitered host: the outside witness lies beyond the miter crossing")
+
+        var checked = 0
+        var mismatches: [String] = []
+        for x in samples(-0.09, 0.23, 0.0037) {
+            for z in samples(-0.1, 0.1, 0.00113) {
+                let plan = SIMD2<Double>(x, z)
+                guard !doubleMiterNearBoundary(plan, length: doubleMiteredLength, half: doubleMiteredHalf) else { continue }
+                checked += 1
+                let expected = doubleMiteredCovers(plan, length: doubleMiteredLength, half: doubleMiteredHalf, tolerance: 0) ? 1 : 0
+                let result = coverCount(SIMD3(x, sectionY, z), in: coves)
+                if result.undecided || result.count != expected {
+                    mismatches.append("(\(x), \(z)) covered \(result.count), expected \(expected)\(result.undecided ? ", undecided" : "")")
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 400, "double-mitered host: enough samples away from the boundaries")
+        XCTAssertTrue(
+            mismatches.isEmpty,
+            "double-mitered host: \(mismatches.count) samples differ from the joint, first: \(mismatches.prefix(5))"
+        )
+    }
+
     // MARK: - Scenes
 
     /// Wall A runs from the origin to `aEnd`, and wall B runs from the origin to `bEnd`. Both are mitered at the origin and
@@ -118,6 +170,48 @@ final class RoomArchitecturalCoveShortWallTests: XCTestCase {
         )
     }
 
+    /// Host A runs from the origin to (L, 0) with miter joins at both ends. Return walls C and D run 1 m in +z from the
+    /// origin and from (L, 0). Their joins at the shared nodes are miters, and their free ends are square. Only A has a cove.
+    private func doubleMiteredScene() throws -> RoomArchitecturalScene {
+        try Scenes.makeScene(
+            floorNodes: [
+                try node("node.origin", 0, 0),
+                try node("node.a", doubleMiteredLength, 0),
+                try node("node.c", 0, 1),
+                try node("node.d", doubleMiteredLength, 1)
+            ],
+            walls: [
+                try mitredWall("wall.a", from: "node.origin", to: "node.a", startJoin: .miter, endJoin: .miter, cove: try Scenes.coveBase()),
+                try mitredWall("wall.c", from: "node.origin", to: "node.c", startJoin: .miter, endJoin: .butt, cove: nil),
+                try mitredWall("wall.d", from: "node.a", to: "node.d", startJoin: .miter, endJoin: .butt, cove: nil)
+            ]
+        )
+    }
+
+    /// A 2.4 m wall of the double-mitered witness thickness, with the finish material on both faces.
+    private func mitredWall(
+        _ name: String,
+        from start: String,
+        to end: String,
+        startJoin: RoomArchitecturalWallJoin,
+        endJoin: RoomArchitecturalWallJoin,
+        cove: RoomArchitecturalCoveBase?
+    ) throws -> RoomArchitecturalWall {
+        RoomArchitecturalWall(
+            id: try Scenes.identifier(name),
+            startNodeID: try Scenes.identifier(start),
+            endNodeID: try Scenes.identifier(end),
+            baseElevationMeters: 0,
+            heightMeters: 2.4,
+            thicknessMeters: doubleMiteredThickness,
+            startJoin: startJoin,
+            endJoin: endJoin,
+            leftFaceMaterialID: try Scenes.identifier(Scenes.finishMaterial),
+            rightFaceMaterialID: try Scenes.identifier(Scenes.finishMaterial),
+            coveBase: cove
+        )
+    }
+
     // MARK: - Joint oracle
 
     /// Covered when the point lies in a cove band on either face, on A's side of the miter x = slope * z, and before A's end.
@@ -137,6 +231,41 @@ final class RoomArchitecturalCoveShortWallTests: XCTestCase {
             || abs(point.x - end) < margin
             || abs(across - half) < margin
             || abs(across - (half + projection)) < margin
+    }
+
+    /// Covered when the point lies in a cove band on either face, on A's side of both miters: x >= z at the origin
+    /// and x + z <= L at the far end. Both miters are signed, so the inside face (z > 0) closes at the crossing while
+    /// the outside face (z < 0) stays one band.
+    private func doubleMiteredCovers(_ point: SIMD2<Double>, length: Double, half: Double, tolerance: Double) -> Bool {
+        let across = abs(point.y)
+        return across >= half - tolerance
+            && across <= half + projection + tolerance
+            && point.x - point.y >= -tolerance
+            && point.x + point.y <= length + tolerance
+    }
+
+    /// True when the point lies within 1e-4 of a boundary of the double-mitered oracle, so it is not a fair sample.
+    private func doubleMiterNearBoundary(_ point: SIMD2<Double>, length: Double, half: Double) -> Bool {
+        let across = abs(point.y)
+        let margin = 1e-4
+        return abs(point.x - point.y) < margin
+            || abs(point.x + point.y - length) < margin
+            || abs(across - half) < margin
+            || abs(across - (half + projection)) < margin
+    }
+
+    /// How many cove solids contain the probe point, and whether any probe was undecided.
+    private func coverCount(_ point: SIMD3<Double>, in meshes: [RoomNeutralMesh]) -> (count: Int, undecided: Bool) {
+        var count = 0
+        var undecided = false
+        for mesh in meshes {
+            guard let inside = Probe.occupancy(point, in: mesh) else {
+                undecided = true
+                continue
+            }
+            if inside { count += 1 }
+        }
+        return (count, undecided)
     }
 
     // MARK: - Assertions

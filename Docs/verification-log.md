@@ -9088,3 +9088,34 @@ Final checks on restored sources, with raw output under `final/`:
 - Final documentation-sensitive scaffold/guide/Python checks and `git diff --check` are recorded in `final/*-final.log` and `final/git-diff-check.log`.
 
 Limits: this entry provides macOS Core XCTest, focused iPhone Simulator XCTest, static Python/scaffold, unsigned generic iOS compilation, and compiled-artifact evidence. Complete iPhone/iPad schemes, rendered-image review, physical LiDAR/Face ID/share hardware, signing, live providers, and fresh host-offline authorization were not part of this evidence-only feature and are not claimed. No production behavior, resource bytes, networking, or offline policy changed. The untracked user plan/specification and guide-verifier inputs listed in the prior entry remain outside this feature's commit.
+
+## 2026-11-26, ArchViz Milestone 2 round-8 B01 and B08 current evidence closure (`m2-r8-b01-b08-current-evidence-closure`)
+
+Scope: evidence-only closure of the round-8 B01 relative-band current-representation gap and the B08 two-return double-mitered public-generator gap, against HEAD `7f1a8ab`. No production source changed. The committed change is one new regression test in `RoomArchitecturalCoveShortWallTests.swift` and this entry. The campaign drivers (`b01/b01_campaign.py`, `b08/campaign-b08.py`), raw logs, and digests stay outside the repository under `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-r8-b01-b08-current-evidence-closure/`.
+
+B01, bridges-only relative-band current representation:
+
+- Mutation: only `RoomNeutralPolygonBridges.isOnLine` changed. Its turn test became the relative-band predicate from `1c44b7a^`, `abs(doubled) <= 1e-9 * |u| * |v|`, with the existing `start == end` guard kept. `turnSign`, other sources, and unconditional-true substitutes were not used. The mutant diff is one hunk in `isOnLine`.
+- Selection: the same explicit seven-name `RoomNeutralPolygonPreservationTests` filter for the baseline, red, and restored runs. The eighth test, `testFootprintRegionTriangulatesEveryPreservedWitness`, is not selected. The round-7 four-file `mutate.py` was not run at this HEAD, because its mesh backup predates M2-B03.
+- Results: baseline 7 executed, 0 failures. The mutant built with exit 0, so the red is behavioral, not a compile failure. Red: 7 executed, 2 failures, `testBeveledFootprintWithHoleExtrudesClosedPrismWithHoleIntact` and `testBeveledFootprintWithHoleSlabKeepsHoleThroughShellPath`. The first threw `triangulationFailed(path: "footprint")`, and the second threw the same reason wrapped in `invalidMesh` for `slab.bevel`. Restored: build exit 0, 7 executed, 0 failures.
+- Restore: the bridges SHA-256 after restore, `a8650858d9c337b4db2bee5e319b6f48f4d84149fe59625d9fd8af58e8652fa8`, equals the original. `git diff` for the file is empty. The red and restored name inventories each equal the seven names, and their diff is empty.
+
+B08, two-return double-mitered public generator:
+
+- Added `testDoubleMiteredShortWallCoveRingIsSimpleAndClosed`. Host A is 0.1377 m long, 0.125 m thick, and 2.4 m high, with miter joins at both ends and a 4 in cove on its faces only. Return walls C and D run 1 m in +z from the origin and from A's far node, with miter joins at the shared nodes and square free ends.
+- The test requires each cove solid to be closed with a simple convex bottom ring, and each corner to lie inside an analytic joint oracle. A sampled grid compares the public generator's occupancy with that oracle away from the boundaries. The oracle does not use the production strip: a point is covered when it lies in a cove band, at or beyond z at the origin miter, and at or below x + z = L at the far miter. The inside witness (0.06885, 0.0508, 0.065675) must be occupied, and the outside witness (0.06885, 0.0508, 0.072025) must not.
+- Nine-name inventory: 2 in `RoomArchitecturalCasingIntrusionTests`, 2 in `RoomArchitecturalCoveNeighborVoidTests`, and 5 in `RoomArchitecturalCoveShortWallTests`.
+- Campaign: the prefix swap replaced `RoomArchitecturalCoveMeshes.swift`, `RoomArchitecturalTrimGeometry.swift`, and `RoomArchitecturalCasingClearance.swift` with their `71a47e1^` (`d34a5cc`) bytes, the same three-file swap as the round-7 campaign. The other production files stayed at HEAD.
+- Results: current HEAD baseline 9 executed, 0 failures, so the new test is green before the mutation. Prefix: build exit 0, test exit 1, 9 executed with 6 assertion failures in 4 tests. The failing tests are `testSubMicrometerSiblingIntrusionRemovesTheCasingSliver` (XCTAssertEqual), `testAcuteShortWallCoveRingIsSimpleAndClosed` (`selfIntersection`), `testDoubleMiteredShortWallCoveRingIsSimpleAndClosed` (`degenerateArea`, thrown by `RoomNeutralPolygonExtrusion`), and `testRightAngleShortWallCoveRingIsSimpleAndClosed` (`selfIntersection`). Restored: build exit 0, 9 executed, 0 failures. The inventory diff is empty. The digests of all seven production files matched before and after the campaign, and the three test files were unchanged.
+
+Final checks on the committed tree, with raw output under `final/`:
+
+- `swift test` at the repository root: exit 0, `Executed 1569 tests, with 0 failures (0 unexpected) in 1446.832 (1446.968) seconds`, and `Test Suite 'All tests' passed`. The round-7 entry recorded 1,568 tests. The difference is the new B08 regression.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: exit 0, `Ran 196 tests`, `OK`.
+- `python3 -B Scripts/verify_xcode_scaffold.py`: exit 0, `static structure passed`.
+- `git diff --check`: exit 0.
+- The unittest and scaffold checks were run again after this entry was added, with the same exit codes.
+
+Evidence tier: macOS SwiftPM XCTest for RoomScanCore, plus static Python and scaffold checks. Not run: unsigned iOS build, iPhone and iPad schemes, Simulator, and device checks. This feature changed only Core test code and this ledger. App and resource bytes did not change.
+
+Limitations: the B08 prefix is the round-7 three-file swap, not a full pre-fix tree. It shows the new regression fails under that swap, not against every intermediate file. The B01 mutation checks the current `isOnLine` against the relative band predicate. It does not replay other historical states.
