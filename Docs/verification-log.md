@@ -8669,3 +8669,66 @@ Limits:
 - The 4096-module cap test takes about 8 s of the focused run.
 - Scrutiny and user-testing validators must re-review round-7 M2-B07 at milestone close.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-25, ArchViz Milestone 2 round-7 M2-B08 trim positive-cut closure (`m2-r7-b08-trim-positive-cut-closure`)
+
+Scope: round-7 M2-B08 from the scrutiny review `validation/milestone-2/scrutiny/reviews/m2-wall-trim-aperture-clearance-fix.json` (round 7, fail, HEAD `24aa6e8`). Covers the cove base, casing clearance, and the trim arithmetic they share. Witness id: B08-near-touching-casing-intrusion. Blocking findings: B08.1 (cove rings that self-intersect at short-wall miter ends) and B08.2 (neighbor-void tests that did not reach the cove band).
+
+Changes:
+
+- `RoomArchitecturalTrimExact.swift` (new): exact convex trim pieces (`RoomTrimExactPiece`) and exact strip, box, transform, subtract, and intersect operations over `RoomWallArrangement`. Trim is cut only where an exact sign shows positive-area overlap. Zero-area contact keeps the piece whole.
+- `RoomWallExactArrangement.swift`: `split` uses a private `halves` helper, and `partition` returns the left and right parts of a cell.
+- `RoomArchitecturalTrimGeometry.swift` (rewritten): each exact corner is rounded once. Corners within the 1e-9 m plan tolerance merge, and `isMeshable` gates each solid on corner count, height, and doubled area above `areaTolerance`. The blind 4-corner rings that self-intersected at crossing miter ends are removed.
+- `RoomArchitecturalCoveMeshes.swift` (rewritten): each wall's cove face strip is cut by the bodies of the other walls, by its own openings across the cove band (half thickness plus twice the 0.0127 m projection), by neighbor clear volumes inside the cove band, and by cove kept on earlier walls.
+- `RoomArchitecturalCasingClearance.swift` (rewritten): the casing box is intersected exactly with the wall faces, then each clear volume is subtracted. A casing that nothing cuts keeps its original solid.
+
+Tests added (3 new files, 8 methods):
+
+- `RoomArchitecturalCoveShortWallTests.swift` (4): right-angle and acute short-wall witnesses give simple closed cove rings, and longer controls keep theirs.
+- `RoomArchitecturalCasingIntrusionTests.swift` (2): a sibling starting 2^-38 m inside the first portal's casing removes the casing sliver, and exact zero-area touching keeps the full box.
+- `RoomArchitecturalCoveNeighborVoidTests.swift` (2): a neighbor clear volume clears the cove only where it reaches the band (paired occupied and clear probes, plus a control outside the footprint), and the band beyond the portal's start edge keeps its cove.
+
+Red evidence (`logs/red-focused.log`, before the production change): exit 1, 8 executed, 5 failure lines (2 unexpected). The sub-micrometer casing test failed, and both short-wall witnesses threw `selfIntersection(path: "footprint.polygonCorners")`. The longer controls, the exact-touching control, and both neighbor-void tests passed on the pre-fix code, so the neighbor-void tests are regression guards, not red witnesses.
+
+Mutation campaign (`mutation/campaign-driver.py`, summary in `mutation/campaign-summary.json`). The 21- and 23-name inventories are the method sets of the historical M1 and M2 runs in `m2-wall-trim-aperture-clearance-fix` (21: CasingClearance 4, CoveBase 6, CoveJoinClearance 11; 23: CasingClearance 4, OpeningAssembly 19). The driver checks that every run executes exactly those names.
+
+| Run | Executed | Failures |
+| --- | --- | --- |
+| Baseline 21 | 21 | 0 |
+| Baseline 23 | 23 | 0 |
+| Baseline B08 suites | 8 | 0 |
+| M1 mutant: neighbor clear volumes clipped to the wall throat (`intersect` with the strip) | 21 | 0 (not caught by the 21 names) |
+| M1 mutant, B08 suites | 8 | 1: `testNeighborPortalClearsTheCoveOnlyWhereItsVolumeReachesTheBand` |
+| M2 mutant: `let frames, false` in the casing branch | 23 | 29 lines across `testCasingAtACornerStopsAtTheResolvedMiterFace`, `testCasingAtASharedJambStaysOutOfTheAdjacentPortal`, `testHighSillNeighborClipsCasingOnlyWhereItsClearVolumeIsOccupied` |
+| Pre-fix control: HEAD CoveMeshes, TrimGeometry, CasingClearance against the B08 suites | 8 | 5 lines across `testSubMicrometerSiblingIntrusionRemovesTheCasingSliver`, `testAcuteShortWallCoveRingIsSimpleAndClosed`, `testRightAngleShortWallCoveRingIsSimpleAndClosed` |
+| Restored runs (21, 23, B08) | 21, 23, 8 | 0 each |
+
+Every mutant and restored run had the same name set as its baseline, so the inventory diffs are empty. Each mutated file was restored from a backup and checked against its pre-mutation SHA-256. `digests-before.txt` and `digests-restored.txt` are identical, and `digests_identical` is true for all seven production files the driver tracks. The M1 mutant is not the historical raw-centerline mutant, which reported 18 failures. That mutant targets the retired API, so it was not reused.
+
+Unfiltered and focused runs, on the final sources:
+
+- `swift test` (`logs/full-core.log`): exit 0, 1557 executed, 0 failures, 0 unexpected, 1442.4 s. The log has no `error:` or `warning:` lines.
+- Focused `swift test --filter 'RoomArchitecturalCoveShortWallTests|RoomArchitecturalCasingIntrusionTests|RoomArchitecturalCoveNeighborVoidTests|RoomArchitecturalCoveJoinClearanceTests|RoomArchitecturalCasingClearanceTests|RoomArchitecturalCoveBaseTests|RoomArchitecturalOpeningAssemblyTests|RoomArchitecturalWallVolumeTests'` (`logs/green-focused-3.log`): exit 0, 75 executed, 0 failures.
+
+Structural checks:
+
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`structural-scaffold.log`): exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py` (`structural-agent-guides.log`): exit 0, 9 tracked guides, 57 recognized commands, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`structural-python-unittest.log`): exit 0, Ran 196 tests, OK.
+- `git diff --check`: exit 0, no output.
+
+Digests (SHA-256) of the final sources:
+
+- `RoomArchitecturalCasingClearance.swift` `8531656bd36acad5e8d325244e070893a74fd3876f43bf525097182e9803f765`
+- `RoomArchitecturalCoveMeshes.swift` `e085fecbd9ee0be121f3a4e05c1182013d2ad77531e8375756afe5e843d438a5`
+- `RoomArchitecturalTrimGeometry.swift` `323d791208b9e16e1a1a9ab523dfab00aad89ce4b509ca3fad130274ef20b14a`
+- `RoomArchitecturalTrimExact.swift` `29f5514fab4d27bfa08e416c294ad8beddad54a3502f229d4dd187d44718b57c`
+- `RoomWallExactArrangement.swift` `6ebdf8b8f643c5572831b1046964596d3bda035e330b63af35266e05496b15e7`
+
+Limits:
+
+- The neighbor-void test passes on the pre-fix code. It discriminates the throat-only mutant (M1), which the 21-name inventory does not catch. The B08.2 evidence therefore rests on the new test and the M1 run, not on a pre-fix failure.
+- A solid narrower than the 1e-9 m plan tolerance is not emitted. `RoomTrimGeometry.prism` merges corners within that tolerance, because the scene validator would otherwise reject the ring. The sub-micrometer casing witness is decided exactly, not by that tolerance.
+- Not run: the unsigned iOS build and the iPhone and iPad schemes. The change is Core-only, as with B07. The disk gate passed before the full run at 40.71 GiB important-usage and 26.45 GiB raw.
+- Scrutiny and user-testing validators must re-review round-7 M2-B08 at milestone close.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

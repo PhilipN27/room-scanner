@@ -4,7 +4,7 @@ import Foundation
 /// and `z` runs across it as `v`. A stored corner has `w == 1`, and a world-to-plan image carries the frame determinant as `w`.
 /// A crossing of two lines has `w` equal to the cross product of their homogeneous lines. Nothing here rounds, so every sign
 /// taken from these points is exact.
-struct RoomWallExactPoint {
+struct RoomWallExactPoint: Equatable {
     typealias Expansion = RoomClearanceExactArithmetic.Expansion
 
     let x: Expansion
@@ -262,7 +262,26 @@ struct RoomWallArrangement {
     mutating func split(_ cell: Cell, by line: Int) -> [Cell] {
         let sides = cell.vertices.map { side($0, of: line) }
         guard sides.contains(1), sides.contains(-1) else { return [cell] }
+        let parts = halves(of: cell, by: line, sides: sides)
+        return [parts.positive, parts.negative].compactMap { $0 }
+    }
 
+    /// The parts of a cell on the left and on the right of a stored line. A part without positive area is nil. A cell whose
+    /// vertices all lie on one closed side comes back whole on that side.
+    mutating func partition(_ cell: Cell, by line: Int) -> (left: Cell?, right: Cell?) {
+        let sides = cell.vertices.map { side($0, of: line) }
+        if !sides.contains(-1) {
+            return (cell, nil)
+        }
+        if !sides.contains(1) {
+            return (nil, cell)
+        }
+        let parts = halves(of: cell, by: line, sides: sides)
+        return (left: parts.positive, right: parts.negative)
+    }
+
+    /// The positive (left) and negative (right) parts of a cell with vertices strictly on both sides of the line.
+    private mutating func halves(of cell: Cell, by line: Int, sides: [Int]) -> (positive: Cell?, negative: Cell?) {
         var positive: [Step] = []
         var negative: [Step] = []
         let count = cell.vertices.count
@@ -287,7 +306,7 @@ struct RoomWallArrangement {
                 negative.append(Step(vertex: point, edge: there < 0 ? edge : line))
             }
         }
-        return [positive, negative].compactMap(polygon)
+        return (polygon(positive), polygon(negative))
     }
 
     /// Triangles of a convex counterclockwise polygon with the arrangement vertices `polygon`, by ear clipping. Only strictly
