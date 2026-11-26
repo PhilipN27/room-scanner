@@ -9188,3 +9188,33 @@ Checks:
 Not run: the full RoomScanStudio scheme (XCTest and XCUITest) on iPhone and iPad Simulator destinations. That is the milestone-level native gate. The change is internal to RoomScanCore, and no app, PBX, resource, or public API changed.
 
 Evidence tier: unsigned generic iOS compilation and compiled-artifact inspection, in addition to the macOS Core evidence in the entry above. No Simulator, device, signing, or provider checks were run.
+
+## 2026-11-26, ArchViz Milestone 2 round-8 B02 shared-level evidence correction (`m2-r8-b02-shared-head-sill-closure`)
+
+Scope: corrects three statements in the two round-8 B02 entries above and reruns the closure evidence on the committed test file. Commits: `7cbca61` (fix), `5e5ff5e` (native compile addendum), and `2170208` (test header comment). The production lattice and budget bytes are the same as in `7cbca61`. The earlier entries are otherwise unchanged. The earlier campaign and baseline outputs stay in `b02/` as pre-correction evidence.
+
+Corrections:
+
+- Oracle mapping. The first entry says vertex containment uses `RoomWallAuthoredVoidOracle` and triangle containment uses `OpenBoxFaceTest`. That holds for the public-generator and far-translation tests. The pinched-head test checks both vertices and triangles with `OpenBoxFaceTest`. Commit `2170208` changes only the test file header comment to say so.
+- Test file digest. The first entry did not record the test file digest. The pre-correction campaign snapshot (`b02/digests-before.json`) binds `RoomArchitecturalWallSharedLevelTests.swift` at `3aa50adead77b77efe01771c73c35ddeafa948a3cad1a97c5989889f4bb6b696`. The committed file is `23ea95d74f0ad1d4066732d195fab1afb3c3f759903e94fcf6a392f72a795512`. The lattice and budget digests are unchanged.
+- Disk figures. The native compile addendum's sentence "Disk gate before the build: 41.1 GB important usage and about 25 GiB raw free" is withdrawn. No gate output was retained for the native build. Retained raw free values in this session were 22.7 to 24.2 GiB, so "about 25 GiB" is not supported.
+
+Reruns on the committed test file (`2170208`):
+
+- Focused build: `swift build --build-tests --scratch-path <evidence>/core-scratch` (`final/focused-build-final.log`): exit 0, `Build complete! (4.07s)`.
+- Focused tests: `swift test --filter 'RoomArchitecturalWall|RoomWall' --scratch-path <evidence>/core-scratch` (`final/focused-test-final.log`): exit 0, `Executed 93 tests, with 0 failures (0 unexpected) in 90.037 (90.045) seconds`.
+- Mutation campaign (`b02/final-rerun/b02_campaign_final.py`; result `b02/final-rerun/summary.json`): exit 0. Fixed bytes: build 0, test 0, 5 executed, 0 failures. Nearest-rounding mutant (lattice `bd00fdbbf30cd9863ca66ef651c365d3b165e00044099b73432059775d9fed38`): build 0, red test 1, 5 executed, 9 failures in exactly `testSharedHeadAndSillLevelStaysOutsideBothAperturesAtFarTranslation`, `testSharedHeadAndSillLevelStaysOutsideBothAperturesThroughPublicGenerator`, and `testSharedLevelBandsFillTheTwoCutHeightBandBudget`. Restored fixed bytes: build 0, test 0, 5 executed, 0 failures, and lattice digest `805b37fb79644b87cd0d4ba1569cfc563164e68b9776c862c7ef4301d9067079`. Digests, git status, and git diff are identical before and after restoration. Red and restored name inventories equal the five expected names, and both diffs are empty.
+- HEAD baseline (`b02/final-rerun/head_baseline_final.py`; result `b02/final-rerun/summary-head.json`): HEAD lattice and budget from `dc431ba` against the final test file. Build 0, test 1, 5 executed, 13 failures in 4 tests (pinched-head, far-translation, public-generator, budget). `testOpenBoxFaceTestSeparatesKnownTrianglesExactly` passes. Fixed bytes restored and identical.
+- Full Core suite: `swift test` (`final/core-full-final.log`): exit 0, `Executed 1574 tests, with 0 failures (0 unexpected) in 1442.019 (1442.153) seconds`, and `Test Suite 'All tests' passed`. `RoomArchitecturalWallSharedLevelTests` passed. The five warnings in `RoomWallGeometryBudgetTests.swift` match the HEAD build.
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`final/scaffold-final.log`): exit 0, `static structure passed`.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`final/python-tests-final.log`): exit 0, `Ran 196 tests`, `OK`.
+- `python3 -B Scripts/verify_agent_guides.py` (`final/guides-final.log`): exit 0, `PASS: 9 tracked guides`, `0 findings`.
+- `git diff --check` (`final/diff-check-final.log`): exit 0, no output.
+
+Script changes: the campaign and baseline scripts in `b02/` expected HEAD `dc431ba` and uncommitted lattice and budget changes, so they refuse to run on `2170208`. The copies in `b02/final-rerun/` accept the committed state (HEAD plus the four pre-existing untracked files) and write their output there. Their only other change is the output folder.
+
+Disk gate for the reruns: the campaign read important usage 40,481,685,568 bytes (40.5 GB) and raw free 25,971,810,304 bytes (24.2 GiB). The full-suite gate read 40,433,803,328 bytes (40.4 GB) and 25,923,928,064 bytes (24.1 GiB). Both passed the 40 GB and 10 GiB thresholds, with about 0.4 GB above 40 GB.
+
+Evidence tier: macOS SwiftPM Core tests and static Python, scaffold, guide, and whitespace checks on the committed test file. The native compile in `5e5ff5e` compiled the production sources from `7cbca61`, and no production source changed after that. No Simulator, device, signing, or provider checks were run.
+
+Limitations: the full RoomScanStudio scheme on iPhone and iPad Simulator was not run, as the native addendum states. The campaign and baseline cover the five-test filter. The full Core suite covers all 1574 Core tests. The native build's disk figures remain unrecorded.
