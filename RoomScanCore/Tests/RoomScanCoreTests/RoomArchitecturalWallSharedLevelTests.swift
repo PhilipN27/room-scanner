@@ -6,9 +6,10 @@ import XCTest
 /// 0.2 m, is not one double, so no single rounded height is conservative for both roles. A head rounds up and a sill rounds
 /// down. The one-ulp band between the two heights is void in both aperture columns and solid in the pier between them.
 ///
-/// Containment of vertices comes from `RoomWallAuthoredVoidOracle`, and containment of triangles from `OpenBoxFaceTest`. Both
-/// decide exactly from the authored scene inputs, and neither reads production placement or uses a height tolerance. Occupancy
-/// probes run in a rebased frame, where every probe point is exact.
+/// The public-generator and far-translation tests take vertex containment from `RoomWallAuthoredVoidOracle` and triangle
+/// containment from `OpenBoxFaceTest`. The pinched-head test takes both from `OpenBoxFaceTest`. Both oracles decide exactly
+/// from the authored scene inputs, neither reads production placement, and neither uses a height tolerance. Occupancy probes
+/// run in a rebased frame, where every probe point is exact.
 final class RoomArchitecturalWallSharedLevelTests: XCTestCase {
     private typealias Probe = RoomWallVolumeProbes
     private typealias Oracle = RoomWallAuthoredVoidOracle
