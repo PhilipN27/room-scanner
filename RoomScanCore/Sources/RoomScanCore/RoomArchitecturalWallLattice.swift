@@ -47,7 +47,9 @@ extension RoomWallPlacement {
 /// and each array asks `resources` for its count, or for the bound on it, before it grows.
 ///
 /// Realization comes last. Each arrangement vertex is rounded once, to the nearest grid point that keeps it on the exterior
-/// side of every void edge it lies beside. Each void level rounds outward, so a bottom rounds down and a top rounds up.
+/// side of every void edge it lies beside. Each void bound rounds outward, so a bottom rounds down and a top rounds up, and
+/// each void is realized between its two rounded bounds. A level that tops one void and sills another realizes once per
+/// role, so the one-ulp band between its two heights is void in both voids.
 /// Vertices that round to one world position become one realized vertex, so the mesh emits each position once. A
 /// rounding-level step that flattens a cell merges its two corners first. A cell that still cannot be triangulated with
 /// area in world is removed, which enlarges the void and never refills it. Each face between a solid and an empty block
@@ -135,14 +137,8 @@ struct RoomArchitecturalWallLattice {
         let plan = arrangement
         try resources.require(.planCells, cells.count, wall: name)
 
-        // Heights: every cut bound, clamped to the wall, in exact order. Adjacent levels that round to one double form no slab.
+        // The wall height in exact form. Every cut bound is clamped to it below.
         let top = Exact.expansion(placement.height)
-        var levels: [Expansion] = [[], top]
-        for cut in cuts {
-            levels.append(Self.clamp(cut.h0, top: top))
-            levels.append(Self.clamp(cut.h1, top: top))
-        }
-        levels = Self.sortedDistinct(levels)
 
         // Exact world-to-plan mapping of the wall frame, expanded once.
         let ox = Exact.expansion(placement.origin.x)
@@ -168,41 +164,34 @@ struct RoomArchitecturalWallLattice {
         let worldXZ = try plan.points.map { try Self.realized(worldPoint($0), voidEdges: voidEdges, wall: name) }
         let planUV = plan.points.map(planPoint)
 
-        // The rounded height of every level, once per level. A level that is the bottom of a void rounds down, and a level that
-        // is the top of a void rounds up, so no realized height moves into a void. Other levels round to nearest. Rounding never
-        // moves a level down past the one before it.
+        // The realized height of each void bound. A bottom rounds down and a top rounds up, so the realized range of every void
+        // contains its authored range. A level that tops one void and sills another has one realized height per role. Those two
+        // heights are one ulp apart, or one height when the level is one double, and the band between them lies inside both
+        // voids. No height is clamped to a neighbor, so a band lies inside a void exactly when the void's range contains it.
         let baseY = Exact.expansion(placement.origin.y)
         let voidBottoms = cuts.map { Self.clamp($0.h0, top: top) }
         let voidTops = cuts.map { Self.clamp($0.h1, top: top) }
-        var heights: [Double] = []
-        for level in levels {
-            let exact = Exact.sum(baseY, level)
-            let isBottom = voidBottoms.contains { RoomWallExactSign.compare($0, level) == 0 }
-            let isTop = voidTops.contains { RoomWallExactSign.compare($0, level) == 0 }
-            let height: Double
-            if isBottom, !isTop {
-                height = Self.directed(exact, up: false)
-            } else if isTop, !isBottom {
-                height = Self.directed(exact, up: true)
-            } else {
-                height = Exact.rounded(exact)
-            }
-            heights.append(max(height, heights.last ?? -.infinity))
-        }
-        // A slab is the pair of adjacent levels that round to distinct heights.
-        let slabLows = levels.indices.dropLast().filter { heights[$0] < heights[$0 + 1] }
+        let bottomHeights = voidBottoms.map { Self.directed(Exact.sum(baseY, $0), up: false) }
+        let topHeights = voidTops.map { Self.directed(Exact.sum(baseY, $0), up: true) }
+        // The wall top rounds to nearest, and rises to meet any void bound that rounds above it.
+        let nearestTop = Exact.rounded(Exact.sum(baseY, top))
+        let wallTop = (bottomHeights + topHeights).reduce(nearestTop) { max($0, $1) }
+        // The distinct heights in ascending order. Adjacent heights are distinct, so every slab has positive height.
+        let heights = Array(Set([Exact.rounded(baseY), wallTop] + bottomHeights + topHeights)).sorted()
+        // Each slab is the band between two adjacent heights.
+        let slabLows = Array(heights.indices.dropLast())
         try resources.require(.heightBands, slabLows.count, wall: name)
         guard !slabLows.isEmpty else {
             throw RoomWallVolumeError.wallConsumedByOpenings(wall: name)
         }
 
-        // A slab is inside a cut when its exact midpoint lies strictly between the cut's exact bounds.
-        let two = Exact.expansion(2)
-        func covers(_ cut: RoomWallVolumeCut, slabLow: Int) -> Bool {
-            let twice = Exact.sum(levels[slabLow], levels[slabLow + 1])
-            let above = Exact.sign(Exact.difference(twice, Exact.product(cut.h0, two))) > 0
-            let below = Exact.sign(Exact.difference(Exact.product(cut.h1, two), twice)) > 0
-            return above && below
+        // A slab is inside a void when the void's realized range contains it, with both ends closed. A void whose exact range is
+        // empty covers nothing, even when its two bounds round apart.
+        let voidIsOpen = cuts.indices.map { RoomWallExactSign.compare(voidBottoms[$0], voidTops[$0]) < 0 }
+        func covers(_ cutIndex: Int, slabLow: Int) -> Bool {
+            voidIsOpen[cutIndex]
+                && bottomHeights[cutIndex] <= heights[slabLow]
+                && heights[slabLow + 1] <= topHeights[cutIndex]
         }
         // The cell-band matrix is reserved at its exact size, from the cells and bands that are now known.
         let cellBandCount = try RoomWallLatticeBudget.checkedProduct(
@@ -217,7 +206,7 @@ struct RoomArchitecturalWallLattice {
         var remaining: [[Bool]] = cells.indices.map { cellIndex in
             slabLows.map { slabLow in
                 !cuts.indices.contains { cutIndex in
-                    guard let cutCell = cutCells[cutIndex], covers(cuts[cutIndex], slabLow: slabLow) else { return false }
+                    guard let cutCell = cutCells[cutIndex], covers(cutIndex, slabLow: slabLow) else { return false }
                     return plan.contains(cells[cellIndex], polygon: cutCell.vertices)
                 }
             }
@@ -694,16 +683,6 @@ struct RoomArchitecturalWallLattice {
         var result = value
         for _ in 0..<abs(steps) {
             result = steps > 0 ? result.nextUp : result.nextDown
-        }
-        return result
-    }
-
-    /// The exact values in ascending order, with equal values kept once.
-    private static func sortedDistinct(_ values: [Expansion]) -> [Expansion] {
-        let sorted = values.sorted { RoomWallExactSign.compare($0, $1) < 0 }
-        var result: [Expansion] = []
-        for value in sorted where result.last.map({ RoomWallExactSign.compare($0, value) != 0 }) ?? true {
-            result.append(value)
         }
         return result
     }

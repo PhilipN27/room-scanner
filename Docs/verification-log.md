@@ -9119,3 +9119,57 @@ Final checks on the committed tree, with raw output under `final/`:
 Evidence tier: macOS SwiftPM XCTest for RoomScanCore, plus static Python and scaffold checks. Not run: unsigned iOS build, iPhone and iPad schemes, Simulator, and device checks. This feature changed only Core test code and this ledger. App and resource bytes did not change.
 
 Limitations: the B08 prefix is the round-7 three-file swap, not a full pre-fix tree. It shows the new regression fails under that swap, not against every intermediate file. The B01 mutation checks the current `isOnLine` against the relative band predicate. It does not replay other historical states.
+
+## 2026-11-26, ArchViz Milestone 2 round-8 B02 shared head and sill level closure (`m2-r8-b02-shared-head-sill-closure`)
+
+Scope: fixes the round-8 B02 wall realization when one non-representable exact level is both an aperture head and another aperture's sill, against HEAD `dc431ba`. Committed changes: `RoomArchitecturalWallLattice.swift` (per-role boundaries and role-aware void coverage), `RoomWallLatticeBudget.swift` (height-band documentation), and the new `RoomArchitecturalWallSharedLevelTests.swift`. Probe, campaign, and baseline outputs stay outside the repository in `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-r8-b02-shared-head-sill-closure/`.
+
+Defect: HEAD realized each distinct exact level once. A level that bounded one void as its bottom and another as its top rounded to nearest. The monotone `max(height, previous)` clamp could also lift a bottom above its own level, so an authored aperture could lose up to one ulp of its opening to wall.
+
+Fix:
+
+- Each void bound rounds outward: a bottom rounds down and a top rounds up. Each void is realized between its two rounded bounds, and no height is clamped to a neighbor.
+- A shared level realizes once per role. Its two heights are adjacent doubles, and the one-ulp band between them lies inside both voids.
+- Coverage uses each void's realized range. The band is void in both aperture columns and solid in the pier between them.
+- The wall top rounds to nearest, and it rises to meet any void bound that rounds above it.
+- Height bands stay at `2c + 1` for `c` cuts. The heights are the base, the top, and at most one bottom and one top per cut, so the existing bound covers the extra band. The fail-closed budget check is unchanged.
+
+Tests (`RoomArchitecturalWallSharedLevelTests.swift`, five tests):
+
+- `testSharedHeadAndSillLevelStaysOutsideBothAperturesThroughPublicGenerator`: base 0.1 m, one portal with sill 0 and head 0.2 m, and another with sill 0.2 m and head 0.4 m, through the public generator. Checks closedness, exact world containment of every vertex and triangle, the band in both columns, the solid pier, and occupancy probes.
+- `testSharedHeadAndSillLevelStaysOutsideBothAperturesAtFarTranslation`: the same scene at (32768, 32768) m.
+- `testSharedLevelBandsFillTheTwoCutHeightBandBudget`: two cuts budget five bands. The wall realizes six heights, which is five bands, and a limit of four throws `resourceBudgetExceeded(required: 5, limit: 4)`.
+- `testPinchedHeadBelowSharedSillRealizesOverlappingRangesConservatively`: a head 2^-60 m below the shared sill builds with overlapping ranges, stays closed, and keeps every realized vertex and triangle outside both apertures. It replaces the round-1 fail-closed expectation.
+- `testOpenBoxFaceTestSeparatesKnownTrianglesExactly`: self-check of the exact triangle-box oracle.
+
+Oracles: vertex containment uses `RoomWallAuthoredVoidOracle`, and triangle containment uses `OpenBoxFaceTest`. The triangle test is an exact separating-axis check on the authored scene inputs, using expansion arithmetic. Neither reads production transforms, and neither uses a height tolerance.
+
+Red, mutation, and restoration (`b02/summary-head.json` and `b02/summary.json`, outside the repository):
+
+| Run | Build | Test | Result |
+| --- | --- | --- | --- |
+| HEAD realization against the final test file | 0 | 1 | 5 executed, 13 assertion failures in 4 tests; the OpenBox self-check passed |
+| Fixed | 0 | 0 | 5 executed, 0 failures |
+| Nearest-rounding mutant (shared level rounds to nearest) | 0 | 1 | 5 executed, 9 assertion failures in 3 tests |
+| Restored fixed bytes | 0 | 0 | 5 executed, 0 failures |
+
+- HEAD failures are behavioral. Triangles at y = 0.30000000000000004 meet the open apertures, the sill and void counts are wrong, and the budget test reports 5 != 6.
+- Mutant failures are `testSharedHeadAndSillLevelStaysOutsideBothAperturesAtFarTranslation`, `testSharedHeadAndSillLevelStaysOutsideBothAperturesThroughPublicGenerator`, and `testSharedLevelBandsFillTheTwoCutHeightBandBudget`, with the same messages as HEAD. The pinched test stays green under the mutant because its two levels are not equal. It guards the monotone-lift defect, not the nearest mutant.
+- Digests: fixed `RoomArchitecturalWallLattice.swift` is `805b37fb79644b87cd0d4ba1569cfc563164e68b9776c862c7ef4301d9067079`, and the restored bytes match it. Fixed `RoomWallLatticeBudget.swift` is `417f93cd2de47482c5877d782b5f1fa2d11a258ea3f771046cd033a322c51788`. The mutant lattice is `bd00fdbbf30cd9863ca66ef651c365d3b165e00044099b73432059775d9fed38`.
+- The red and restored name inventories both equal the five expected names. Their diff is empty, and the normalized diff is empty. Source and test digests, git status, and the git diff were identical after restoration.
+
+Final checks on the committed tree (raw output under `final/`):
+
+- `swift build --build-tests` (`final/focused-build.log`): exit 0, with no warnings from the changed files.
+- Focused `swift test --filter 'RoomArchitecturalWall|RoomWall'` (`final/focused-test.log`): exit 0, `Executed 93 tests, with 0 failures (0 unexpected)`.
+- `swift test` on the full Core package (`final/core-full.log`): exit 0, `Executed 1574 tests, with 0 failures (0 unexpected) in 1440.256 (1440.390) seconds`, and `Test Suite 'All tests' passed`. The previous entry recorded 1,569 tests, and the five new tests account for the difference.
+- Existing controls in the full run passed without edits. They include the translated-void and far-origin tests in `RoomArchitecturalWallVoidClosureTests` and `RoomArchitecturalWallVolumeTests`, the unequal-thickness miter tests in `RoomArchitecturalWallJoinRegressionTests`, and the exact-contact tests in `RoomArchitecturalWallVoidClosureTests`.
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`final/scaffold.log`): exit 0, `static structure passed`.
+- `python3 -B Scripts/verify_agent_guides.py` (`final/guides.log`): exit 0, `PASS: 9 tracked guides`, `0 findings`.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`final/python-tests.log`): exit 0, `Ran 196 tests`, `OK`.
+- `git diff --check` (`final/diff-check.log`): exit 0, no output.
+- Warnings: `RoomWallGeometryBudgetTests.swift` emits non-Sendable closure warnings. The same warnings appear in the HEAD build log (`b02/head-build.log`), and that file is unchanged.
+
+Evidence tier: macOS SwiftPM XCTest for RoomScanCore, plus static Python, scaffold, guide, and whitespace checks. Not run: unsigned iOS build, iPhone and iPad schemes, Simulator, and device checks. The change is internal to Core. No app, PBX, resource, or public API changed.
+
+Limitations: the nearest-rounding mutant applies only to the new code, and the HEAD baseline runs the unmodified HEAD lattice and budget against the final test file. Round-1 evidence was archived outside the repository and is superseded. The untracked plan, specification, and guide-verifier files stay outside this commit.
