@@ -9046,3 +9046,45 @@ Limits:
 - Evidence tier: macOS SwiftPM XCTest in debug, Core only, plus static scaffold and Python verifier checks. Not run: the unsigned iOS build, iPhone/iPad schemes, Simulator, rendered-image, and physical-device checks. This is a Core-only leaf change; milestone validators own the complete device gates.
 - Material oracles inspect neutral-scene bindings and declared PBR values, not rendered appearance. No hardware-emission or visual claim is made.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-26, ArchViz Milestone 2 round-7 evidence-only closure (`m2-r7-evidence-closure`)
+
+Scope: consolidated closure of M2-B04, M2-B05, M2-B06, M2-B10, M2-B15, M2-B16, M2-B17, and M2-B18 against HEAD `d6d4f88`. This was an evidence-only feature. No valid current red exposed a product defect, so no production source or resource change was accepted. The eight original evidence-only records are consolidated here without dropping their checks.
+
+Test-only oracle corrections:
+
+- `RoomNeutralSceneGeneratorFailureTests.swift`: the partitioned failure fixture now declares one material binding per generated range. This removes the unrelated submesh/material-count failure and lets the B04 range mutation reach the partition assertions.
+- `RoomNeutralSceneGeneratorTests.swift`: the safe fixture/dotted-wall test now requires the exact `wall/fixture.a.steelBody.steel.0` and `fixture/fixture.a/steelBody.steel.0` nodes and verifies both linked mesh names. The raw-name mutation therefore cannot pass through a count-only assertion.
+
+Evidence root: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-r7-evidence-closure`. `run_evidence.py` applied one scoped mutation at a time, captured SHA-256 before mutation and after restoration, ran the exact normalized XCTest selection, restored the original bytes, and rejected incomplete discoveries, compile/harness failures, nonbehavioral reds, skips, inventory supersets, and digest mismatches. Every case has `red.log` or a retained red, `restored.log`, `result.json`, and `inventory-diff.json`; every red/restored set difference is empty. `audit.json` independently checks all 16 case records, expected counts, behavioral red evidence, zero-failure restored runs, empty diffs, and current-tree source/resource digests. Its final result is `AUDIT PASS: 16 cases across 8 groups`.
+
+Group reconciliation:
+
+- **B04:** fresh isolated current mutations for range coverage (exactly 3 tests), tangent orthogonality (1), and all-family nil material binding (1). Each red was a genuine assertion failure and its identical restored selection passed. The range red reached duplicate/overlap/gap assertions, not the removed material-count distraction.
+- **B05:** fresh safe/wall-only raw-name mutation and the identical 2-name restored selection. Both red cases reached `duplicate node name` for `fixture.a.steelBody.steel.0`; the opening path was unchanged and could not mask the safe fixture/wall collision. Both names passed after restoration.
+- **B06:** retained reds remain in `retained/05-mutA-preflight-removed.log` and `retained/06-mutB-refusal-ignored.log`. Fresh matched pairs reran exactly 10 names with preflight disabled and exactly 11 names with reservation ignored, then reran those same names green after each restoration. The 4,096-opening case appears only in the reservation-ignored/refusal selection and remains rejection-only; it was not run with preflight disabled.
+- **B10:** slot-collapse, nil-tee, and palette-rejection mutations each ran the explicit same 58 names red and restored green. Each source returned to its pre-mutation digest before the identical green selection.
+- **B15:** the historical 6-name red is retained as `retained/mutant-focused.log`. A fresh current-representation mirrored-basis mutation and byte-restored run each selected exactly those six names; no 156-name superset is used as closure.
+- **B16:** live Core default repeats, only the porcelain albedo manifest channel `physicalScale`, and only the porcelain finish `uvScaleMeters` were mutated independently. Each control ran exactly the same 16 `ArchVizResourceLibraryTests` red and restored green. No image pixels changed.
+- **B17:** the retained valid one-name decode red is `retained/mutation-control.log`. Current restored source passed exactly `ArchVizResourceLibraryTests/testFiveDaylightHDRIsMatchCoreCasesWithDistinctDigestsAndDecode`, with no additional test. The HDRI SHA-256 is `7094cf5245937b55c1a64a97438625eaa13a2879950e2e451c5e01a51e0b9f48`; the test-source SHA-256 is `16ba19649aedad53fe84fc8a4f50002f7b7458e94b1956b4680eeb9f24747264`. No networking, canary, Wi-Fi change, or new offline authorization was performed.
+- **B18:** the fresh silent-default pair is explicitly labeled **reconstructed current-representation silent-default finish loss; not the missing historical initial run**. It selected exactly 14 `ArchVizFinishResolverTests` red and restored green. The independent three-fault mutation also ran exactly those 14 names red and restored green; the historical red remains `retained/mutation.log`.
+
+Focused app controls used the dynamically selected iPhone Simulator destination `platform=iOS Simulator,id=B6BA41DF-228F-4FF6-B7C4-98176EAB7B1E` on iOS 26.3. Core controls were macOS SwiftPM XCTest runs with external scratch storage. App reds exited 65 after behavioral XCTest failures; Core reds exited 1. All restored selections exited 0 with zero failures and zero skips.
+
+Final checks on restored sources, with raw output under `final/`:
+
+- `swift test --scratch-path <evidence>/core-scratch` (`core-full.log`): exit 0, 1,568 tests, 0 failures (0 unexpected), `Test Suite 'All tests' passed`.
+- Focused B04/B05/B06/B10/B15 Core and B16/B17/B18 app selections: all exact restored inventories passed as detailed above; their commands and normalized results are in each `result.json`.
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`scaffold-pre-doc.log`): exit 0, `static structure passed`.
+- `python3 -B Scripts/select_simulators.py --self-test` (`simulator-selector.log`): exit 0.
+- `python3 -B Scripts/verify_agent_guides.py` (`agent-guides-pre-doc.log`): exit 0, 9 tracked guides, 0 findings.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`python-verifiers-pre-doc.log`): exit 0, 196 tests, `OK`.
+- `python3 -B Scripts/verify_archviz_resources.py` (`resources.log`): exit 0, `ArchViz resource library passed`.
+- `xcodebuild -resolvePackageDependencies -project RoomScanStudio.xcodeproj` (`resolve-packages.log`): exit 0.
+- Unsigned generic iOS build using fresh `final/build-derived` (`unsigned-build.log`): exit 0, `** BUILD SUCCEEDED **`.
+- `python3 -B Scripts/inspect_slice6_ios_artifact.py --app <compiled-app> --output final/ios-artifact-inspection.json`: exit 0, `PASS`, no missing symbols/markers or forbidden markers.
+- `python3 -B Scripts/verify_archviz_resources.py --compiled-app <compiled-app> --report final/compiled-archviz-resources.json`: exit 0, 55 compiled files, 133,288,066 unique bytes (127.11 MiB), all reviewed bytes/digests matched. The 97 MiB figure is an approximate target, not a hard threshold.
+- Environment (`environment.log`): macOS 26.3.1, Xcode 26.3 (17C529), iOS 26.2 SDK, iOS 26.3 Simulator runtime.
+- Final documentation-sensitive scaffold/guide/Python checks and `git diff --check` are recorded in `final/*-final.log` and `final/git-diff-check.log`.
+
+Limits: this entry provides macOS Core XCTest, focused iPhone Simulator XCTest, static Python/scaffold, unsigned generic iOS compilation, and compiled-artifact evidence. Complete iPhone/iPad schemes, rendered-image review, physical LiDAR/Face ID/share hardware, signing, live providers, and fresh host-offline authorization were not part of this evidence-only feature and are not claimed. No production behavior, resource bytes, networking, or offline policy changed. The untracked user plan/specification and guide-verifier inputs listed in the prior entry remain outside this feature's commit.

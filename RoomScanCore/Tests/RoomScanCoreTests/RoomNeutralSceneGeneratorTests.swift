@@ -336,8 +336,10 @@ final class RoomNeutralSceneGeneratorTests: XCTestCase {
         let output = try RoomNeutralSceneGenerator.generate(try collisionScene(reversed: false))
         let names = output.nodes.map(\.name)
         XCTAssertEqual(Set(names).count, names.count, "node names are unique")
-        XCTAssertTrue(names.contains("wall/fixture.a.steelBody.steel.0"), "the wall names its own source")
-        XCTAssertTrue(names.contains { $0.hasPrefix("fixture/fixture.a/") }, "the safe names its own source")
+        let wall = try XCTUnwrap(output.nodes.first { $0.name == "wall/fixture.a.steelBody.steel.0" })
+        let steelBody = try XCTUnwrap(output.nodes.first { $0.name == "fixture/fixture.a/steelBody.steel.0" })
+        XCTAssertEqual(output.meshes[wall.meshIndex].mesh.name, "fixture.a.steelBody.steel.0")
+        XCTAssertEqual(output.meshes[steelBody.meshIndex].mesh.name, "fixture.a.steelBody.steel.0")
     }
 
     /// Genuinely permuted construction: the same elements in reverse order encode to the same bytes and generate the

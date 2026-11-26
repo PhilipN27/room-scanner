@@ -459,9 +459,16 @@ final class RoomNeutralSceneGeneratorFailureTests: XCTestCase {
 
     /// The closed box part with its single submesh replaced by `ranges`, all bound to slot 0.
     private func partitioned(_ ranges: [(start: Int, count: Int)]) throws -> RoomNeutralScenePart {
-        mutated(try closedPart(try box())) { mesh in
-            mesh.submeshes = ranges.map { RoomNeutralSubmesh(materialSlot: 0, indexStart: $0.start, indexCount: $0.count) }
-        }
+        let base = try closedPart(try box())
+        var mesh = base.mesh
+        mesh.submeshes = ranges.map { RoomNeutralSubmesh(materialSlot: 0, indexStart: $0.start, indexCount: $0.count) }
+        return RoomNeutralScenePart(
+            kind: base.kind,
+            mesh: mesh,
+            submeshMaterialIDs: Array(repeating: base.submeshMaterialIDs[0], count: ranges.count),
+            isClosedSolid: base.isClosedSolid,
+            nodeName: base.nodeName
+        )
     }
 
     func testOutputRejectsOverlappingGappedAndUnalignedSubmeshPartitions() throws {
