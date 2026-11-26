@@ -9173,3 +9173,18 @@ Final checks on the committed tree (raw output under `final/`):
 Evidence tier: macOS SwiftPM XCTest for RoomScanCore, plus static Python, scaffold, guide, and whitespace checks. Not run: unsigned iOS build, iPhone and iPad schemes, Simulator, and device checks. The change is internal to Core. No app, PBX, resource, or public API changed.
 
 Limitations: the nearest-rounding mutant applies only to the new code, and the HEAD baseline runs the unmodified HEAD lattice and budget against the final test file. Round-1 evidence was archived outside the repository and is superseded. The untracked plan, specification, and guide-verifier files stay outside this commit.
+
+## 2026-11-26, ArchViz Milestone 2 round-8 B02 native compile reconciliation (`m2-r8-b02-shared-head-sill-closure`)
+
+Scope: adds native compile and compiled-artifact evidence for the B02 closure committed in `7cbca61`. No source, test, or fixture changed in this reconciliation. Raw outputs stay under `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m2-r8-b02-shared-head-sill-closure/final/`.
+
+Checks:
+
+- `python3 -B Scripts/select_simulators.py --self-test` (`final/simulator-selector.log`): exit 0, `simulator selector self-test passed`.
+- `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath <evidence>/native/build-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build` (`final/unsigned-build.log`): exit 0, `** BUILD SUCCEEDED **`. The arm64 compile of target `RoomScanCore` includes `RoomArchitecturalWallLattice.swift` and `RoomWallLatticeBudget.swift`.
+- `python3 -B Scripts/inspect_slice6_ios_artifact.py --app <derived>/Build/Products/Debug-iphoneos/RoomScanStudio.app --output final/ios-artifact-inspection.json` (`final/ios-artifact-inspection.log`): exit 0, status `PASS`, forbidden-marker positive control `PASS`, and Slice 5 required markers retained `PASS`.
+- Disk gate before the build: 41.1 GB important usage and about 25 GiB raw free.
+
+Not run: the full RoomScanStudio scheme (XCTest and XCUITest) on iPhone and iPad Simulator destinations. That is the milestone-level native gate. The change is internal to RoomScanCore, and no app, PBX, resource, or public API changed.
+
+Evidence tier: unsigned generic iOS compilation and compiled-artifact inspection, in addition to the macOS Core evidence in the entry above. No Simulator, device, signing, or provider checks were run.
