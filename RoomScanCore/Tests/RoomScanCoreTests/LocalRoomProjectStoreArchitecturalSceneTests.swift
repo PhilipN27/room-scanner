@@ -98,6 +98,63 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: location), historical)
     }
 
+    // MARK: M2-B14 literal pre-emissive-slot package compatibility
+
+    func testLiteralPreSlotRefrigeratorPackageLoadsWithoutRewriteAndGenerates() async throws {
+        try await assertLiteralClinicalPackageLoadsWithoutRewrite(for: .rxRefrigerator)
+    }
+
+    func testLiteralPreSlotCompoundingPackageLoadsWithoutRewriteAndGenerates() async throws {
+        try await assertLiteralClinicalPackageLoadsWithoutRewrite(for: .rxCompounding)
+    }
+
+    private func assertLiteralClinicalPackageLoadsWithoutRewrite(for id: RoomPharmacyFixtureID) async throws {
+        typealias Support = RoomPharmacyClinicalCompatibilityTestSupport
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002"])
+        let saved = try await saveLegacyProject(store)
+        let currentFixture = try Support.currentFixture(for: id)
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: try RoomArchitecturalSceneFixtures.pharmacyBay(fixtures: [currentFixture]),
+            newRevisionID: "revision-002"
+        )
+
+        let historical = try Support.sceneData(for: id)
+        let location = sceneURL(root, saved.projectID, "revision-002")
+        try historical.write(to: location)
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let before = try byteSnapshot(at: projectDirectory)
+
+        let loaded = try await store.load(projectID: saved.projectID)
+        let scene = try XCTUnwrap(loaded.revisions.last?.architecturalScene)
+        let fixture = try XCTUnwrap(scene.fixtures.first)
+        XCTAssertEqual(fixture.materialAssignments.map(\.slot), Support.historicalSlots(for: id))
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), historical)
+        XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, "The real store load must not rewrite history.")
+
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        let expected = try XCTUnwrap(
+            fixture.materialAssignments.first { $0.slot == Support.predecessorSlot(for: id) }?.materialID
+        )
+        let component = Support.emissiveComponent(for: id)
+        var resolved = Set<RoomArchitecturalIdentifier>()
+        for mesh in output.meshes {
+            guard case let .fixture(fixtureID, actualComponent) = mesh.kind,
+                  fixtureID == fixture.id,
+                  actualComponent == component
+            else { continue }
+            for material in mesh.submeshMaterialIDs {
+                if let material { resolved.insert(material) }
+            }
+        }
+        XCTAssertEqual(resolved, [expected])
+        XCTAssertEqual(fixture.materialAssignments.map(\.slot), Support.historicalSlots(for: id))
+        XCTAssertEqual(try Data(contentsOf: location), historical)
+    }
+
     // MARK: VAL-CORE-011 malformed present scenes fail closed
 
     func testMalformedPresentSceneFailsClosedWithoutHeadOrByteChange() async throws {

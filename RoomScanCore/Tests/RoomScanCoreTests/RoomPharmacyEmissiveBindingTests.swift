@@ -342,27 +342,35 @@ final class RoomPharmacyEmissiveBindingTests: XCTestCase {
     }
 
     func testLegacyRefrigeratorWithoutAnLEDSlotDecodesWithTheInteriorMaterial() throws {
-        // Before the LED had its own slot, the interior material painted it. The migrated fixture carries that binding.
-        var materials = Self.refrigeratorMaterials
-        materials[.ledGlow] = Palette.shelf
-        let expected = try refrigerator(materials)
-        let legacy = try legacyDocument(expected, dropping: .ledGlow)
-        let decoded = try JSONDecoder().decode(RoomPlacedFixture.self, from: legacy)
-        XCTAssertEqual(decoded, expected)
-        XCTAssertEqual(try RoomPharmacyFixtureTestSupport.encodeJSON(decoded), try RoomPharmacyFixtureTestSupport.encodeJSON(expected))
-        XCTAssertEqual(decoded.materialAssignments.first { $0.slot == .ledGlow }?.materialID.rawValue, Palette.shelf)
+        typealias Support = RoomPharmacyClinicalCompatibilityTestSupport
+        let historical = try Support.sceneData(for: .rxRefrigerator)
+        let scene = try RoomArchitecturalSceneCodec.decode(historical)
+        let fixture = try XCTUnwrap(scene.fixtures.first)
+        XCTAssertEqual(fixture.materialAssignments.map(\.slot), Support.historicalSlots(for: .rxRefrigerator))
+        XCTAssertNil(fixture.materialAssignments.first { $0.slot == .ledGlow })
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), historical)
+
+        let expected = try XCTUnwrap(fixture.materialAssignments.first { $0.slot == .interior }?.materialID.rawValue)
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        XCTAssertEqual(submeshMaterials(output, fixture: fixture, component: .interiorLEDGlow), [expected])
+        XCTAssertEqual(fixture.materialAssignments.map(\.slot), Support.historicalSlots(for: .rxRefrigerator))
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), historical, "Generation never persists the derived binding.")
     }
 
     func testLegacyCompoundingWithoutATaskSlotDecodesWithTheHoodMaterial() throws {
-        // Before the task strip had its own slot, the hood material painted it.
-        var materials = Self.compoundingMaterials
-        materials[.taskLight] = Palette.hood
-        let expected = try compounding(materials)
-        let legacy = try legacyDocument(expected, dropping: .taskLight)
-        let decoded = try JSONDecoder().decode(RoomPlacedFixture.self, from: legacy)
-        XCTAssertEqual(decoded, expected)
-        XCTAssertEqual(try RoomPharmacyFixtureTestSupport.encodeJSON(decoded), try RoomPharmacyFixtureTestSupport.encodeJSON(expected))
-        XCTAssertEqual(decoded.materialAssignments.first { $0.slot == .taskLight }?.materialID.rawValue, Palette.hood)
+        typealias Support = RoomPharmacyClinicalCompatibilityTestSupport
+        let historical = try Support.sceneData(for: .rxCompounding)
+        let scene = try RoomArchitecturalSceneCodec.decode(historical)
+        let fixture = try XCTUnwrap(scene.fixtures.first)
+        XCTAssertEqual(fixture.materialAssignments.map(\.slot), Support.historicalSlots(for: .rxCompounding))
+        XCTAssertNil(fixture.materialAssignments.first { $0.slot == .taskLight })
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), historical)
+
+        let expected = try XCTUnwrap(fixture.materialAssignments.first { $0.slot == .hood }?.materialID.rawValue)
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        XCTAssertEqual(submeshMaterials(output, fixture: fixture, component: .taskLightStrip), [expected])
+        XCTAssertEqual(fixture.materialAssignments.map(\.slot), Support.historicalSlots(for: .rxCompounding))
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), historical, "Generation never persists the derived binding.")
     }
 
     func testLegacyMigrationKeepsTheDecodedAssignmentOrderValidated() throws {

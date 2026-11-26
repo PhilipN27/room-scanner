@@ -54,12 +54,14 @@ public enum RoomPharmacyFixtureAssembly {
             return Array(repeating: assignment.materialID, count: part.mesh.submeshes.count)
         }
 
-        // Literal pre-endcap-slot scenes remain unchanged. Resolve their two later surfaces from existing assignments
-        // only for this generated output; never append compatibility assignments to the source fixture.
+        // Literal pre-slot scenes remain unchanged. Resolve their later surfaces from existing assignments only for
+        // this generated output; never append compatibility assignments to the source fixture.
         let predecessor: RoomPharmacyMaterialSlot?
         switch (fixture.fixtureID, part.materialSlot) {
         case (.gondolaEndcap, .backer): predecessor = .frame
         case (.gondolaEndcap, .productProxy): predecessor = .shelf
+        case (.rxRefrigerator, .ledGlow): predecessor = .interior
+        case (.rxCompounding, .taskLight): predecessor = .hood
         default: predecessor = nil
         }
         guard let predecessor,

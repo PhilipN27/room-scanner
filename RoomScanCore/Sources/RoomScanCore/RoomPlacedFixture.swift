@@ -136,30 +136,10 @@ public struct RoomPlacedFixture: Codable, Sendable, Equatable {
             fixtureID: fixtureID,
             placement: container.decode(RoomPlacedFixturePlacement.self, forKey: .placement),
             variant: container.decode(RoomPharmacyFixtureVariant.self, forKey: .variant),
-            materialAssignments: Self.migratedAssignments(assignments, for: fixtureID),
+            materialAssignments: assignments,
             swing: container.decodeIfPresent(RoomDoorSwing.self, forKey: .swing),
             allowedMissingMaterialSlots: RoomPharmacyFixtureValidation.historicalMissingMaterialSlots(for: fixtureID)
         )
     }
 
-    /// Slots that documents written before they existed do not carry. Each takes the material of the slot that
-    /// painted that surface before, so a saved fixture keeps its look. Only a missing slot is filled. A family
-    /// without a predecessor still rejects a missing slot.
-    private static func migratedAssignments(
-        _ assignments: [RoomPharmacyMaterialAssignment],
-        for fixtureID: RoomPharmacyFixtureID
-    ) -> [RoomPharmacyMaterialAssignment] {
-        let predecessors: [(slot: RoomPharmacyMaterialSlot, previous: RoomPharmacyMaterialSlot)]
-        switch fixtureID {
-        case .rxRefrigerator: predecessors = [(.ledGlow, .interior)]
-        case .rxCompounding: predecessors = [(.taskLight, .hood)]
-        default: return assignments
-        }
-        var migrated = assignments
-        for (slot, previous) in predecessors where !migrated.contains(where: { $0.slot == slot }) {
-            guard let source = migrated.first(where: { $0.slot == previous }) else { continue }
-            migrated.append(RoomPharmacyMaterialAssignment(slot: slot, materialID: source.materialID))
-        }
-        return migrated
-    }
 }

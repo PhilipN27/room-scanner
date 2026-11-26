@@ -130,7 +130,12 @@ enum RoomPharmacyFixtureValidation {
 
     /// Slots a literal historical document may omit. New values always use the complete current table.
     static func historicalMissingMaterialSlots(for fixtureID: RoomPharmacyFixtureID) -> Set<RoomPharmacyMaterialSlot> {
-        fixtureID == .gondolaEndcap ? [.backer, .productProxy] : []
+        switch fixtureID {
+        case .gondolaEndcap: return [.backer, .productProxy]
+        case .rxRefrigerator: return [.ledGlow]
+        case .rxCompounding: return [.taskLight]
+        default: return []
+        }
     }
 
     private static func validateMaterialSlots(
@@ -142,8 +147,8 @@ enum RoomPharmacyFixtureValidation {
         let actual = materialAssignments.map(\.slot)
         let unique = Set(actual)
         let missing = expected.subtracting(unique)
-        // Explicit duplicates, foreign slots, and partial versions of a historical package always fail. The two endcap
-        // slots arrived together, so their compatibility omission is all-or-none rather than a per-slot relaxation.
+        // Explicit duplicates, foreign slots, and partial versions of a historical package always fail. Slots added
+        // together, such as the two endcap slots, form one all-or-none compatibility omission.
         guard actual.count == unique.count,
               unique.isSubset(of: expected),
               missing.isEmpty || missing == allowedMissingMaterialSlots

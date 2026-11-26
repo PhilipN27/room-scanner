@@ -9001,3 +9001,48 @@ Limits:
 - Evidence tier: macOS SwiftPM XCTest in debug, Core only, plus static scaffold and Python verifier checks. Not run: the unsigned iOS build, iPhone/iPad schemes, Simulator, and physical-device checks. This is a Core-only leaf change; the milestone validators own the complete device gates.
 - No migration is added for intermediate branch-only flat-material scene encodings. The accepted historical input here is the current-schema five-slot endcap package.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-26, ArchViz Milestone 2 round-7 M2-B14 clinical legacy emissive closure (`m2-r7-b14-clinical-legacy-emissive-closure`)
+
+Scope: round-7 M2-B14. Covers literal pre-emissive-slot refrigerator and compounding packages, byte-preserving store loads, transient compatibility materials, malformed-binding controls, and the required opaque-only composed-scene mutation pair. Against the HEAD production sources (`f4935ca`), the 12-name pre-fix selection failed four behavioral cases: both real-store loads threw `invalidArchitecturalScene(.noncanonicalEncoding)`, and both legacy decode cases failed assignment and canonical-byte assertions (`logs/red-12-clean.log`). All 12 names passed after the correction.
+
+Changes:
+
+- `RoomPlacedFixture.swift`: decoding no longer appends `ledGlow` or `taskLight`. The historical assignments remain in their stored order and canonically re-encode to the original bytes.
+- `RoomPharmacyFixtureRules.swift`: decoding accepts only the exact historical singleton omission for each clinical family, alongside the existing all-or-none endcap pair. Public construction still requires every current slot. Duplicate, foreign, partially omitted, and otherwise malformed tables remain typed failures.
+- `RoomPharmacyFixtureAssembly.swift`: generation resolves an absent refrigerator LED through `interior` and an absent compounding task light through `hood`. Explicit assignments win. Compatibility IDs are derived only in neutral output and are never persisted.
+
+Tests:
+
+- `RoomPharmacyEmissiveBindingTests.swift`: the two legacy cases require unchanged assignments and byte-identical scene encoding before and after generation. Distinct declared material records make the predecessor checks reject a fallback to any other slot.
+- `RoomPharmacyClinicalCompatibilityTests.swift` (one method): duplicate, foreign, missing-predecessor, unknown explicit emissive-material, and incomplete-new-fixture controls cover both clinical families.
+- `LocalRoomProjectStoreArchitecturalSceneTests.swift` (two methods): each literal old-slot package loads through the real store, keeps every package byte unchanged, re-encodes identically, and generates with the expected predecessor material.
+- Historical inputs are synthesized from canonical current-schema scenes by deleting exactly the later assignment object, without a `JSONSerialization` round trip. They are literal old-slot-layout bytes, not checked-in archaeological golden packages; later valid scene defaults, such as material UV scales, are retained.
+- The existing hardware, sweep, independent emissive, and glazing assertions are unchanged.
+
+Opaque-only mutation pair (`opaque-only/pair-summary.json`, `mutation.diff`, and the retained original/mutated sources): only the LED and task-light emission intensities changed, from 1200/800 to zero. Material IDs, slots, transmission, and all other source bytes stayed fixed. The three named composed-scene cases all failed (`opaque-only/red-3.log`), then passed after byte-identical restoration (`opaque-only/restored-green-3.log`). The normalized inventory difference was empty. The refrigerator glazing case failed because its whole-fixture oracle also requires an emissive LED; its glass-specific assertions remained valid. `RoomPharmacyEmissiveBindingTests.swift` SHA-256 before mutation and after restoration was `e46585395b5e4893a83b2be6e0ef5b90e8c22228a377e3f1b56ad4f5ed547bec`.
+
+The three original matched mutation/restoration pairs remain available under `m2-clinical-sweep-emissive-binding-fix`. Their current source digests match the round-7 review exactly:
+
+- `RoomClearanceSwings.swift` `91f1bb7e6937215373a9552a3e0323ae45fa30507230309a3e81c132b08ba9f6`
+- `RoomPharmacyDoorLayout.swift` `f351ea0be027531b87165c179ec4dba28cf5ed6f67ae325dee317105749b8a09`
+- `RoomPharmacyColdStorageAssemblies.swift` `26f4783c6a79ef4011e0a7676b781ee769bd2a0365c3ea835565de3f565cfa5f`
+
+Checks on the final sources, under the external `m2-r7-b14-clinical-legacy-emissive-closure` evidence root:
+
+- `swift build --build-tests --scratch-path <external>/core-build` (`logs/build-distinct-materials.log`): exit 0, `Build complete!`.
+- Compatibility selection (`logs/green-12-distinct-materials.log`): exit 0, 12 executed, 0 failures. Its normalized names exactly match the pre-fix inventory in `inventory-summary.json`.
+- Retained clinical selection (`logs/clinical-29-distinct-materials.log`): exit 0, exactly 29 unique named cases, 0 failures/skips/duplicates.
+- Surrounding pharmacy/swing/store selection (`logs/focused-surrounding-distinct-materials.log`): exit 0, 210 executed, 0 failures.
+- Unfiltered `swift test --skip-build --scratch-path <external>/core-build` (`logs/full-core-distinct-materials.log`): exit 0, 1568 executed, 0 failures, 0 unexpected, 1444.153 seconds, `Test Suite 'All tests' passed`.
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`logs/scaffold-final.log`): exit 0, `static structure passed`. This is static structural evidence, not an app build or Simulator result.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`logs/python-verifiers-pre-doc.log`, repeated after this entry in `logs/python-verifiers-final.log`): exit 0, 196 tests, `OK`.
+- `git diff --check`: exit 0, no output.
+
+Disk gate before the final unfiltered run: 42,356,310,080 bytes important-usage availability and 25,315,495,936 bytes raw availability (about 23.58 GiB). Thresholds are 40 GB and 10 GiB.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest in debug, Core only, plus static scaffold and Python verifier checks. Not run: the unsigned iOS build, iPhone/iPad schemes, Simulator, rendered-image, and physical-device checks. This is a Core-only leaf change; milestone validators own the complete device gates.
+- Material oracles inspect neutral-scene bindings and declared PBR values, not rendered appearance. No hardware-emission or visual claim is made.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
