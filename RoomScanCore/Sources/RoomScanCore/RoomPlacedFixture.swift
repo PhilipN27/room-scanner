@@ -77,12 +77,34 @@ public struct RoomPlacedFixture: Codable, Sendable, Equatable {
         materialAssignments: [RoomPharmacyMaterialAssignment],
         swing: RoomDoorSwing? = nil
     ) throws {
+        try self.init(
+            id: id,
+            fixtureID: fixtureID,
+            placement: placement,
+            variant: variant,
+            materialAssignments: materialAssignments,
+            swing: swing,
+            allowedMissingMaterialSlots: []
+        )
+    }
+
+    /// Decoding uses the documented historical omissions; public construction passes an empty set and stays strict.
+    private init(
+        id: RoomArchitecturalIdentifier,
+        fixtureID: RoomPharmacyFixtureID,
+        placement: RoomPlacedFixturePlacement,
+        variant: RoomPharmacyFixtureVariant,
+        materialAssignments: [RoomPharmacyMaterialAssignment],
+        swing: RoomDoorSwing?,
+        allowedMissingMaterialSlots: Set<RoomPharmacyMaterialSlot>
+    ) throws {
         let sortedAssignments = materialAssignments.sorted { $0.slot.rawValue < $1.slot.rawValue }
         try RoomPharmacyFixtureValidation.validate(
             fixtureID: fixtureID,
             placement: placement,
             variant: variant,
-            materialAssignments: sortedAssignments
+            materialAssignments: sortedAssignments,
+            allowedMissingMaterialSlots: allowedMissingMaterialSlots
         )
         if let swing {
             try RoomArchitecturalSceneValidation.requireFinite(swing.arcDegrees, "swing.arcDegrees")
@@ -115,7 +137,8 @@ public struct RoomPlacedFixture: Codable, Sendable, Equatable {
             placement: container.decode(RoomPlacedFixturePlacement.self, forKey: .placement),
             variant: container.decode(RoomPharmacyFixtureVariant.self, forKey: .variant),
             materialAssignments: Self.migratedAssignments(assignments, for: fixtureID),
-            swing: container.decodeIfPresent(RoomDoorSwing.self, forKey: .swing)
+            swing: container.decodeIfPresent(RoomDoorSwing.self, forKey: .swing),
+            allowedMissingMaterialSlots: RoomPharmacyFixtureValidation.historicalMissingMaterialSlots(for: fixtureID)
         )
     }
 

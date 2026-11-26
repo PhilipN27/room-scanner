@@ -36,11 +36,13 @@ enum RoomPharmacyWaitingAssemblies {
                 y: (pharmacyInches(16), pharmacyInches(18)),
                 z: (-halfD + pharmacyInches(2), halfD - pharmacyInches(6))
             )
+            // The lower two inches share a vertical face with the seat shell. That positive-area joint carries the
+            // backrest, and every arm bears on the backrest; an edge at the seat's rear/top corner is not support.
             try builder.box(
                 .backrests,
                 .upholstery,
                 x: (left, right),
-                y: (pharmacyInches(18), input.height),
+                y: (pharmacyInches(16), input.height),
                 z: (halfD - pharmacyInches(6), halfD - pharmacyInches(4))
             )
             for legX in [left + pharmacyInches(1), right - pharmacyInches(1)] {

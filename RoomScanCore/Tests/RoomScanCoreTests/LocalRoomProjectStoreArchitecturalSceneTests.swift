@@ -54,6 +54,50 @@ final class LocalRoomProjectStoreArchitecturalSceneTests: XCTestCase {
         )
     }
 
+    // MARK: M2-B13 literal pre-endcap-slot package compatibility
+
+    func testLiteralFiveSlotEndcapPackageLoadsWithoutRewriteAndGenerates() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(root: root, revisionIDs: ["revision-001", "revision-002"])
+        let saved = try await saveLegacyProject(store)
+        let fixture = try RoomArchitecturalSceneFixtures.bayPlaced(
+            .gondolaEndcap,
+            name: "fixture.endcap.historical",
+            x: 20,
+            z: 30
+        )
+        _ = try await store.commitArchitecturalSceneRevision(
+            projectID: saved.projectID,
+            expectedHeadRevisionID: "revision-001",
+            scene: try RoomArchitecturalSceneFixtures.pharmacyBay(fixtures: [fixture]),
+            newRevisionID: "revision-002"
+        )
+
+        let historical = try RoomPharmacyEndcapCompatibilityTestSupport.sceneData(productProxies: false)
+        let location = sceneURL(root, saved.projectID, "revision-002")
+        try historical.write(to: location)
+        let projectDirectory = root.appendingPathComponent(saved.projectID, isDirectory: true)
+        let before = try byteSnapshot(at: projectDirectory)
+
+        let loaded = try await store.load(projectID: saved.projectID)
+        let scene = try XCTUnwrap(loaded.revisions.last?.architecturalScene)
+        let loadedFixture = try XCTUnwrap(scene.fixtures.first)
+        XCTAssertEqual(
+            loadedFixture.materialAssignments.map(\.slot),
+            RoomPharmacyEndcapCompatibilityTestSupport.historicalSlots
+        )
+        XCTAssertEqual(try RoomArchitecturalSceneCodec.encode(scene), historical)
+        XCTAssertEqual(try byteSnapshot(at: projectDirectory), before, "The real store load must not rewrite history.")
+        let output = try RoomNeutralSceneGenerator.generate(scene)
+        let proxyMeshes = output.meshes.filter { mesh in
+            guard case let .fixture(_, component) = mesh.kind else { return false }
+            return component == .productProxies
+        }
+        XCTAssertTrue(proxyMeshes.isEmpty, "The era default leaves the endcap unstocked without inventing proxy geometry.")
+        XCTAssertEqual(try Data(contentsOf: location), historical)
+    }
+
     // MARK: VAL-CORE-011 malformed present scenes fail closed
 
     func testMalformedPresentSceneFailsClosedWithoutHeadOrByteChange() async throws {

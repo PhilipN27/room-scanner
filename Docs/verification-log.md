@@ -8948,3 +8948,56 @@ Limits:
 - The clinical test expectations are unchanged and pass: five half-enclosed partitions, two glazing panes, glazing from 36 in, desk top at 30 in, 12 seating meshes at two pairs, and 6 at one pair in the full-height preset.
 - Scrutiny and user-testing validators must re-review round-7 M2-B12 at milestone close.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-26, ArchViz Milestone 2 round-7 M2-B13 waiting support and old endcap closure (`m2-r7-b13-waiting-support-endcap-closure`)
+
+Scope: round-7 M2-B13. Covers tandem waiting support, literal five-slot pre-endcap-slot scene loading through `LocalRoomProjectStore`, transient endcap material compatibility, and their tests. Against the HEAD production sources (`48cf4a8`) and the new tests, six of the 16 selected tests fail (pre-fix `logs/red-16.log`). A later focused control also proved that accepting only one of the two historical omissions was too permissive (`logs/single-slot-red.log`).
+
+Changes:
+
+- `RoomPharmacyWaitingAssemblies.swift`: each backrest now starts at 16 inches, so its lower two inches share a vertical face with the seat shell. Arms bear on backrests, backrests bear on seat shells, and shells connect to grounded legs. The former rear/top edge-only contact is not treated as support.
+- `RoomPlacedFixture.swift` and `RoomPharmacyFixtureRules.swift`: decoding alone may accept the exact historical endcap omission pair, `backer` and `productProxy`. A complete current table also passes. Public construction remains strict. Duplicate, foreign, partially omitted, and otherwise incomplete tables fail.
+- `RoomPharmacyFixtureAssembly.swift`: explicit material assignments win. A historical missing backer resolves transiently from `frame`; a missing product proxy resolves transiently from `shelf`. Generation does not append assignments or rewrite the decoded scene.
+- Existing endcap backer/product-proxy option geometry and the original 12 retail/waiting test methods remain unchanged.
+
+Tests:
+
+- `RoomPharmacyRetailWaitingFunctionalGeometryTests.swift`: the seating oracle starts from floor-grounded parts and computes a closure over positive shared-face contacts. Every arm and backrest must join that grounded component. Edge-only contact does not advance the closure. Floating-arm and edge-only-backrest mutants fail; restored assemblies pass.
+- `RoomPharmacyEndcapCompatibilityTests.swift` (3 methods): literal five-slot bytes decode and canonically re-encode identically; generated geometry matches current option geometry; missing materials resolve only for output; malformed explicit tables and incomplete new fixtures fail.
+- `LocalRoomProjectStoreArchitecturalSceneTests.swift`: `testLiteralFiveSlotEndcapPackageLoadsWithoutRewriteAndGenerates` writes literal five-slot bytes into a real committed package, snapshots the complete package, loads through the real store, checks byte-identical re-encoding and no package rewrite, and generates the scene. Its era-default `productProxies: false` case remains unstocked.
+- The historical byte fixture is made from a canonical current scene by deleting exactly the two complete assignment objects. This avoids changing canonical floating-point spelling through a JSONSerialization round trip. No independently checked-in historical package exists in this repository; the test does not claim archaeological provenance for the synthesized five-slot bytes.
+
+Mutation campaign (`m2-r7-b13-waiting-support-endcap-closure/driver.py`, summary `campaign-summary.json` in the external evidence root). Every red and restored run executed the same 16-name selection: the original 12 retail/waiting tests, three compatibility tests, and the real-store test. Every red/restored inventory diff was empty. Each production file was restored from a SHA-256-checked backup, and the restored selection passed.
+
+| Run | Executed | Failing tests | Inventory diff | Restored digests match | Green after restore |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | 16 | 0 | n/a | n/a | 16 executed, 0 failures |
+| m1-backrest-edge-only | 16 | 2 support tests | empty | yes | 16 executed, 0 failures |
+| m2-historical-endcap-slots-required | 16 | 3 old-byte/store tests | empty | yes | 16 executed, 0 failures |
+| m3-backer-generation-fallback-disabled | 16 | 2 generation/store tests | empty | yes | 16 executed, 0 failures |
+| m4-partial-historical-omissions-allowed | 16 | 1 malformed-table test | empty | yes | 16 executed, 0 failures |
+
+Pre-mutation SHA-256, equal to the final SHA-256 after restoration:
+
+- `RoomPharmacyWaitingAssemblies.swift` `360f3a512e3f892bbfba639325d01d30d603eb440d0fc611bb1694fff5a9d3d8`
+- `RoomPlacedFixture.swift` `27360f38ead756fb3b3a37e0f38489ca94d7bfe7f9626c147462800a6019b847`
+- `RoomPharmacyFixtureAssembly.swift` `c3ab549b3761f7df0006a2a8905f331080fde56268ea2e49940c825e20ef3475`
+- `RoomPharmacyFixtureRules.swift` `bf65ea6d3f0c3274617b40fa210e69ed6559be725926629d83d3d43f2131e18b`
+
+Checks on the final sources, with logs under the external `m2-r7-b13-waiting-support-endcap-closure` evidence root:
+
+- `swift build --build-tests --scratch-path <external>/core-build` (`logs/build-green-final.log`): exit 0, `Build complete!`.
+- Focused `swift test --skip-build --scratch-path <external>/core-build --filter 'RoomPharmacyRetailWaitingFunctionalGeometryTests|RoomPharmacyEndcapCompatibilityTests|LocalRoomProjectStoreArchitecturalSceneTests/testLiteralFiveSlotEndcapPackageLoadsWithoutRewriteAndGenerates'` (`logs/green-16-final-2.log`): exit 0, 16 executed, 0 failures.
+- Surrounding fixture/material/store selection (`logs/focused-surrounding.log`): exit 0, 100 executed, 0 failures.
+- Unfiltered `swift test --skip-build --scratch-path <external>/core-build` (`logs/full-core-final.log`): exit 0, 1565 executed, 0 failures, 0 unexpected, 1439.330 seconds, `Test Suite 'All tests' passed`.
+- `python3 -B Scripts/verify_xcode_scaffold.py` (`logs/scaffold-final.log`): exit 0, `static structure passed`. This is static structural evidence, not an app build or Simulator result.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (`logs/python-verifiers-pre-doc.log`, repeated after this entry in `logs/python-verifiers-final.log`): exit 0, 196 tests, `OK`. Its controlled-child and missing-executable lines are expected negative-control output.
+- `git diff --check`: exit 0, no output.
+
+Disk gate before the final unfiltered run: 42,705,231,936 bytes important-usage availability and 25,857,908,736 bytes raw availability (about 24.08 GiB). Thresholds are 40 GB and 10 GiB.
+
+Limits:
+
+- Evidence tier: macOS SwiftPM XCTest in debug, Core only, plus static scaffold and Python verifier checks. Not run: the unsigned iOS build, iPhone/iPad schemes, Simulator, and physical-device checks. This is a Core-only leaf change; the milestone validators own the complete device gates.
+- No migration is added for intermediate branch-only flat-material scene encodings. The accepted historical input here is the current-schema five-slot endcap package.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

@@ -90,10 +90,15 @@ enum RoomPharmacyFixtureValidation {
         fixtureID: RoomPharmacyFixtureID,
         placement: RoomPlacedFixturePlacement,
         variant: RoomPharmacyFixtureVariant,
-        materialAssignments: [RoomPharmacyMaterialAssignment]
+        materialAssignments: [RoomPharmacyMaterialAssignment],
+        allowedMissingMaterialSlots: Set<RoomPharmacyMaterialSlot> = []
     ) throws {
         try validatePlacement(placement)
-        try validateMaterialSlots(fixtureID: fixtureID, materialAssignments: materialAssignments)
+        try validateMaterialSlots(
+            fixtureID: fixtureID,
+            materialAssignments: materialAssignments,
+            allowedMissingMaterialSlots: allowedMissingMaterialSlots
+        )
 
         switch variant {
         case let .standard(standard):
@@ -123,14 +128,26 @@ enum RoomPharmacyFixtureValidation {
         }
     }
 
+    /// Slots a literal historical document may omit. New values always use the complete current table.
+    static func historicalMissingMaterialSlots(for fixtureID: RoomPharmacyFixtureID) -> Set<RoomPharmacyMaterialSlot> {
+        fixtureID == .gondolaEndcap ? [.backer, .productProxy] : []
+    }
+
     private static func validateMaterialSlots(
         fixtureID: RoomPharmacyFixtureID,
-        materialAssignments: [RoomPharmacyMaterialAssignment]
+        materialAssignments: [RoomPharmacyMaterialAssignment],
+        allowedMissingMaterialSlots: Set<RoomPharmacyMaterialSlot>
     ) throws {
         let expected = Set(RoomPharmacyFixtureCatalog.entry(for: fixtureID).materialSlots)
         let actual = materialAssignments.map(\.slot)
-        // Each catalog slot appears exactly once, so a missing, duplicate, or foreign slot fails.
-        guard actual.count == expected.count, Set(actual) == expected else {
+        let unique = Set(actual)
+        let missing = expected.subtracting(unique)
+        // Explicit duplicates, foreign slots, and partial versions of a historical package always fail. The two endcap
+        // slots arrived together, so their compatibility omission is all-or-none rather than a per-slot relaxation.
+        guard actual.count == unique.count,
+              unique.isSubset(of: expected),
+              missing.isEmpty || missing == allowedMissingMaterialSlots
+        else {
             throw RoomArchitecturalSceneError.invalid(path: "materialAssignments", reason: .materialSlotMismatch)
         }
     }

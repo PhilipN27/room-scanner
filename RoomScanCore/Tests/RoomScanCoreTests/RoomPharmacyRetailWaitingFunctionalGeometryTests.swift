@@ -296,19 +296,35 @@ final class RoomPharmacyRetailWaitingFunctionalGeometryTests: XCTestCase {
         return try Support.parts(.waitingSeating, variant: variant)
     }
 
-    /// Seating oracle. Parts may not overlap, every arm must share a face with a seat part, and every seat aperture
-    /// above a shell must hold no solid.
+    /// Seating oracle. Parts may not overlap, every arm and backrest must have a positive-face contact path to a
+    /// floor-grounded part, and every seat aperture above a shell must hold no solid. Edge-only contact is not support.
     private func seatingFailures(_ parts: [Part], seats: Int) throws -> [String] {
         var failures = try overlappingPairs(parts)
         let arms = parts.filter { $0.component == .chairArms }
         if arms.count != seats + 1 {
             failures.append("chair arms: \(arms.count), expected \(seats + 1)")
         }
-        for arm in arms {
-            if try contactArea(of: arm, among: parts) <= 0 {
-                failures.append("\(arm.mesh.name) floats")
+
+        let envelopes = try parts.map { try box($0) }
+        var grounded = Set(parts.indices.filter { abs(envelopes[$0].lo.y) <= tolerance })
+        var changed = true
+        while changed {
+            changed = false
+            for candidate in parts.indices where !grounded.contains(candidate) {
+                for support in grounded {
+                    if sharedFaceArea(envelopes[candidate], envelopes[support]) > 0 {
+                        grounded.insert(candidate)
+                        changed = true
+                        break
+                    }
+                }
             }
         }
+        for (index, part) in parts.enumerated()
+        where (part.component == .chairArms || part.component == .backrests) && !grounded.contains(index) {
+            failures.append("\(part.mesh.name) has no positive-area grounded support path")
+        }
+
         let overall = try XCTUnwrap(Support.envelope(parts.map(\.mesh)))
         for shell in parts where shell.component == .tandemSeatShells {
             let seat = try box(shell)
@@ -357,7 +373,7 @@ final class RoomPharmacyRetailWaitingFunctionalGeometryTests: XCTestCase {
             let parts = try seatingParts(seats: seats, width: width)
             XCTAssertEqual(try seatingFailures(parts, seats: seats), [], "control \(seats) seats, \(width) in")
             let failures = try seatingFailures(try floatingArms(parts), seats: seats)
-            XCTAssertTrue(failures.contains { $0.hasSuffix("floats") }, "floating arm mutant \(seats) seats: \(failures)")
+            XCTAssertTrue(failures.contains { $0.contains("grounded support path") }, "floating arm mutant \(seats) seats: \(failures)")
         }
     }
 

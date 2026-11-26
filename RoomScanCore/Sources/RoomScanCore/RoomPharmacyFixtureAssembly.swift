@@ -50,7 +50,21 @@ public enum RoomPharmacyFixtureAssembly {
         for part: RoomPharmacyAssemblyPart,
         fixture: RoomPlacedFixture
     ) throws -> [RoomArchitecturalIdentifier] {
-        guard let assignment = fixture.materialAssignments.first(where: { $0.slot == part.materialSlot }) else {
+        if let assignment = fixture.materialAssignments.first(where: { $0.slot == part.materialSlot }) {
+            return Array(repeating: assignment.materialID, count: part.mesh.submeshes.count)
+        }
+
+        // Literal pre-endcap-slot scenes remain unchanged. Resolve their two later surfaces from existing assignments
+        // only for this generated output; never append compatibility assignments to the source fixture.
+        let predecessor: RoomPharmacyMaterialSlot?
+        switch (fixture.fixtureID, part.materialSlot) {
+        case (.gondolaEndcap, .backer): predecessor = .frame
+        case (.gondolaEndcap, .productProxy): predecessor = .shelf
+        default: predecessor = nil
+        }
+        guard let predecessor,
+              let assignment = fixture.materialAssignments.first(where: { $0.slot == predecessor })
+        else {
             throw RoomPharmacyAssemblyError.unboundSlot(part.materialSlot)
         }
         return Array(repeating: assignment.materialID, count: part.mesh.submeshes.count)
