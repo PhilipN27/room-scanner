@@ -9218,3 +9218,90 @@ Disk gate for the reruns: the campaign read important usage 40,481,685,568 bytes
 Evidence tier: macOS SwiftPM Core tests and static Python, scaffold, guide, and whitespace checks on the committed test file. The native compile in `5e5ff5e` compiled the production sources from `7cbca61`, and no production source changed after that. No Simulator, device, signing, or provider checks were run.
 
 Limitations: the full RoomScanStudio scheme on iPhone and iPad Simulator was not run, as the native addendum states. The campaign and baseline cover the five-test filter. The full Core suite covers all 1574 Core tests. The native build's disk figures remain unrecorded.
+
+## 2026-11-27, ArchViz Milestone 2 round-8 B07 ACT positive-cell closure (`m2-r8-b07-act-positive-cell-closure`)
+
+Scope: round-8 M2-B07 against HEAD `982fc3e`. Committed changes: `RoomArchitecturalACTPlanClip.swift`, its test file `RoomArchitecturalACTCeilingTests.swift`, and this entry. No other source file changed. The test file diff only adds lines.
+
+Defect: HEAD merged vertices within `coincidenceTolerance` (1e-9 m) and snapped points within 1e-9 m of a rectangle side onto that side. It then took the sign of the merged ring. A legal positive sliver from an angled edge, in the lower-right cell of a 2-by-2 lattice, was therefore lost at d = 1e-12 m and d = 2e-9 m. HEAD fails `testAngledEdgeSliverAt1e12MetresKeepsItsPositiveCell` and `testAngledEdgeSliverAt2e9MetresKeepsItsPositiveCell`.
+
+Fix (`RoomArchitecturalACTPlanClip.swift`):
+
+- The exact sign of each clipped intersection's doubled area is read from the unmodified clip before any vertex is identified. A positive intersection keeps its polygon at any size.
+- A crossing with a rectangle side is the exact point on its triangle edge, rounded to the nearest double. A crossing that lands exactly on a rectangle corner is that corner. The rounding depends only on the edge's canonical endpoints and the side, so neighboring cells derive the same doubles for a shared crossing.
+- Each crossing comes from its edge's origin rather than from an earlier clipped copy, so no half-plane pass rounds a later crossing.
+- Vertices merge only when their coordinates are identical doubles, with negative zero folded to zero. No tolerance decides a merge. `coincidenceTolerance` and `bucketSize` no longer exist in the clip.
+- The existing ACT tests for seating, solids, and interfaces pass unchanged, including the six-suite inventory below.
+
+Tests (`RoomArchitecturalACTCeilingTests.swift`, five new public-generator tests):
+
+- `testAngledEdgeSliverAt1e12MetresKeepsItsPositiveCell`, `testAngledEdgeSliverAt2e9MetresKeepsItsPositiveCell`, `testAngledEdgeSliverAt5e9MetresKeepsItsPositiveCell`, and `testAngledEdgeSliverAt1e6MetresKeepsItsPositiveCell` use the edge from (0, 0) to (2p, 2p - d) in a 2-by-2 lattice, with p the pitch. Each asserts one surviving sliver tile in the lower-right cell, its undoubled area (labeled `undoubled sliver area`, within 1e-3 relative) and doubled area (labeled `doubled sliver area`, within 2e-3 relative), and its signed volume. They also assert closedness, the left crossing exactly at (p, apex / 2), the top crossing as the nearest double to 2p^2 / apex, and exact sharing of each crossing by two tiles. Points inside the sliver are covered once, points below the edge are not covered, and twelve barycentric samples are each covered once.
+- `testExactZeroAreaContactAtALatticeCornerEmitsNoCell` uses the edge from (0, 0) to (2p, 2p), which passes exactly through lattice corner (p, p). The lower-right cell gets no tile and no vertex. The total area is 2p^2, and the tiles cover the footprint, are closed, and do not overlap.
+
+Oracles, kept apart from the clip's own logic:
+
+- Area: `localUpwardArea` takes the shoelace area of each upward triangle from a nearby origin. Absolute sums at coordinates near 0.6 m lose the sliver's area to rounding, so the origin is subtracted first.
+- Coverage and footprint coverage use the test's own point-coverage helpers.
+- Closedness uses the production `RoomNeutralMeshValidator.closedSolidReport`.
+- No positive overlap: `assertNoExactPositivePlanOverlap` tests every pair of upward triangles with a separating-edge test. It uses `RoomClearanceExactPredicates.orientation`, the same exact predicate the clip uses for its edge tests, so this oracle shares that predicate with production code.
+
+Mutation and red evidence (outside the repository, under `native/campaign/`):
+
+- Mutant: a snap-before-classify proxy. Its one hunk routes each clipped intersection through `snapAndMerge`, which snaps points within 1e-9 m of a rectangle side onto it and drops a point within 1e-9 m of its predecessor, before the sign test. The diff is `mutant.diff`.
+- Selection: the six-suite ACT inventory `RoomArchitecturalACTCeilingTests|RoomArchitecturalShellMeshTests|RoomNeutralSceneGridMaterialTests|RoomNeutralSceneGeneratorTests|RoomArchitecturalMaterialCompatibilityTests|RoomNeutralSceneGeneratorFailureTests`, 85 tests, identical in every lane.
+
+| Lane | Build exit | Test exit | Executed, failures | Failing cases |
+| --- | --- | --- | --- | --- |
+| Fixed bytes | 0 | 0 | 85, 0 | none |
+| Snap-before-classify mutant | 0 | 1 | 85, 2 | `testAngledEdgeSliverAt1e12MetresKeepsItsPositiveCell`, `testAngledEdgeSliverAt2e9MetresKeepsItsPositiveCell` |
+| Restored fixed bytes | 0 | 0 | 85, 0 | none |
+| HEAD clip control | 0 | 1 | 85, 2 | the same two names |
+
+- The two mutant failures are assertion failures: `d=1e-12: the lower-right sliver must survive as one tile` and `d=2e-09: the lower-right sliver must survive as one tile`. The red is behavioral, not a compile error. No lane printed a crash or a trap.
+- The 5e-9, 1e-6, and zero-area tests pass under both the mutant and HEAD. They guard the other scales and exact contact rather than serving as reds for this mutant.
+- The red and restored name inventories each list the same 85 names. The normalized diff of the two lists is empty, and the campaign checks that in code.
+- The clip, test file, and two-file diff digests were identical before the campaign, after the red restoration, and after the HEAD control. The restored clip equals the fixed clip byte for byte.
+
+Digests (SHA-256):
+
+- Final clip: `f26b7ea30ba9a8805ee8726138f9436dc67564e8347bbbcd1b00206097a0fedc`
+- Final test file: `3152906ded87193e9585c77bd3db97824b399733a44f3431572c98392b9b4a5f`
+- Two-file diff against `982fc3e` (matches `b07-current-uncommitted-final-bytes.patch`): `fa4918f7f40a8ed3e43b14299873caac26f1f7028af9e417f1c460cdfafd8882`
+- HEAD clip: `99bdeb16aaf6d6a13a9aba9d61b2b525e5558dceed5e4bb6ff62598010c2a8a2`
+- Mutant clip: `4e481dc449add8849ea03111805e43f78ec4b5cef3484025176f694c8801d732`
+
+Authorization and capacity gate:
+
+- On 2026-11-27 the user authorized a one-time B07-only exception. B07's native campaign and full Core suite may run while important-use capacity (`NSURLVolumeAvailableCapacityForImportantUsageKey`) is at least 39 GB and raw free space is at least 10 GiB. The standing 40 GB rule applies again to every other validator, feature, and later native work. The raw floor is unchanged.
+- The campaign and the full Core suite ran under the 39 GB floor. The structural and Python checks ran under the standing 40 GB floor.
+- Each lane or check step waited for a passing gate reading before it started. A sampler read both values every 20 seconds, so the minima below are samples, not continuous readings. No reading fell below either floor, and no sample was unreadable.
+
+| Run | Samples | Minimum important use | Minimum raw free | Readings below floor |
+| --- | --- | --- | --- | --- |
+| Campaign, 5 gates, all passed | 7 | 41,932,349,504 bytes (41.93 GB) | 26,854,166,528 bytes (25.0 GiB) | 0 |
+| Full Core `swift test`, 39 GB floor, 1 gate, passed | 73 | 41,817,186,368 bytes (41.82 GB) | 26,622,914,560 bytes (24.8 GiB) | 0 |
+| Structural and Python checks, 40 GB floor, 5 gates, all passed | 22 | 41,846,022,208 bytes (41.85 GB) | 26,621,095,936 bytes (24.8 GiB) | 0 |
+
+Commands and results (macOS SwiftPM from the repository root, with build and scratch output under `native/` outside the repository):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `swift build --build-tests`, then `swift test --filter` for the six-suite ACT inventory, fixed bytes (`native/campaign/fixed-test.log`) | 0, 0 | `Executed 85 tests, with 0 failures (0 unexpected)` |
+| `swift test` on the final bytes, full Core (`native/final-checks/full-core-swift-test.log`) | 0 | `Executed 1579 tests, with 0 failures (0 unexpected) in 1451.397 (1451.538) seconds`, and `Test Suite 'All tests' passed` |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed` |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | `Ran 196 tests`, `OK`. The log has one `controlled child failed with exit 7` line from a Slice 4 hosted verifier self-test, which expects that failure. |
+| `python3 -B Scripts/select_simulators.py --self-test` | 0 | `simulator selector self-test passed` |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | `PASS: 9 tracked guides; 57 recognized commands (19 root-table); 3 links; 45 script/document/manifest references; 0 findings.` |
+| `git diff --check` | 0 | no output |
+
+A second structural run, on the tree that includes this entry, is kept in `native/final-checks-structural-after-ledger/`.
+
+Limitations:
+
+- Not run: the unsigned iOS build, the iPhone and iPad Simulator schemes, and device or hardware checks. This feature's gate is the ACT inventory, the full Core suite, and the structural checks. The change is Core-only, and no app, PBX, resource, or public API changed.
+- The standalone harness and typecheck outputs are supplementary. The harness source is an earlier WIP clip (SHA-256 `1b6c3cc...`), not the final bytes, and the typecheck logs were not rerun on the final bytes. Neither is cited as closure evidence.
+- The no-overlap oracle shares `RoomClearanceExactPredicates.orientation` with the clip, as stated above.
+- The capacity minima are 20-second samples, not continuous monitoring.
+- Scrutiny and user-testing validators must review round-8 M2-B07 at milestone close.
+- The round-8 WIP stash (`stash@{0}`) held superseded bytes. It is dropped only after this commit.
+- The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

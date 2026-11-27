@@ -99,6 +99,20 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
         Fixtures.projectedArea(component.mesh, upward(component))
     }
 
+    /// Undoubled plan area of a component's upward faces, measured from `origin`. Absolute shoelace sums near 0.6 m
+    /// round areas near 1e-25 m² away, so these oracles subtract a nearby origin before they multiply.
+    private func localUpwardArea(_ component: RoomArchitecturalShellComponent, from origin: Point) -> Double {
+        upward(component).reduce(0.0) { sum, triangle in
+            let a = plan(component.mesh, triangle.0)
+            let b = plan(component.mesh, triangle.1)
+            let c = plan(component.mesh, triangle.2)
+            let (ax, az) = (a.x - origin.x, a.z - origin.z)
+            let (bx, bz) = (b.x - origin.x, b.z - origin.z)
+            let (cx, cz) = (c.x - origin.x, c.z - origin.z)
+            return sum + abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2
+        }
+    }
+
     /// Plan triangles of the faces of one component that point up, or down when `up` is false.
     private func planFaces(_ component: RoomArchitecturalShellComponent, up: Bool) -> [[Point]] {
         Fixtures.allTriangles(component.mesh)
@@ -293,6 +307,76 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
             }
         }
         XCTAssertTrue(overlaps.isEmpty, "\(label) positive-volume overlaps: \(overlaps.prefix(4))", file: file, line: line)
+    }
+
+    /// Every tile is a closed prism, so each solid report must show no open or non-manifold edge, no degenerate
+    /// triangle, and outward winding.
+    private func assertClosedTiles(
+        _ tiles: [RoomArchitecturalShellComponent],
+        label: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        for tile in tiles {
+            let report = RoomNeutralMeshValidator.closedSolidReport(tile.mesh)
+            XCTAssertEqual(report.boundaryEdgeCount, 0, "\(label): open edges in \(tile.mesh.name)", file: file, line: line)
+            XCTAssertEqual(report.nonManifoldEdgeCount, 0, "\(label): non-manifold edges in \(tile.mesh.name)", file: file, line: line)
+            XCTAssertEqual(report.degenerateTriangleCount, 0, "\(label): degenerate triangles in \(tile.mesh.name)", file: file, line: line)
+            XCTAssertTrue(report.isOutwardOriented, "\(label): \(tile.mesh.name) winding is not outward", file: file, line: line)
+        }
+    }
+
+    /// Whether two plan triangles share positive area. Two convex polygons with disjoint interiors have an edge line of
+    /// one of them with the other polygon on its closed outer side. The test uses exact orientation on emitted vertices.
+    private func sharesPositiveArea(_ first: [Point], _ second: [Point]) -> Bool {
+        !separatesByEdge(first, second) && !separatesByEdge(second, first)
+    }
+
+    /// Whether an edge line of `polygon` has every vertex of `other` on its closed outer side. Both are counterclockwise.
+    private func separatesByEdge(_ polygon: [Point], _ other: [Point]) -> Bool {
+        polygon.indices.contains(where: { index in
+            let a = polygon[index]
+            let b = polygon[(index + 1) % polygon.count]
+            return other.allSatisfy { exactOrientation(a, b, $0) <= 0 }
+        })
+    }
+
+    private func exactOrientation(_ a: Point, _ b: Point, _ c: Point) -> Int {
+        RoomClearanceExactPredicates.orientation(
+            RoomClearanceExactPoint(a),
+            RoomClearanceExactPoint(b),
+            RoomClearanceExactPoint(c)
+        )
+    }
+
+    /// No two upward triangles of `components` share positive plan area, including two triangles of one component.
+    /// Triangles with zero exact area are skipped, and every other triangle is oriented counterclockwise first.
+    private func assertNoExactPositivePlanOverlap(
+        _ components: [RoomArchitecturalShellComponent],
+        label: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        var triangles: [(name: String, corners: [Point])] = []
+        for component in components {
+            for triangle in upward(component) {
+                let corners = [plan(component.mesh, triangle.0), plan(component.mesh, triangle.1), plan(component.mesh, triangle.2)]
+                let sign = exactOrientation(corners[0], corners[1], corners[2])
+                guard sign != 0 else {
+                    continue
+                }
+                triangles.append((component.mesh.name, sign > 0 ? corners : [corners[0], corners[2], corners[1]]))
+            }
+        }
+        var overlaps: [String] = []
+        for i in triangles.indices {
+            for j in triangles.indices where j > i {
+                if sharesPositiveArea(triangles[i].corners, triangles[j].corners) {
+                    overlaps.append("\(triangles[i].name) and \(triangles[j].name)")
+                }
+            }
+        }
+        XCTAssertTrue(overlaps.isEmpty, "\(label) exact positive plan overlaps: \(overlaps.prefix(4))", file: file, line: line)
     }
 
     private func bayFootprintCorners() -> [Point] {
@@ -583,6 +667,163 @@ final class RoomArchitecturalACTCeilingTests: XCTestCase {
         XCTAssertEqual(sliver.reduce(0) { $0 + planArea($1) }, sliverArea, accuracy: 1e-15)
         assertNoPositiveVolumeOverlap(all, label: "angled outline")
         assertInsideRegion(all, try footprint(outline))
+    }
+
+    // MARK: Sub-tolerance angled-edge slivers
+
+    func testAngledEdgeSliverAt1e12MetresKeepsItsPositiveCell() throws {
+        try assertAngledEdgeSliverKeepsItsPositiveCell(1e-12)
+    }
+
+    func testAngledEdgeSliverAt2e9MetresKeepsItsPositiveCell() throws {
+        try assertAngledEdgeSliverKeepsItsPositiveCell(2e-9)
+    }
+
+    func testAngledEdgeSliverAt5e9MetresKeepsItsPositiveCell() throws {
+        try assertAngledEdgeSliverKeepsItsPositiveCell(5e-9)
+    }
+
+    func testAngledEdgeSliverAt1e6MetresKeepsItsPositiveCell() throws {
+        try assertAngledEdgeSliverKeepsItsPositiveCell(1e-6)
+    }
+
+    func testExactZeroAreaContactAtALatticeCornerEmitsNoCell() throws {
+        // The edge from the origin to (2p, 2p) passes exactly through the lattice corner (p, p). The lower-right cell
+        // meets the outline at that corner alone, so its exact intersection has zero area and emits nothing.
+        let p = pitchX
+        let outline = [pt(0, 0), pt(2 * p, 2 * p), pt(0, 2 * p)]
+        let footprint = try footprint(outline)
+        let all = try generate(.actTwoByTwo, .twoByTwo, outer: outline)
+        let tiles = ofKind(all, .actTile)
+        XCTAssertEqual(tiles.reduce(0) { $0 + planArea($1) }, 2 * p * p, accuracy: 1e-9)
+        let lowerRight = tiles.filter { tile in
+            let box = bounds(tile.mesh)
+            return box.min.x >= p - 1e-12 && box.max.z <= p + 1e-12
+        }
+        XCTAssertTrue(lowerRight.isEmpty, "zero-area contact must not emit a tile in the lower-right cell")
+        XCTAssertFalse(
+            tiles.flatMap { $0.mesh.positions }.contains(where: { $0.x > p && $0.z < p }),
+            "zero-area contact must not emit vertices in the lower-right cell"
+        )
+        XCTAssertEqual(coverCount(pt(1.5 * p, 0.5 * p), tiles), 0)
+        assertTilesCoverFootprint(tiles, footprint)
+        assertNoPositiveVolumeOverlap(all, label: "exact zero-area contact")
+        assertClosedTiles(tiles, label: "exact zero-area contact")
+        assertNoExactPositivePlanOverlap(tiles, label: "exact zero-area contact")
+    }
+
+    /// The angled edge from the origin to (2p, 2p − d) leaves the lower-right cell of a 2-by-2 lattice one positive
+    /// sliver: a right triangle with legs e = d/2 on x = p and h = p·2e/apex on z = p, where apex = 2p − d. Its
+    /// undoubled area is e·h/2. Snapping points to cell sides, or merging points within 1e-9 m, collapses that
+    /// triangle at some scales, so each scale must keep its cell, its exact area, and its shared crossings.
+    private func assertAngledEdgeSliverKeepsItsPositiveCell(
+        _ d: Double,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let p = pitchX
+        let apex = 2 * p - d
+        let outline = [pt(0, 0), pt(2 * p, apex), pt(0, 2 * p)]
+        let footprint = try footprint(outline)
+        let all = try generate(.actTwoByTwo, .twoByTwo, outer: outline)
+        let tiles = ofKind(all, .actTile)
+        let label = "d=\(d)"
+
+        // The outline's exact area is 2p² whatever its apex, and the sliver is far below what this total resolves.
+        XCTAssertEqual(tiles.reduce(0) { $0 + planArea($1) }, 2 * p * p, accuracy: 1e-9, label, file: file, line: line)
+
+        // The sliver is the only tile of the lower-right cell, whose corner is (p, p) and whose tiles stay at x ≥ p, z ≤ p.
+        let sliverTiles = tiles.filter { tile in
+            let box = bounds(tile.mesh)
+            return box.min.x >= p - 1e-12 && box.max.x <= p + 1e-5 && box.max.z <= p + 1e-12
+        }
+        XCTAssertEqual(sliverTiles.count, 1, "\(label): the lower-right sliver must survive as one tile", file: file, line: line)
+        guard let sliver = sliverTiles.first else {
+            return
+        }
+
+        // Undoubled area is measured from the corner, where the sliver's coordinates are exact. Doubled area is twice that.
+        let effective = 2 * p - apex
+        let leg = effective / 2
+        let reach = p * effective / apex
+        let doubledExpected = leg * reach
+        let undoubledExpected = doubledExpected / 2
+        let undoubled = localUpwardArea(sliver, from: pt(p, p))
+        // The top crossing rounds to the nearest double. At 1e-12 m that moves the reach by up to about 1e-4 relative, so
+        // the area tolerance of 1e-3 bounds the worst rounding at these scales.
+        XCTAssertEqual(undoubled, undoubledExpected, accuracy: 1e-3 * undoubledExpected, "\(label): undoubled sliver area", file: file, line: line)
+        XCTAssertEqual(2 * undoubled, doubledExpected, accuracy: 2e-3 * doubledExpected, "\(label): doubled sliver area", file: file, line: line)
+
+        let report = RoomNeutralMeshValidator.closedSolidReport(sliver.mesh)
+        XCTAssertEqual(report.boundaryEdgeCount, 0, "\(label): open sliver edges", file: file, line: line)
+        XCTAssertEqual(report.nonManifoldEdgeCount, 0, "\(label): non-manifold sliver edges", file: file, line: line)
+        XCTAssertEqual(report.degenerateTriangleCount, 0, "\(label): degenerate sliver triangles", file: file, line: line)
+        XCTAssertTrue(report.isOutwardOriented, "\(label): sliver winding is not outward", file: file, line: line)
+        XCTAssertEqual(
+            report.signedVolume,
+            undoubledExpected * tileThickness,
+            accuracy: 1e-3 * undoubledExpected * tileThickness,
+            "\(label): sliver volume",
+            file: file,
+            line: line
+        )
+
+        // The left crossing is exactly (p, apex / 2). The top crossing is the double nearest 2p²/apex. Each crossing is
+        // shared bit for bit with the cell that borders it, so the mesh has no crack on either side.
+        let left = pt(p, apex / 2)
+        let top = try XCTUnwrap(
+            sliver.mesh.positions.first(where: { $0.z == p && $0.x > p }).map { pt($0.x, $0.z) },
+            "\(label): the top crossing is missing",
+            file: file,
+            line: line
+        )
+        XCTAssertTrue(
+            sliver.mesh.positions.contains(where: { $0.x == left.x && $0.z == left.z }),
+            "\(label): the left crossing is not exactly (p, apex / 2)",
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(
+            top.x,
+            2 * p * p / apex,
+            accuracy: 4 * top.x.ulp,
+            "\(label): the top crossing is not the nearest double to 2p²/apex",
+            file: file,
+            line: line
+        )
+        let sharingTop = tiles.filter { tile in tile.mesh.positions.contains(where: { $0.x == top.x && $0.z == top.z }) }
+        XCTAssertEqual(sharingTop.count, 2, "\(label): the top crossing must appear in the sliver and the cell above", file: file, line: line)
+        let sharingLeft = tiles.filter { tile in tile.mesh.positions.contains(where: { $0.x == left.x && $0.z == left.z }) }
+        XCTAssertEqual(sharingLeft.count, 2, "\(label): the left crossing must appear in the sliver and the cell to its left", file: file, line: line)
+
+        // Weights (0.5, 0.3, 0.2) across the left crossing, the lattice corner, and the top crossing give a point strictly
+        // inside the sliver, away from every fan edge, so one cap covers it. A point in the same cell below the edge does not.
+        let interior = pt(0.5 * left.x + 0.3 * p + 0.2 * top.x, 0.5 * left.z + 0.3 * p + 0.2 * p)
+        XCTAssertEqual(coverCount(interior, tiles), 1, "\(label): the sliver interior must be ceiling", file: file, line: line)
+        XCTAssertEqual(
+            coverCount(pt(p + 0.5 * (top.x - p), p - 0.9 * leg), tiles),
+            0,
+            "\(label): the lower-right cell below the edge must stay empty",
+            file: file,
+            line: line
+        )
+
+        assertTilesCoverFootprint(tiles, footprint, file: file, line: line)
+        assertNoPositiveVolumeOverlap(all, label: label, file: file, line: line)
+        assertClosedTiles(tiles, label: label, file: file, line: line)
+        assertNoExactPositivePlanOverlap(tiles, label: label, file: file, line: line)
+
+        // Twelve barycentric points inside the sliver, with three distinct weights, lie off every fan edge. Each is
+        // covered by exactly one upward face.
+        for (i, j, k) in [(1, 2, 5), (1, 5, 2), (2, 1, 5), (2, 5, 1), (5, 1, 2), (5, 2, 1),
+                          (1, 3, 4), (1, 4, 3), (3, 1, 4), (3, 4, 1), (4, 1, 3), (4, 3, 1)] {
+            let (wi, wj, wk) = (Double(i), Double(j), Double(k))
+            let inside = pt(
+                (wi * left.x + wj * p + wk * top.x) / (wi + wj + wk),
+                (wi * left.z + wj * p + wk * p) / (wi + wj + wk)
+            )
+            XCTAssertEqual(coverCount(inside, tiles), 1, "\(label): sliver sample \(i),\(j),\(k) is not covered once", file: file, line: line)
+        }
     }
 
     func testOuterEdgeFlangesAreClippedToTheRoomEdge() throws {

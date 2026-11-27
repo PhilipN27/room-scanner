@@ -2,19 +2,25 @@ import Foundation
 
 /// Clips axis-aligned rectangles against a footprint region into closed plan pieces.
 ///
-/// The region arrives triangulated, so each triangle clipped to a rectangle is convex. A clipped triangle keeps its
-/// exact positive area, however small, and becomes a polygon. Polygons that share a clipped edge form one piece.
-/// Edges shared by two polygons of a piece cancel in pairs, which leaves the boundary of their union. That boundary
-/// splits into simple loops at repeated vertices. Counterclockwise loops bound the piece from outside, and clockwise
-/// loops are holes.
+/// The region arrives triangulated, so each triangle clipped to a rectangle is convex. The exact sign of a clipped
+/// intersection's doubled area decides whether it survives, and that sign is read from the clip before any vertex is
+/// identified, so a positive intersection keeps its polygon however small it is. Each crossing with a rectangle side
+/// is the exact point on the triangle edge it lies on, rounded to the nearest double, and a crossing that lands exactly
+/// on a rectangle corner is that corner. The rounding depends only on the edge's canonical endpoints and the side, so
+/// two cells, or two triangles, that reach the same point derive the same doubles. Vertices merge only when their
+/// coordinates are identical, so no tolerance decides a merge.
+/// Polygons that share a clipped edge form one piece. Edges shared by two polygons of a piece cancel in pairs, which
+/// leaves the boundary of their union. That boundary splits into simple loops at repeated vertices. Counterclockwise
+/// loops bound the piece from outside, and clockwise loops are holes.
 ///
 /// A hole that touches the outer loop at a vertex pinches the piece there, and no closed solid can meet itself at a
 /// vertex. Such a piece splits along the horizontal line through the pinch vertex, which turns the hole into a notch
-/// on each side. Each resulting solid is fanned from an interior point of each polygon, so its caps are exact.
-/// Vertices within `coincidenceTolerance` merge, and a vertex that close to a rectangle side snaps onto that side,
-/// so a full cell keeps its exact lattice corners.
+/// on each side. Each edge that line crosses is read from its smaller endpoint and rounded the same way as a side
+/// crossing, so polygons on both sides of the line share the same crossing. Each resulting solid triangulates its
+/// polygons, so its caps are exact.
 enum RoomArchitecturalACTPlanClip {
     typealias Point = RoomArchitecturalPlanPoint
+    private typealias Exact = RoomClearanceExactArithmetic
 
     /// A plan region inside one rectangle. Its solids and rings index `points`, which the piece owns.
     struct Piece {
@@ -45,21 +51,23 @@ enum RoomArchitecturalACTPlanClip {
         let maxZ: Double
     }
 
-    /// Vertices closer than this merge, and points this close to a rectangle side snap onto it, in meters.
-    static let coincidenceTolerance = 1e-9
-    /// Hash bucket width. It is larger than the tolerance, so a merge test needs only the neighboring buckets.
-    private static let bucketSize = 1e-6
     /// Splits allowed while separating pinched pieces. A pinch that survives this many splits is rejected.
     private static let maximumSplitDepth = 4
 
     /// Pieces of `rectangle` that lie inside the region described by `triangles`, each a counterclockwise triangle.
     /// Triangles that only touch the rectangle contribute nothing, and neither does a polygon of zero exact area.
     static func pieces(in rectangle: Rectangle, triangles: [[Point]], name: String) throws -> [Piece] {
-        var vertices = VertexTable(rectangle: rectangle)
+        var vertices = VertexTable()
         var polygons: [[Int]] = []
         for triangle in triangles where overlaps(triangle, rectangle) {
+            // The sign comes from the clipped intersection as the clip produced it. Identity follows, and it merges
+            // only identical coordinates, so no later step can collapse a positive polygon.
+            let intersection = clip(triangle, to: rectangle)
+            guard exactSign(intersection) > 0 else {
+                continue
+            }
             var ids: [Int] = []
-            for point in clip(triangle, to: rectangle) {
+            for point in intersection {
                 let id = vertices.index(for: point)
                 if ids.last != id {
                     ids.append(id)
@@ -67,9 +75,6 @@ enum RoomArchitecturalACTPlanClip {
             }
             if ids.count > 1, ids.first == ids.last {
                 ids.removeLast()
-            }
-            guard ids.count >= 3, exactSign(ids.map { vertices.points[$0] }) > 0 else {
-                continue
             }
             polygons.append(ids)
         }
@@ -113,28 +118,94 @@ enum RoomArchitecturalACTPlanClip {
         return result
     }
 
-    /// A solid fanned from an interior point of each polygon. Each fan triangle has positive exact area, so every
-    /// polygon edge bounds exactly one triangle.
+    /// A solid whose caps triangulate each polygon with positive exact area. A fan from the polygon's average point
+    /// gives every polygon edge one triangle. A polygon too thin to hold that point is cut by ears over its own
+    /// vertices, so a positive polygon is not rejected for its shape.
     private static func solid(
         _ polygons: [[Int]],
         loops: [Loop],
         name: String,
         vertices: inout VertexTable
     ) throws -> Solid {
-        var fan: [[Int]] = []
+        var triangles: [[Int]] = []
         for ids in polygons {
-            let corners = ids.map { vertices.points[$0] }
-            let center = vertices.append(average(corners))
-            for position in ids.indices {
-                let from = ids[position]
-                let to = ids[(position + 1) % ids.count]
-                guard exactSign([vertices.points[center], vertices.points[from], vertices.points[to]]) > 0 else {
-                    throw RoomNeutralMeshError.invalidMesh(name: name, reason: "clipped polygon has no interior fan")
-                }
-                fan.append([center, from, to])
+            if let fan = fanTriangles(ids, vertices: &vertices) {
+                triangles += fan
+            } else if let ears = earTriangles(ids, points: vertices.points) {
+                triangles += ears
+            } else {
+                throw RoomNeutralMeshError.invalidMesh(name: name, reason: "clipped polygon has no positive triangulation")
             }
         }
-        return Solid(triangles: fan, loops: loops)
+        return Solid(triangles: triangles, loops: loops)
+    }
+
+    /// Fan triangles from the average of a polygon's corners, one per polygon edge. Returns nil when the average is not
+    /// strictly inside every edge's triangle. The average becomes a new point that no other point merges with.
+    private static func fanTriangles(_ ids: [Int], vertices: inout VertexTable) -> [[Int]]? {
+        let corners = ids.map { vertices.points[$0] }
+        let center = average(corners)
+        for position in ids.indices {
+            let from = corners[position]
+            let to = corners[(position + 1) % ids.count]
+            guard exactSign([center, from, to]) > 0 else {
+                return nil
+            }
+        }
+        let apex = vertices.append(center)
+        return ids.indices.map { position in
+            [apex, ids[position], ids[(position + 1) % ids.count]]
+        }
+    }
+
+    /// Ear triangles over a polygon's own vertices, each with positive exact area. Each cut removes one corner, and the
+    /// cut triangle covers the two polygon edges at that corner. Returns nil when no corner is an ear.
+    private static func earTriangles(_ ids: [Int], points: [Point]) -> [[Int]]? {
+        var remaining = ids
+        var triangles: [[Int]] = []
+        while remaining.count > 3 {
+            guard let position = remaining.indices.first(where: { isEar(at: $0, in: remaining, points: points) }) else {
+                return nil
+            }
+            let count = remaining.count
+            triangles.append([
+                remaining[(position + count - 1) % count],
+                remaining[position],
+                remaining[(position + 1) % count]
+            ])
+            remaining.remove(at: position)
+        }
+        guard exactSign(remaining.map { points[$0] }) > 0 else {
+            return nil
+        }
+        return triangles + [remaining]
+    }
+
+    /// Whether the corner at `position` is an ear. Its triangle must have positive exact area, and no other vertex may
+    /// lie in it or on the diagonal it cuts. Vertices on the two polygon edges at that corner are allowed.
+    private static func isEar(at position: Int, in ring: [Int], points: [Point]) -> Bool {
+        let count = ring.count
+        let a = points[ring[(position + count - 1) % count]]
+        let b = points[ring[position]]
+        let c = points[ring[(position + 1) % count]]
+        guard exactSign([a, b, c]) > 0 else {
+            return false
+        }
+        return ring.allSatisfy { vertex in
+            let p = points[vertex]
+            let ab = orientation(a, b, p)
+            let bc = orientation(b, c, p)
+            let ca = orientation(c, a, p)
+            return !(ab >= 0 && bc >= 0 && ca >= 0 && ab != 0 && bc != 0)
+        }
+    }
+
+    private static func orientation(_ a: Point, _ b: Point, _ c: Point) -> Int {
+        RoomClearanceExactPredicates.orientation(
+            RoomClearanceExactPoint(a),
+            RoomClearanceExactPoint(b),
+            RoomClearanceExactPoint(c)
+        )
     }
 
     /// The first vertex that two loops of one group share, or nil when every vertex belongs to one loop.
@@ -194,12 +265,13 @@ enum RoomArchitecturalACTPlanClip {
         for current in ids {
             let currentSide = side(vertices.points[current])
             if currentSide >= 0 {
-                if previousSide < 0 {
-                    output.append(crossing(previous, current, previousSide, currentSide, height, &vertices))
+                // A vertex on the line is its own crossing, so only a strict sign change adds one.
+                if previousSide < 0, currentSide > 0 {
+                    output.append(splitCrossing(previous, current, height, &vertices))
                 }
                 output.append(current)
-            } else if previousSide >= 0 {
-                output.append(crossing(previous, current, previousSide, currentSide, height, &vertices))
+            } else if previousSide > 0 {
+                output.append(splitCrossing(previous, current, height, &vertices))
             }
             previous = current
             previousSide = currentSide
@@ -207,18 +279,16 @@ enum RoomArchitecturalACTPlanClip {
         return withoutRepeats(output)
     }
 
-    private static func crossing(
-        _ a: Int,
-        _ b: Int,
-        _ sideA: Double,
-        _ sideB: Double,
-        _ height: Double,
-        _ vertices: inout VertexTable
-    ) -> Int {
-        let start = vertices.points[a]
-        let end = vertices.points[b]
-        let t = sideA / (sideA - sideB)
-        return vertices.index(for: Point(x: start.x + (end.x - start.x) * t, z: height))
+    /// The crossing of a stored edge with the horizontal line `height`. The edge is read from its lexicographically
+    /// smaller endpoint and rounded the same way as a side crossing, so both halves of a split receive identical doubles
+    /// along the cut.
+    private static func splitCrossing(_ a: Int, _ b: Int, _ height: Double, _ vertices: inout VertexTable) -> Int {
+        let pointA = vertices.points[a]
+        let pointB = vertices.points[b]
+        let aFirst = (pointA.x, pointA.z) <= (pointB.x, pointB.z)
+        let first = aFirst ? pointA : pointB
+        let second = aFirst ? pointB : pointA
+        return vertices.index(for: lineCrossing(first, second, vertical: false, value: height))
     }
 
     /// Drops each index that repeats its predecessor, including the wrap from the last index to the first.
@@ -366,40 +436,212 @@ enum RoomArchitecturalACTPlanClip {
             && (zs.min() ?? 0) < rectangle.maxZ && (zs.max() ?? 0) > rectangle.minZ
     }
 
-    private static func clip(_ polygon: [Point], to rectangle: Rectangle) -> [Point] {
-        var result = clipHalfPlane(polygon) { $0.x - rectangle.minX }
-        result = clipHalfPlane(result) { rectangle.maxX - $0.x }
-        result = clipHalfPlane(result) { $0.z - rectangle.minZ }
-        return clipHalfPlane(result) { rectangle.maxZ - $0.z }
+    /// One side of a rectangle, used as the boundary of one half-plane.
+    private enum ClipSide: CaseIterable {
+        case minX
+        case maxX
+        case minZ
+        case maxZ
+
+        var isVertical: Bool {
+            switch self {
+            case .minX, .maxX:
+                return true
+            case .minZ, .maxZ:
+                return false
+            }
+        }
     }
 
-    /// Sutherland-Hodgman clip keeping the part where `distance` is nonnegative.
-    private static func clipHalfPlane(_ polygon: [Point], distance: (Point) -> Double) -> [Point] {
-        guard let last = polygon.last else {
-            return []
+    /// Where a clipped edge lies. A triangle edge keeps its endpoints in canonical order, so each crossing on it is
+    /// computed from the same two doubles. A side edge lies along a rectangle side.
+    private enum ClipOrigin {
+        case segment(Point, Point)
+        case side(ClipSide)
+    }
+
+    /// A clipped vertex, with the origin of the edge that leaves it.
+    private struct ClipVertex {
+        let point: Point
+        let origin: ClipOrigin
+    }
+
+    /// The convex intersection of one triangle and one rectangle, as points in order. Each half-plane is one
+    /// Sutherland-Hodgman pass, but a crossing comes from the origin of its edge rather than from the clipped copy of
+    /// that edge, so an earlier pass never rounds a later crossing.
+    private static func clip(_ triangle: [Point], to rectangle: Rectangle) -> [Point] {
+        var polygon = triangle.indices.map { index -> ClipVertex in
+            let start = triangle[index]
+            let end = triangle[(index + 1) % triangle.count]
+            return ClipVertex(point: start, origin: canonicalSegment(start, end))
         }
-        var output: [Point] = []
-        var previous = last
-        var previousDistance = distance(last)
-        for current in polygon {
-            let currentDistance = distance(current)
-            if currentDistance >= 0 {
-                if previousDistance < 0 {
-                    output.append(crossingPoint(previous, current, previousDistance, currentDistance))
+        for side in ClipSide.allCases {
+            polygon = clipHalfPlane(polygon, to: side, rectangle)
+        }
+        return polygon.map(\.point)
+    }
+
+    /// The origin of the segment from `start` to `end`, with its endpoints in lexicographic order.
+    private static func canonicalSegment(_ start: Point, _ end: Point) -> ClipOrigin {
+        (start.x, start.z) <= (end.x, end.z) ? .segment(start, end) : .segment(end, start)
+    }
+
+    /// One Sutherland-Hodgman pass. A vertex on the side's line stays as it is. It leaves the half-plane through its
+    /// own edge, so the side edge that follows it runs along the line.
+    private static func clipHalfPlane(
+        _ polygon: [ClipVertex],
+        to side: ClipSide,
+        _ rectangle: Rectangle
+    ) -> [ClipVertex] {
+        var output: [ClipVertex] = []
+        for index in polygon.indices {
+            let start = polygon[index]
+            let end = polygon[(index + 1) % polygon.count]
+            let startOffset = offset(of: start.point, from: side, in: rectangle)
+            let endOffset = offset(of: end.point, from: side, in: rectangle)
+            if startOffset < 0 {
+                if endOffset > 0 {
+                    output.append(ClipVertex(point: crossing(start.origin, side, rectangle), origin: start.origin))
                 }
-                output.append(current)
-            } else if previousDistance >= 0 {
-                output.append(crossingPoint(previous, current, previousDistance, currentDistance))
+            } else if endOffset >= 0 {
+                output.append(start)
+            } else if startOffset > 0 {
+                output.append(start)
+                output.append(ClipVertex(point: crossing(start.origin, side, rectangle), origin: .side(side)))
+            } else {
+                output.append(ClipVertex(point: start.point, origin: .side(side)))
             }
-            previous = current
-            previousDistance = currentDistance
         }
         return output
     }
 
-    private static func crossingPoint(_ a: Point, _ b: Point, _ distanceA: Double, _ distanceB: Double) -> Point {
-        let t = distanceA / (distanceA - distanceB)
-        return Point(x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t)
+    /// The distance of `point` inside `side`: positive inside, zero on the line, negative outside. Subtraction rounds
+    /// to the sign of the exact difference, so the sign alone decides which side a point lies on.
+    private static func offset(of point: Point, from side: ClipSide, in rectangle: Rectangle) -> Double {
+        switch side {
+        case .minX:
+            return point.x - rectangle.minX
+        case .maxX:
+            return rectangle.maxX - point.x
+        case .minZ:
+            return point.z - rectangle.minZ
+        case .maxZ:
+            return rectangle.maxZ - point.z
+        }
+    }
+
+    /// The point where a clipped edge crosses the line of `side`. A crossing on a triangle edge is computed from that
+    /// edge's canonical endpoints, and it is the rectangle corner whenever the edge passes exactly through one.
+    private static func crossing(_ origin: ClipOrigin, _ side: ClipSide, _ rectangle: Rectangle) -> Point {
+        switch origin {
+        case let .side(owner):
+            return corner(owner, side, in: rectangle)
+        case let .segment(first, second):
+            for candidate in cornersOnLine(of: side, in: rectangle) {
+                let onEdge = RoomClearanceExactPredicates.orientation(
+                    RoomClearanceExactPoint(first),
+                    RoomClearanceExactPoint(second),
+                    RoomClearanceExactPoint(candidate)
+                )
+                if onEdge == 0 {
+                    return candidate
+                }
+            }
+            return lineCrossing(first, second, vertical: side.isVertical, value: bound(side, in: rectangle))
+        }
+    }
+
+    /// The corner where two perpendicular sides meet.
+    private static func corner(_ first: ClipSide, _ second: ClipSide, in rectangle: Rectangle) -> Point {
+        let vertical = first.isVertical ? first : second
+        let horizontal = first.isVertical ? second : first
+        return Point(x: bound(vertical, in: rectangle), z: bound(horizontal, in: rectangle))
+    }
+
+    /// The two corners of the rectangle that lie on the line of `side`.
+    private static func cornersOnLine(of side: ClipSide, in rectangle: Rectangle) -> [Point] {
+        let value = bound(side, in: rectangle)
+        if side.isVertical {
+            return [Point(x: value, z: rectangle.minZ), Point(x: value, z: rectangle.maxZ)]
+        }
+        return [Point(x: rectangle.minX, z: value), Point(x: rectangle.maxX, z: value)]
+    }
+
+    /// The coordinate of a rectangle side's line.
+    private static func bound(_ side: ClipSide, in rectangle: Rectangle) -> Double {
+        switch side {
+        case .minX:
+            return rectangle.minX
+        case .maxX:
+            return rectangle.maxX
+        case .minZ:
+            return rectangle.minZ
+        case .maxZ:
+            return rectangle.maxZ
+        }
+    }
+
+    /// The point where the segment from `first` to `second` meets the line `x = value` when `vertical`, or `z = value`
+    /// otherwise. The coordinate along the line is the exact quotient rounded to the nearest double, so the point depends
+    /// only on the segment and the line. Rounding keeps the order of exact crossings along one line, and the fixed
+    /// coordinate is exact, so the point lies on the line.
+    private static func lineCrossing(_ first: Point, _ second: Point, vertical: Bool, value: Double) -> Point {
+        // The coordinate along the line is z for a vertical line and x for a horizontal one.
+        let alongStart = vertical ? first.z : first.x
+        let alongEnd = vertical ? second.z : second.x
+        let acrossStart = vertical ? first.x : first.z
+        let acrossEnd = vertical ? second.x : second.z
+        // along = (alongStart * span + (alongEnd - alongStart) * (value - acrossStart)) / span, all exact.
+        let span = Exact.difference(Exact.expansion(acrossEnd), Exact.expansion(acrossStart))
+        let offset = Exact.difference(Exact.expansion(value), Exact.expansion(acrossStart))
+        let numerator = Exact.sum(
+            Exact.product(Exact.expansion(alongStart), span),
+            Exact.product(Exact.difference(Exact.expansion(alongEnd), Exact.expansion(alongStart)), offset)
+        )
+        let along = correctlyRoundedQuotient(numerator, span)
+        return vertical ? Point(x: value, z: along) : Point(x: along, z: value)
+    }
+
+    /// The double nearest to the exact quotient `numerator / denominator`, with ties to even. The denominator must be
+    /// nonzero. A quotient of two rounded values can land on the wrong side of a midpoint, so the result is checked
+    /// against each midpoint with exact arithmetic.
+    private static func correctlyRoundedQuotient(_ numerator: Exact.Expansion, _ denominator: Exact.Expansion) -> Double {
+        let denominatorSign = Exact.sign(denominator)
+        precondition(denominatorSign != 0, "a crossing has a nonzero denominator")
+        // A negative denominator flips both operands, which keeps the quotient and makes the denominator positive.
+        let n = denominatorSign > 0 ? numerator : Exact.negated(numerator)
+        let d = denominatorSign > 0 ? denominator : Exact.negated(denominator)
+        let doubled = Exact.sum(n, n)
+        // The sign of n / d - (lower + upper) / 2. Because d is positive, this is the sign of 2n - (lower + upper) d.
+        func side(_ lower: Double, _ upper: Double) -> Int {
+            let midpoint = Exact.sum(Exact.expansion(lower), Exact.expansion(upper))
+            return Exact.sign(Exact.difference(doubled, Exact.product(midpoint, d)))
+        }
+        var quotient = Exact.rounded(n) / Exact.rounded(d)
+        while true {
+            let upper = quotient.nextUp
+            let above = side(quotient, upper)
+            if above > 0 {
+                quotient = upper
+                continue
+            }
+            if above == 0 {
+                return evenNeighbor(quotient, upper)
+            }
+            let lower = quotient.nextDown
+            let below = side(lower, quotient)
+            if below < 0 {
+                quotient = lower
+                continue
+            }
+            return below == 0 ? evenNeighbor(lower, quotient) : quotient
+        }
+    }
+
+    /// Of two adjacent doubles, the one whose significand ends in a zero bit. Rounding to nearest with ties to even
+    /// picks that one at an exact midpoint.
+    private static func evenNeighbor(_ lower: Double, _ upper: Double) -> Double {
+        lower.significandBitPattern % 2 == 0 ? lower : upper
     }
 
     // MARK: Polygons
@@ -440,38 +682,29 @@ enum RoomArchitecturalACTPlanClip {
 
     // MARK: Vertices
 
-    private struct Bucket: Hashable {
-        let x: Int
-        let z: Int
-    }
-
-    /// Vertices of one clip. Points within the tolerance share an index, and points near a rectangle side
-    /// snap onto that side first.
+    /// The distinct points of one clip. Two points share an index only when their coordinates are the same doubles,
+    /// with negative zero folded into zero, so a merge is an exact identity and no tolerance decides it.
     private struct VertexTable {
-        private(set) var points: [Point] = []
-        private var buckets: [Bucket: [Int]] = [:]
-        private let rectangle: Rectangle
+        private struct Key: Hashable {
+            let x: UInt64
+            let z: UInt64
 
-        init(rectangle: Rectangle) {
-            self.rectangle = rectangle
+            init(_ point: Point) {
+                x = (point.x == 0 ? 0 : point.x).bitPattern
+                z = (point.z == 0 ? 0 : point.z).bitPattern
+            }
         }
 
-        mutating func index(for candidate: Point) -> Int {
-            let point = snapped(candidate)
-            let home = bucket(of: point)
-            for dx in -1...1 {
-                for dz in -1...1 {
-                    for index in buckets[Bucket(x: home.x + dx, z: home.z + dz)] ?? [] {
-                        let existing = points[index]
-                        if abs(existing.x - point.x) <= coincidenceTolerance,
-                           abs(existing.z - point.z) <= coincidenceTolerance {
-                            return index
-                        }
-                    }
-                }
+        private(set) var points: [Point] = []
+        private var indices: [Key: Int] = [:]
+
+        mutating func index(for point: Point) -> Int {
+            let key = Key(point)
+            if let existing = indices[key] {
+                return existing
             }
             points.append(point)
-            buckets[home, default: []].append(points.count - 1)
+            indices[key] = points.count - 1
             return points.count - 1
         }
 
@@ -479,26 +712,6 @@ enum RoomArchitecturalACTPlanClip {
         mutating func append(_ point: Point) -> Int {
             points.append(point)
             return points.count - 1
-        }
-
-        private func snapped(_ point: Point) -> Point {
-            var x = point.x
-            var z = point.z
-            if abs(x - rectangle.minX) <= coincidenceTolerance {
-                x = rectangle.minX
-            } else if abs(x - rectangle.maxX) <= coincidenceTolerance {
-                x = rectangle.maxX
-            }
-            if abs(z - rectangle.minZ) <= coincidenceTolerance {
-                z = rectangle.minZ
-            } else if abs(z - rectangle.maxZ) <= coincidenceTolerance {
-                z = rectangle.maxZ
-            }
-            return Point(x: x, z: z)
-        }
-
-        private func bucket(of point: Point) -> Bucket {
-            Bucket(x: Int((point.x / bucketSize).rounded(.down)), z: Int((point.z / bucketSize).rounded(.down)))
         }
     }
 }
