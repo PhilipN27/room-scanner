@@ -9305,3 +9305,97 @@ Limitations:
 - Scrutiny and user-testing validators must review round-8 M2-B07 at milestone close.
 - The round-8 WIP stash (`stash@{0}`) held superseded bytes. It is dropped only after this commit.
 - The untracked user inputs (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-27, ArchViz Milestone 2 round-8 B11 Rx exact residue closure (`m2-r8-b11-rx-exact-residue-closure`)
+
+Scope: round-8 M2-B11 against HEAD `f674791`, governed by VAL-MESH-015 and architecture section 4.1. Committed changes: `RoomPharmacyRxResidue.swift` (new), `RoomPharmacyRxCounter.swift`, `RoomPharmacyRxCounterAssembly.swift`, the new test file `RoomPharmacyRxResidueTests.swift`, and this entry. No public signature, catalog default, storage admission rule, or overhang rule changed. External evidence (outside the repository): `room-scanner-archviz-readiness/m2-r8-b11-rx-exact-residue-closure/` (`measurements/`, `native/`).
+
+Defect: HEAD had two boundary defects in the Rx counter.
+
+- Knee boundary: HEAD read a knee within 1e-9 m of the section height as full height, and rejected any such knee whose depth behind it was at most 1e-9 m. That rejected two feasible neighbours as `accessibleSectionInvalid` at `kneeClearanceDepthMeters`: an equal-height knee one representable step shallower than the counter depth, and a full-depth knee one representable step below the section height.
+- Residue boundary: HEAD dropped each side remainder, and rejected each total, at or below 1e-9 m. The 48-inch straight witness with 0.75 nm (7.5e-10 m) remainders on both sides emitted no transaction run, no storage bin, and no privacy divider. A storage depth at roundoff scale also passed the unchanged storage admission, then reached the public generator as a collapsed bin and failed with `degenerate triangle` at `fixture.rx.residue.underCounterStorage.interior.0`.
+
+Fix:
+
+- `RoomPharmacyRxResidue` (new, Foundation only) holds one bound, `boundMeters = 1e-12` m. Validation and assembly both read it through `isPositive(_:)` and `sideRemainders(runLengthMeters:sectionStartMeters:sectionWidthMeters:)`, so they accept and emit the same runs.
+- Validation (`RoomPharmacyRxCounter.swift`): the knee rule compares the two authored operands with exact `==`, and rejects only their conjunction, before any part is built. The straight total check accepts when either side remainder is positive, and otherwise rejects as `transactionLevelInvalid`. The section overhang check (line 252) and the L-return overlap check (line 271) keep the 1e-9 m tolerance. The storage admission check (line 206) is unchanged.
+- Assembly (`RoomPharmacyRxCounterAssembly.swift`): a transaction run is emitted only where its side remainder is positive. The storage bin is emitted only for positive storage depth. The accessible section uses `gap = height - knee`. A positive gap gives a cap of thickness `min(1.5 in, gap)` over the knee volume, with a body behind the knee only where the depth there is positive. Otherwise, a positive depth behind the knee gives a body and a top there. Exact zero emits no run, bin, cap, body, or top.
+
+Measured roundoff (external, `measurements/`):
+
+- Inch-to-meter conversion: worst 4.43e-16 m, at 165.96875 in (`measure_residue.json`).
+- Exact-fit remainders on a 1/8-inch grid, 775,969 cases: worst predicate 8.88e-16 m, and no zero remainder above the bound (`measure_predicate.json`).
+- Random remainders on a 1/64-inch grid, 400,000 cases: worst error 1.226e-15 m, and no zero remainder above the bound (`measure_predicate.json`).
+- Witness predicate: 7.4999984e-10 m, positive (`measure_predicate.json`).
+- The bound is about 800 times the worst roundoff and 750 times smaller than the 0.75 nm witness. It is not the 1e-9 m geometry tolerance.
+- Knee neighbours: top depths of 5.55e-17 m to 2.22e-16 m collapsed to zero at several placements (`measure_residue.json`, `placementTopDepth`). The bound sits above that scale, so such tops are not emitted.
+
+Tests (`RoomPharmacyRxResidueTests.swift`, 18 new tests, all passing with the fix):
+
+- Split remainders: `testWitnessWithSevenHundredFiftyPicometreRemaindersKeepsBothRunsStorageAndDivider`; `testExactZeroRemainderEmitsNoRunOnThatSideAndTheOtherSideKeepsItsRun`; `testExactFitRoundoffOnOneSideEmitsNoSliverRun`; `testTotalRemainderBelowTheResidueBandIsRejectedAsTransactionLevelInvalid` (total 5e-13 m); `testBothSideRemaindersBelowTheResidueBandAreRejectedEvenWhenTheirSumIsNot` (sides of 0.5e-12 and 0.9e-12 m, total 1.4e-12 m); `testTotalRemainderBetweenTheResidueBandAndTheOldToleranceKeepsBothRuns`; `testLShapedSectionEndingAtTheReturnLegKeepsTheRunAndReturnExact`.
+- Storage: `testRoundoffScaleStorageIsAdmittedAndEmitsNoBinThatCouldCollapse`; `testStorageAtExactlyTheKneeFreeDepthKeepsItsBinAndBackLineExact`.
+- Knee: `testExactFullHeightAndFullDepthPairIsRejectedBeforeAnyPartIsBuilt`; `testEqualHeightKneeOneRepresentableStepShallowOfFullDepthIsAcceptedWithNoTopOrBodyBehindTheKnee`; `testFullDepthKneeOneRepresentableStepBelowTheSectionHeightIsAcceptedWithNoRoundoffCapOrBody`; `testFullDepthKneeHalfNanometreBelowTheSectionHeightKeepsACapOverTheWholeDepth`; `testEqualHeightRemainingTopOfOneTenthNanometreIsBuiltAsAPositiveTop`; `testTinyCapOneTenthNanometreBelowTheSectionHeightIsBuiltAsACap`; `testLowerKneeOneRepresentableStepShallowOfFullDepthKeepsTheCapAndOmitsTheRoundoffBody`.
+- Overhang: `testSectionOverhangWithinToleranceIsAcceptedWithItsDeclaredExtentAndNoRightRun`; `testSectionOverhangingTheRunByMoreThanANanometreIsRejectedAsOutside`.
+
+Oracles: vertex comparisons are exact (bit-exact box bounds, and strict interval relations for shared volume). The new file uses no tolerance constant. The overhang test uses 5e-10 m as an input to the unchanged 1e-9 m overhang rule, and it still compares exact vertices. Closedness and positive volume come from the production `RoomNeutralMeshValidator.closedSolidReport`. Public-generator checks run at four straight placements and two L-shaped placements, in inches: (72, 30), (72, 60), (72, 72), (48, 60) and (60, 30), (60, 60).
+
+Mutation and red evidence (external, `native/campaign/`, final bytes): the campaign applied each mutant as one anchored text change, built, and ran the 49-test focused selection (`RoomPharmacyRxResidueTests|RoomPharmacyRxCounter`). It then restored the final bytes and reran that selection. The HEAD control built the committed `f674791` product files with the final tests.
+
+| Mutant | Change to the final bytes | Required reds | Failures (unexpected) | Failing cases |
+| --- | --- | --- | --- | --- |
+| m01 knee guard removed | exact-pair guard replaced by `true` | exact pair | 4 (0) | the exact-pair case, plus 2 existing: `testInfeasibleBoundariesAreRejectedAsTypedValidationBeforeAnyPartIsBuilt`, `testKneeAsHighAsTheSectionMustLeaveDepthBehindTheTop` |
+| m02 knee height band | full-height test uses a 1e-9 m band | full-depth next-down, full-depth half-nanometre | 2 (2) | both required cases |
+| m03 knee depth band | full-depth test uses a 1e-9 m band | equal-height next-down, equal-height top of 0.1 nm | 2 (2) | both required cases |
+| m04 knee disjunction | guard rejects when either test holds | full-depth half-nanometre, equal-height top of 0.1 nm | 12 (8) | 10 cases: the 4 new knee tests and 6 existing Rx counter tests |
+| m05 validation exact zero | straight total check uses `> 0` for each side | both-sides-below-band, total-below-band | 2 (0) | both required cases |
+| m06 assembly right run 1e-9 | right run emitted only above 1e-9 m | witness, between-band total | 26 (0) | both required cases |
+| m07 assembly storage exact zero | storage bin emitted for any positive depth | roundoff storage | 2 (1) | the required case |
+| m08 cap gap exact zero | cap emitted for any positive gap | full-depth next-down | 8 (0) | the required case |
+| m09 cap body exact zero | body behind knee emitted for any positive depth | lower knee shallow | 2 (1) | the required case |
+| m10 top behind knee exact zero | top behind knee emitted for any positive depth | equal-height next-down | 2 (1) | the required case |
+| m11 residue bound 1e-9 | residue bound set to 1e-9 m | witness, between-band total | 39 (2) | 5 cases, including both required |
+| m12 residue bound zero | residue bound set to 0 | exact-fit roundoff, roundoff storage | 17 (4) | 7 cases, including both required |
+
+Restoration: all 13 restore points (12 mutants and the HEAD control) returned the final bytes, checked against the expected SHA-256 digests, and matched the pre-campaign repository snapshot, tracked diff, and `git status`. The red and restored runs executed the same 49 names (18 new, 31 existing `RoomPharmacyRxCounter*`). The normalized name diff of every mutant was empty, and the campaign checked it in code. Mutant patches are `native/campaign/m*.diff`.
+
+HEAD control: build exit 0, test exit 1, 49 executed with 42 failures (6 unexpected). The eight failing cases are the required reds: witness, roundoff storage, tiny cap, between-band total, equal-height next-down knee, full-depth next-down knee, full-depth half-nanometre, and equal-height top. The exact-pair test passes at HEAD, because HEAD already rejected that pair.
+
+Digests (SHA-256, final bytes):
+
+- `RoomPharmacyRxCounter.swift`: `f005b8a977f01415329f32acdb41af3992d4b288c8aa9de1181caeac340e5355`
+- `RoomPharmacyRxCounterAssembly.swift`: `6bb94546b3735ae3ea95cab6e5287a3d2d8e3c734e18f128482325ebd9f6df21`
+- `RoomPharmacyRxResidue.swift`: `8c9cf4599be8e334d67be659cf5ea41a76805f7161ec7ededdd10c9e81c7e080`
+- `RoomPharmacyRxResidueTests.swift`: `fdd4c9b24aff388345ff76e20fdd4509b55f2953ddc74452d337d57415fea3af`
+- Tracked two-file diff against `f674791`: `ff8221886065a3fffc026d293fcc90a24c13165837717a869e2ce3dfd2d45542`
+
+Authorization and capacity gate: every native lane in this entry ran under the standing gate, at least 40 GB important-use capacity (`NSURLVolumeAvailableCapacityForImportantUsageKey`) and at least 10 GiB raw free. The one-time B07 exception was not used. Each lane waited for a passing reading before it started, and a 20-second sampler read both values during it, so the minima below are samples.
+
+| Run | Lanes | Samples | Minimum important use | Minimum raw free | Readings below floor |
+| --- | --- | --- | --- | --- | --- |
+| Mutation campaign | 30 | 66 | 40,738,582,592 bytes (40.74 GB) | 25,155,186,688 bytes (23.43 GiB) | 0 |
+| Full Core build and `swift test` | 2 | 77 | 40,694,661,184 bytes (40.69 GB) | 25,111,265,280 bytes (23.39 GiB) | 0 |
+| Structural and Python checks | 5 | 22 | 40,701,419,584 bytes (40.70 GB) | 25,118,023,680 bytes (23.39 GiB) | 0 |
+
+Commands and results (macOS SwiftPM from the repository root, with build output under `native/core-scratch` outside the repository):
+
+| Command | Exit | Observation |
+| --- | --- | --- |
+| `python3 -B b11_campaign.py --check` (preconditions) | 0 | `"problems": []`, 12 mutants, 18 names |
+| `python3 -B b11_campaign.py` (mutation campaign, 30 lanes) | 0 | Verdict `pass`. Fixed bytes: `Executed 49 tests, with 0 failures`. All 12 mutants red on their required cases. All 13 restore points identical. Restored bytes: `Executed 49 tests, with 0 failures`. HEAD control red. |
+| `swift build --build-tests --scratch-path native/core-scratch` | 0 | 0 warnings, `Build complete!` |
+| `swift test --scratch-path native/core-scratch` (full Core, final bytes) | 0 | `Executed 1597 tests, with 0 failures (0 unexpected) in 1508.110 (1508.251) seconds`; `Test Suite 'All tests' passed`; no failed case line or crash marker |
+| `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | `static structure passed`, with its evidence note that only static host checks ran |
+| `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | `Ran 196 tests`, `OK`; one `controlled child failed with exit 7` line from a self-test that expects it |
+| `python3 -B Scripts/select_simulators.py --self-test` | 0 | `simulator selector self-test passed` |
+| `python3 -B Scripts/verify_agent_guides.py` | 0 | `PASS: 9 tracked guides; 57 recognized commands (19 root-table); 3 links; 45 script/document/manifest references; 0 findings.` |
+| `git diff --check` | 0 | no output |
+
+Limitations:
+
+- Not run: the unsigned iOS build, the iPhone and iPad Simulator schemes, and device checks. The change is Core-only, and no app, PBX, resource, or public signature changed.
+- The one-step neighbours have roundoff-scale remainders, so their sections emit no top or cap at that step. They are accepted without a degenerate body, but the accessible surface is absent for those inputs. Scrutiny should confirm that this is the intended outcome.
+- The existing `steppedFailures` helper in `RoomPharmacyRxCounterRetrievalGeometryTests.swift` (line 173) still decides cap presence with the 1e-9 m tolerance. It agrees with the assembly for every gap above 1e-9 m and for every existing fixture. It would disagree for a cap gap between 1e-12 and 1e-9 m, which the new exact tests cover. The helper is outside this feature's scope and is unchanged.
+- Earlier full Core, structural, and campaign runs were done before a doc-comment-only edit to `RoomPharmacyRxResidue.swift`. They are superseded by the final-bytes runs above and kept outside the repository.
+- A second structural run, on the tree that includes this entry, is kept under `native/final-bytes-after-ledger/` in the external evidence root.
+- Scrutiny and user-testing validators for round-8 are pending at milestone close.
+- The four untracked user files (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.

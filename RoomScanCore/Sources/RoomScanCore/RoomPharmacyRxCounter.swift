@@ -20,8 +20,8 @@ public struct RoomPharmacyAccessibleSection: Codable, Sendable, Equatable {
     public let heightMeters: Double
     /// Clear floor depth in front of the section, at least 48 inches.
     public let approachDepthMeters: Double
-    /// Depth of the knee void under the section, at least 11 inches and no more than the counter depth. When the knee
-    /// height equals the section height, depth must remain behind the knee for the top.
+    /// Depth of the knee void under the section, at least 11 inches and no more than the counter depth. A knee as high
+    /// as the section and as deep as the counter leaves nothing for the top, so that exact pair is rejected.
     public let kneeClearanceDepthMeters: Double
     /// Height of the knee void above the floor, at least 27 inches and no more than the section height.
     public let kneeClearanceHeightMeters: Double
@@ -239,10 +239,11 @@ enum RoomPharmacyRxCounterValidation {
             throw RoomArchitecturalSceneError.invalid(path: "\(base).kneeClearanceHeightMeters", reason: .accessibleSectionInvalid)
         }
 
-        // With the knee as high as the section, the top stands behind the knee volume, so depth must remain there.
-        let kneeIsFullHeight = section.heightMeters - section.kneeClearanceHeightMeters <= tolerance
-        let depthBehindKnee = counter.depthMeters - section.kneeClearanceDepthMeters
-        guard !kneeIsFullHeight || depthBehindKnee > tolerance else {
+        // A knee as high as the section and as deep as the counter leaves no body or top behind it. Only that exact
+        // pair is infeasible. Both operands are authored values, so the comparisons take no tolerance band.
+        let kneeIsFullHeight = section.kneeClearanceHeightMeters == section.heightMeters
+        let kneeIsFullDepth = section.kneeClearanceDepthMeters == counter.depthMeters
+        guard !(kneeIsFullHeight && kneeIsFullDepth) else {
             throw RoomArchitecturalSceneError.invalid(path: "\(base).kneeClearanceDepthMeters", reason: .accessibleSectionInvalid)
         }
 
@@ -254,8 +255,14 @@ enum RoomPharmacyRxCounterValidation {
 
         switch counter.shape {
         case .straight:
-            // A straight counter needs transaction top left beside the section.
-            guard counter.runLengthMeters - section.widthMeters > tolerance else {
+            // A straight counter needs a transaction top beside the section. Validation reads the same two remainders
+            // that assembly emits, so an accepted counter always has a run.
+            let sides = RoomPharmacyRxResidue.sideRemainders(
+                runLengthMeters: counter.runLengthMeters,
+                sectionStartMeters: section.startMeters,
+                sectionWidthMeters: section.widthMeters
+            )
+            guard RoomPharmacyRxResidue.isPositive(sides.left) || RoomPharmacyRxResidue.isPositive(sides.right) else {
                 throw RoomArchitecturalSceneError.invalid(path: "\(base).widthMeters", reason: .transactionLevelInvalid)
             }
         case .lShaped:
