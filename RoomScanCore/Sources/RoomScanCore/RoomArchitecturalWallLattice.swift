@@ -49,7 +49,11 @@ extension RoomWallPlacement {
 /// Realization comes last. Each arrangement vertex is rounded once, to the nearest grid point that keeps it on the exterior
 /// side of every void edge it lies beside. Each void bound rounds outward, so a bottom rounds down and a top rounds up, and
 /// each void is realized between its two rounded bounds. A level that tops one void and sills another realizes once per
-/// role, so the one-ulp band between its two heights is void in both voids.
+/// role, so the one-ulp band between its two heights is void in both voids. Where two voids touch at a shared corner or
+/// edge, the solid can pinch inside that band: two solid groups meet only at one vertex, and the mesh would weld four faces
+/// onto one edge. A void top that meets the bottom of a void it touches lifts by one ulp, so a band exists between them.
+/// Then each one-ulp band is split at every such vertex, by voiding all solid groups there but the largest. Both changes
+/// enlarge voids by one ulp of height. A pinch in a taller band fails closed.
 /// Vertices that round to one world position become one realized vertex, so the mesh emits each position once. A
 /// rounding-level step that flattens a cell merges its two corners first. A cell that still cannot be triangulated with
 /// area in world is removed, which enlarges the void and never refills it. Each face between a solid and an empty block
@@ -171,8 +175,19 @@ struct RoomArchitecturalWallLattice {
         let baseY = Exact.expansion(placement.origin.y)
         let voidBottoms = cuts.map { Self.clamp($0.h0, top: top) }
         let voidTops = cuts.map { Self.clamp($0.h1, top: top) }
+        // A slab is inside a void when the void's realized range contains it, with both ends closed. A void whose exact range is
+        // empty covers nothing, even when its two bounds round apart.
+        let voidIsOpen = cuts.indices.map { RoomWallExactSign.compare(voidBottoms[$0], voidTops[$0]) < 0 }
         let bottomHeights = voidBottoms.map { Self.directed(Exact.sum(baseY, $0), up: false) }
-        let topHeights = voidTops.map { Self.directed(Exact.sum(baseY, $0), up: true) }
+        var topHeights = voidTops.map { Self.directed(Exact.sum(baseY, $0), up: true) }
+        Self.liftTouchingTops(
+            &topHeights,
+            bottoms: bottomHeights,
+            open: voidIsOpen,
+            cutCells: cutCells,
+            cells: cells,
+            plan: plan
+        )
         // The wall top rounds to nearest, and rises to meet any void bound that rounds above it.
         let nearestTop = Exact.rounded(Exact.sum(baseY, top))
         let wallTop = (bottomHeights + topHeights).reduce(nearestTop) { max($0, $1) }
@@ -185,9 +200,6 @@ struct RoomArchitecturalWallLattice {
             throw RoomWallVolumeError.wallConsumedByOpenings(wall: name)
         }
 
-        // A slab is inside a void when the void's realized range contains it, with both ends closed. A void whose exact range is
-        // empty covers nothing, even when its two bounds round apart.
-        let voidIsOpen = cuts.indices.map { RoomWallExactSign.compare(voidBottoms[$0], voidTops[$0]) < 0 }
         func covers(_ cutIndex: Int, slabLow: Int) -> Bool {
             voidIsOpen[cutIndex]
                 && bottomHeights[cutIndex] <= heights[slabLow]
@@ -238,6 +250,7 @@ struct RoomArchitecturalWallLattice {
         for index in cells.indices where collapsed[index] {
             remaining[index] = remaining[index].map { _ in false }
         }
+        try Self.separateBandPinches(&remaining, cells: cells, plan: plan, heights: heights, wall: name)
         guard remaining.contains(where: { $0.contains(true) }) else {
             throw RoomWallVolumeError.wallConsumedByOpenings(wall: name)
         }
@@ -503,6 +516,104 @@ struct RoomArchitecturalWallLattice {
             }
         }
         return nil
+    }
+
+    /// A void top that meets the bottom of a void it touches lifts by one ulp. Two voids with disjoint plans that share a
+    /// vertex, and whose heights meet exactly, leave a zero-height contact where the solid pinches. The lift makes a one-ulp
+    /// band between them, and `separateBandPinches` splits any pinch that the band holds. Voids whose plans overlap need no band.
+    private static func liftTouchingTops(
+        _ tops: inout [Double],
+        bottoms: [Double],
+        open: [Bool],
+        cutCells: [RoomWallArrangement.Cell?],
+        cells: [RoomWallArrangement.Cell],
+        plan: RoomWallArrangement
+    ) {
+        let footprints: [Set<Int>] = cutCells.map { cutCell -> Set<Int> in
+            guard let cutCell else { return [] }
+            return Set(cells.indices.filter { plan.contains(cells[$0], polygon: cutCell.vertices) })
+        }
+        let touchPoints: [Set<Int>] = footprints.map { footprint -> Set<Int> in
+            Set(footprint.flatMap { cells[$0].vertices })
+        }
+        for a in tops.indices where open[a] {
+            for b in tops.indices where b != a && open[b] && tops[a] == bottoms[b] {
+                guard footprints[a].isDisjoint(with: footprints[b]), !touchPoints[a].isDisjoint(with: touchPoints[b]) else {
+                    continue
+                }
+                tops[a] = tops[a].nextUp
+                break
+            }
+        }
+    }
+
+    /// Splits each solid pinch that lies in a band of one ulp. Where the solid cells around an arrangement vertex form two or
+    /// more groups that share only that vertex, the vertical edge above it takes four faces. A one-ulp band is the smallest
+    /// height a void can enlarge by, so voiding every group but the largest there removes the pinch with the least void. A
+    /// pinch in a taller band has no such split, so it fails closed.
+    private static func separateBandPinches(
+        _ remaining: inout [[Bool]],
+        cells: [RoomWallArrangement.Cell],
+        plan: RoomWallArrangement,
+        heights: [Double],
+        wall: String
+    ) throws {
+        // Each vertex with the cells that touch it, and the two vertices that bound each such cell at it.
+        var star = Array(repeating: [(cell: Int, neighbors: [Int])](), count: plan.points.count)
+        for (cellIndex, cell) in cells.enumerated() {
+            let count = cell.vertices.count
+            for index in cell.vertices.indices {
+                let neighbors = [cell.vertices[(index + count - 1) % count], cell.vertices[(index + 1) % count]]
+                star[cell.vertices[index]].append((cell: cellIndex, neighbors: neighbors))
+            }
+        }
+        var changed = true
+        while changed {
+            changed = false
+            for slab in 0..<(heights.count - 1) {
+                let oneUlp = heights[slab].nextUp == heights[slab + 1]
+                for vertex in star.indices {
+                    let solid = star[vertex].filter { remaining[$0.cell][slab] }
+                    let groups = adjacentGroups(solid.map { $0.neighbors })
+                    guard groups.count > 1 else { continue }
+                    guard oneUlp else {
+                        throw RoomWallVolumeError.solidVerificationFailed(wall: wall)
+                    }
+                    var keep = 0
+                    for group in groups.indices where groups[group].count > groups[keep].count {
+                        keep = group
+                    }
+                    for group in groups.indices where group != keep {
+                        for entry in groups[group] {
+                            remaining[solid[entry].cell][slab] = false
+                        }
+                    }
+                    changed = true
+                }
+            }
+        }
+    }
+
+    /// Groups of entries whose neighbor lists share a vertex. Each group is one run of cells around the vertex.
+    private static func adjacentGroups(_ neighbors: [[Int]]) -> [[Int]] {
+        var assigned = Array(repeating: false, count: neighbors.count)
+        var groups: [[Int]] = []
+        for start in neighbors.indices where !assigned[start] {
+            var group = [start]
+            assigned[start] = true
+            var frontier = [start]
+            while let current = frontier.popLast() {
+                for other in neighbors.indices where !assigned[other] {
+                    if !Set(neighbors[current]).isDisjoint(with: neighbors[other]) {
+                        assigned[other] = true
+                        group.append(other)
+                        frontier.append(other)
+                    }
+                }
+            }
+            groups.append(group)
+        }
+        return groups
     }
 
     /// The unit direction of a realized edge in the plan. The rounded difference gives it. When rounding has made the two corners
