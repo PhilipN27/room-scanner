@@ -9536,3 +9536,9 @@ Full Core on the final bytes, with no code change after the campaign:
 - Campaign exit codes. B02: red 1, no-band-split 1, no-lift 1, restored 0. B07 builds: 0 in every lane. B07 tests: fixed 0, red 1, table-no-clamp 1, origin-dropped 1, restored 0.
 - Full Core, `swift test --scratch-path <external feature scratch> --disable-index-store`: exit 0.
 - `git diff --check` on the tree at `f12c86b`: exit 0.
+
+### Correction to this entry (2026-11-28, after the 18:42Z precheck)
+
+- The B02 final lanes ran from 18:00:04Z to 18:01:08Z (`native/campaign-b02-final-stdout.log`, `native/logs/b02-final-*.log`). They logged 39.11 to 39.19 GB. The gate section above says "at about 17:00Z", which is wrong. The B07 campaign ended at 18:00:04Z, so the two campaigns did not overlap.
+- The B02 lattice was last written at 18:01:03Z, and the B07 ACT files at 17:59:28Z or earlier. Both were written before the full Core run started at 18:01:48Z, so the Core suite ran on the committed bytes.
+- The scaffold and Python unittest checks were not run. The standing 40 GB gate read 39,587,917,888 B at 18:42:09Z (`native/structural-attempt-3-precheck.log`). This correction changes no count and no status.
