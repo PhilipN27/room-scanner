@@ -5,22 +5,24 @@ import Foundation
 /// The region arrives triangulated, so each triangle clipped to a rectangle is convex. The exact sign of a clipped
 /// intersection's doubled area decides whether it survives, and that sign is read from the clip before any vertex is
 /// identified, so a positive intersection keeps its polygon however small it is. Each crossing with a rectangle side
-/// is the exact point on the triangle edge it lies on, rounded to the nearest double, and a crossing that lands exactly
-/// on a rectangle corner is that corner. The rounding depends only on the edge's canonical endpoints and the side, so
-/// two cells, or two triangles, that reach the same point derive the same doubles. Vertices merge only when their
-/// coordinates are identical, so no tolerance decides a merge.
+/// is realized by a `RoomArchitecturalACTCrossingTable`. Tiles and tee members each have their own table, and every
+/// rectangle of one family shares that table. The table keeps each realized crossing in the exact order of the fixed
+/// positions on its line, so a crossing keeps the exact side of every rectangle bound. It coincides with a fixed
+/// position only when its edge passes exactly through it, or when one ulp separates its neighbors. Two cells, or two
+/// triangles, that reach the same crossing read the same doubles. Vertices merge only when their coordinates are
+/// identical, so no tolerance decides a merge.
 /// Polygons that share a clipped edge form one piece. Edges shared by two polygons of a piece cancel in pairs, which
 /// leaves the boundary of their union. That boundary splits into simple loops at repeated vertices. Counterclockwise
 /// loops bound the piece from outside, and clockwise loops are holes.
 ///
 /// A hole that touches the outer loop at a vertex pinches the piece there, and no closed solid can meet itself at a
 /// vertex. Such a piece splits along the horizontal line through the pinch vertex, which turns the hole into a notch
-/// on each side. Each edge that line crosses is read from its smaller endpoint and rounded the same way as a side
-/// crossing, so polygons on both sides of the line share the same crossing. Each resulting solid triangulates its
-/// polygons, so its caps are exact.
+/// on each side. Each edge that line crosses is read from its lexicographically smaller endpoint and rounded to the
+/// nearest double, so polygons on both sides of the line share the same crossing. The line is not a rectangle side, so
+/// these crossings are not realized in a crossing table. Each resulting solid triangulates its polygons, so its caps
+/// are exact.
 enum RoomArchitecturalACTPlanClip {
     typealias Point = RoomArchitecturalPlanPoint
-    private typealias Exact = RoomClearanceExactArithmetic
 
     /// A plan region inside one rectangle. Its solids and rings index `points`, which the piece owns.
     struct Piece {
@@ -56,13 +58,19 @@ enum RoomArchitecturalACTPlanClip {
 
     /// Pieces of `rectangle` that lie inside the region described by `triangles`, each a counterclockwise triangle.
     /// Triangles that only touch the rectangle contribute nothing, and neither does a polygon of zero exact area.
-    static func pieces(in rectangle: Rectangle, triangles: [[Point]], name: String) throws -> [Piece] {
+    /// `crossings` must come from the same triangles and from a rectangle list that includes `rectangle`.
+    static func pieces(
+        in rectangle: Rectangle,
+        triangles: [[Point]],
+        crossings: RoomArchitecturalACTCrossingTable,
+        name: String
+    ) throws -> [Piece] {
         var vertices = VertexTable()
         var polygons: [[Int]] = []
         for triangle in triangles where overlaps(triangle, rectangle) {
             // The sign comes from the clipped intersection as the clip produced it. Identity follows, and it merges
             // only identical coordinates, so no later step can collapse a positive polygon.
-            let intersection = clip(triangle, to: rectangle)
+            let intersection = try clip(triangle, to: rectangle, crossings)
             guard exactSign(intersection) > 0 else {
                 continue
             }
@@ -280,8 +288,8 @@ enum RoomArchitecturalACTPlanClip {
     }
 
     /// The crossing of a stored edge with the horizontal line `height`. The edge is read from its lexicographically
-    /// smaller endpoint and rounded the same way as a side crossing, so both halves of a split receive identical doubles
-    /// along the cut.
+    /// smaller endpoint and rounded to the nearest double, so both halves of a split receive identical doubles along the
+    /// cut.
     private static func splitCrossing(_ a: Int, _ b: Int, _ height: Double, _ vertices: inout VertexTable) -> Int {
         let pointA = vertices.points[a]
         let pointB = vertices.points[b]
@@ -469,14 +477,18 @@ enum RoomArchitecturalACTPlanClip {
     /// The convex intersection of one triangle and one rectangle, as points in order. Each half-plane is one
     /// Sutherland-Hodgman pass, but a crossing comes from the origin of its edge rather than from the clipped copy of
     /// that edge, so an earlier pass never rounds a later crossing.
-    private static func clip(_ triangle: [Point], to rectangle: Rectangle) -> [Point] {
+    private static func clip(
+        _ triangle: [Point],
+        to rectangle: Rectangle,
+        _ crossings: RoomArchitecturalACTCrossingTable
+    ) throws -> [Point] {
         var polygon = triangle.indices.map { index -> ClipVertex in
             let start = triangle[index]
             let end = triangle[(index + 1) % triangle.count]
             return ClipVertex(point: start, origin: canonicalSegment(start, end))
         }
         for side in ClipSide.allCases {
-            polygon = clipHalfPlane(polygon, to: side, rectangle)
+            polygon = try clipHalfPlane(polygon, to: side, rectangle, crossings)
         }
         return polygon.map(\.point)
     }
@@ -491,8 +503,9 @@ enum RoomArchitecturalACTPlanClip {
     private static func clipHalfPlane(
         _ polygon: [ClipVertex],
         to side: ClipSide,
-        _ rectangle: Rectangle
-    ) -> [ClipVertex] {
+        _ rectangle: Rectangle,
+        _ crossings: RoomArchitecturalACTCrossingTable
+    ) throws -> [ClipVertex] {
         var output: [ClipVertex] = []
         for index in polygon.indices {
             let start = polygon[index]
@@ -501,13 +514,15 @@ enum RoomArchitecturalACTPlanClip {
             let endOffset = offset(of: end.point, from: side, in: rectangle)
             if startOffset < 0 {
                 if endOffset > 0 {
-                    output.append(ClipVertex(point: crossing(start.origin, side, rectangle), origin: start.origin))
+                    let point = try crossing(start.origin, side, rectangle, crossings)
+                    output.append(ClipVertex(point: point, origin: start.origin))
                 }
             } else if endOffset >= 0 {
                 output.append(start)
             } else if startOffset > 0 {
                 output.append(start)
-                output.append(ClipVertex(point: crossing(start.origin, side, rectangle), origin: .side(side)))
+                let point = try crossing(start.origin, side, rectangle, crossings)
+                output.append(ClipVertex(point: point, origin: .side(side)))
             } else {
                 output.append(ClipVertex(point: start.point, origin: .side(side)))
             }
@@ -530,24 +545,22 @@ enum RoomArchitecturalACTPlanClip {
         }
     }
 
-    /// The point where a clipped edge crosses the line of `side`. A crossing on a triangle edge is computed from that
-    /// edge's canonical endpoints, and it is the rectangle corner whenever the edge passes exactly through one.
-    private static func crossing(_ origin: ClipOrigin, _ side: ClipSide, _ rectangle: Rectangle) -> Point {
+    /// The point where a clipped edge crosses the line of `side`. A crossing on a triangle edge is the table's realized
+    /// position on that edge's line. A rectangle corner is a fixed position of the table, so an edge through a corner
+    /// realizes to that corner.
+    private static func crossing(
+        _ origin: ClipOrigin,
+        _ side: ClipSide,
+        _ rectangle: Rectangle,
+        _ crossings: RoomArchitecturalACTCrossingTable
+    ) throws -> Point {
         switch origin {
         case let .side(owner):
             return corner(owner, side, in: rectangle)
         case let .segment(first, second):
-            for candidate in cornersOnLine(of: side, in: rectangle) {
-                let onEdge = RoomClearanceExactPredicates.orientation(
-                    RoomClearanceExactPoint(first),
-                    RoomClearanceExactPoint(second),
-                    RoomClearanceExactPoint(candidate)
-                )
-                if onEdge == 0 {
-                    return candidate
-                }
-            }
-            return lineCrossing(first, second, vertical: side.isVertical, value: bound(side, in: rectangle))
+            let value = bound(side, in: rectangle)
+            let along = try crossings.along(first, second, vertical: side.isVertical, value: value)
+            return side.isVertical ? Point(x: value, z: along) : Point(x: along, z: value)
         }
     }
 
@@ -556,15 +569,6 @@ enum RoomArchitecturalACTPlanClip {
         let vertical = first.isVertical ? first : second
         let horizontal = first.isVertical ? second : first
         return Point(x: bound(vertical, in: rectangle), z: bound(horizontal, in: rectangle))
-    }
-
-    /// The two corners of the rectangle that lie on the line of `side`.
-    private static func cornersOnLine(of side: ClipSide, in rectangle: Rectangle) -> [Point] {
-        let value = bound(side, in: rectangle)
-        if side.isVertical {
-            return [Point(x: value, z: rectangle.minZ), Point(x: value, z: rectangle.maxZ)]
-        }
-        return [Point(x: rectangle.minX, z: value), Point(x: rectangle.maxX, z: value)]
     }
 
     /// The coordinate of a rectangle side's line.
@@ -582,66 +586,12 @@ enum RoomArchitecturalACTPlanClip {
     }
 
     /// The point where the segment from `first` to `second` meets the line `x = value` when `vertical`, or `z = value`
-    /// otherwise. The coordinate along the line is the exact quotient rounded to the nearest double, so the point depends
-    /// only on the segment and the line. Rounding keeps the order of exact crossings along one line, and the fixed
-    /// coordinate is exact, so the point lies on the line.
+    /// otherwise, with the coordinate along the line rounded to the nearest double. A split reads its stored edge from
+    /// canonical endpoints, so both halves of a split receive the same doubles along the cut.
     private static func lineCrossing(_ first: Point, _ second: Point, vertical: Bool, value: Double) -> Point {
-        // The coordinate along the line is z for a vertical line and x for a horizontal one.
-        let alongStart = vertical ? first.z : first.x
-        let alongEnd = vertical ? second.z : second.x
-        let acrossStart = vertical ? first.x : first.z
-        let acrossEnd = vertical ? second.x : second.z
-        // along = (alongStart * span + (alongEnd - alongStart) * (value - acrossStart)) / span, all exact.
-        let span = Exact.difference(Exact.expansion(acrossEnd), Exact.expansion(acrossStart))
-        let offset = Exact.difference(Exact.expansion(value), Exact.expansion(acrossStart))
-        let numerator = Exact.sum(
-            Exact.product(Exact.expansion(alongStart), span),
-            Exact.product(Exact.difference(Exact.expansion(alongEnd), Exact.expansion(alongStart)), offset)
-        )
-        let along = correctlyRoundedQuotient(numerator, span)
+        let exact = RoomArchitecturalACTCrossingTable.quotient(first, second, vertical: vertical, value: value)
+        let along = RoomArchitecturalACTCrossingTable.correctlyRoundedQuotient(exact.numerator, exact.denominator)
         return vertical ? Point(x: value, z: along) : Point(x: along, z: value)
-    }
-
-    /// The double nearest to the exact quotient `numerator / denominator`, with ties to even. The denominator must be
-    /// nonzero. A quotient of two rounded values can land on the wrong side of a midpoint, so the result is checked
-    /// against each midpoint with exact arithmetic.
-    private static func correctlyRoundedQuotient(_ numerator: Exact.Expansion, _ denominator: Exact.Expansion) -> Double {
-        let denominatorSign = Exact.sign(denominator)
-        precondition(denominatorSign != 0, "a crossing has a nonzero denominator")
-        // A negative denominator flips both operands, which keeps the quotient and makes the denominator positive.
-        let n = denominatorSign > 0 ? numerator : Exact.negated(numerator)
-        let d = denominatorSign > 0 ? denominator : Exact.negated(denominator)
-        let doubled = Exact.sum(n, n)
-        // The sign of n / d - (lower + upper) / 2. Because d is positive, this is the sign of 2n - (lower + upper) d.
-        func side(_ lower: Double, _ upper: Double) -> Int {
-            let midpoint = Exact.sum(Exact.expansion(lower), Exact.expansion(upper))
-            return Exact.sign(Exact.difference(doubled, Exact.product(midpoint, d)))
-        }
-        var quotient = Exact.rounded(n) / Exact.rounded(d)
-        while true {
-            let upper = quotient.nextUp
-            let above = side(quotient, upper)
-            if above > 0 {
-                quotient = upper
-                continue
-            }
-            if above == 0 {
-                return evenNeighbor(quotient, upper)
-            }
-            let lower = quotient.nextDown
-            let below = side(lower, quotient)
-            if below < 0 {
-                quotient = lower
-                continue
-            }
-            return below == 0 ? evenNeighbor(lower, quotient) : quotient
-        }
-    }
-
-    /// Of two adjacent doubles, the one whose significand ends in a zero bit. Rounding to nearest with ties to even
-    /// picks that one at an exact midpoint.
-    private static func evenNeighbor(_ lower: Double, _ upper: Double) -> Double {
-        lower.significandBitPattern % 2 == 0 ? lower : upper
     }
 
     // MARK: Polygons

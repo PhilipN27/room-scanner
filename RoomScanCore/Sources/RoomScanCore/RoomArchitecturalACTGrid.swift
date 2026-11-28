@@ -72,15 +72,21 @@ enum RoomArchitecturalACTGrid {
         let webHeight = teeHeightMeters - teeFlangeHeightMeters
         var layout = RoomArchitecturalACTTeeLayout()
         var result: [RoomArchitecturalShellComponent] = []
+        let tileCells = zCuts.indices.dropLast().flatMap { row in
+            xCuts.indices.dropLast().map { column in
+                cellRectangle(column: column, row: row, xCuts: xCuts, zCuts: zCuts)
+            }
+        }
+        let tileCrossings = RoomArchitecturalACTCrossingTable(triangles: triangles, rectangles: tileCells, name: name)
         for row in zCuts.indices.dropLast() {
             for column in xCuts.indices.dropLast() {
-                let cell = RoomArchitecturalACTPlanClip.Rectangle(
-                    minX: xCuts[column],
-                    maxX: xCuts[column + 1],
-                    minZ: zCuts[row],
-                    maxZ: zCuts[row + 1]
+                let cell = cellRectangle(column: column, row: row, xCuts: xCuts, zCuts: zCuts)
+                let pieces = try RoomArchitecturalACTPlanClip.pieces(
+                    in: cell,
+                    triangles: triangles,
+                    crossings: tileCrossings,
+                    name: name
                 )
-                let pieces = try RoomArchitecturalACTPlanClip.pieces(in: cell, triangles: triangles, name: name)
                 var index = 0
                 for piece in pieces {
                     for solid in piece.solids {
@@ -104,6 +110,12 @@ enum RoomArchitecturalACTGrid {
         let webHalf = teeWebThicknessMeters / 2
         let flanges = layout.plan(halfWidth: flangeHalf)
         let webs = layout.plan(halfWidth: webHalf)
+        let teeRectangles: [RoomArchitecturalACTPlanClip.Rectangle] =
+            flanges.mains.map { mainRectangle($0) }
+            + webs.mains.map { mainRectangle($0) }
+            + flanges.crosses.map { crossRectangle($0) }
+            + webs.crosses.map { crossRectangle($0) }
+        let teeCrossings = RoomArchitecturalACTCrossingTable(triangles: triangles, rectangles: teeRectangles, name: name)
         for index in flanges.mains.indices {
             result += try teeComponents(
                 member: "\(name).main.\(index)",
@@ -113,7 +125,8 @@ enum RoomArchitecturalACTGrid {
                 bottom: elevation,
                 height: teeFlangeHeightMeters,
                 materialID: gridMaterialID,
-                triangles: triangles
+                triangles: triangles,
+                crossings: teeCrossings
             )
         }
         for index in webs.mains.indices {
@@ -125,7 +138,8 @@ enum RoomArchitecturalACTGrid {
                 bottom: tileTop,
                 height: webHeight,
                 materialID: gridMaterialID,
-                triangles: triangles
+                triangles: triangles,
+                crossings: teeCrossings
             )
         }
         for index in flanges.crosses.indices {
@@ -137,7 +151,8 @@ enum RoomArchitecturalACTGrid {
                 bottom: elevation,
                 height: teeFlangeHeightMeters,
                 materialID: gridMaterialID,
-                triangles: triangles
+                triangles: triangles,
+                crossings: teeCrossings
             )
         }
         for index in webs.crosses.indices {
@@ -149,10 +164,26 @@ enum RoomArchitecturalACTGrid {
                 bottom: tileTop,
                 height: webHeight,
                 materialID: gridMaterialID,
-                triangles: triangles
+                triangles: triangles,
+                crossings: teeCrossings
             )
         }
         return result
+    }
+
+    /// The rectangle of the tile cell at `column` and `row`, bounded by consecutive cut lines.
+    private static func cellRectangle(
+        column: Int,
+        row: Int,
+        xCuts: [Double],
+        zCuts: [Double]
+    ) -> RoomArchitecturalACTPlanClip.Rectangle {
+        RoomArchitecturalACTPlanClip.Rectangle(
+            minX: xCuts[column],
+            maxX: xCuts[column + 1],
+            minZ: zCuts[row],
+            maxZ: zCuts[row + 1]
+        )
     }
 
     /// Cell boundaries along one axis. Whole modules are centered, and any margin splits evenly at both ends.
@@ -217,9 +248,15 @@ enum RoomArchitecturalACTGrid {
         bottom: Double,
         height: Double,
         materialID: RoomArchitecturalIdentifier,
-        triangles: [[RoomArchitecturalPlanPoint]]
+        triangles: [[RoomArchitecturalPlanPoint]],
+        crossings: RoomArchitecturalACTCrossingTable
     ) throws -> [RoomArchitecturalShellComponent] {
-        let pieces = try RoomArchitecturalACTPlanClip.pieces(in: rectangle, triangles: triangles, name: member)
+        let pieces = try RoomArchitecturalACTPlanClip.pieces(
+            in: rectangle,
+            triangles: triangles,
+            crossings: crossings,
+            name: member
+        )
         var result: [RoomArchitecturalShellComponent] = []
         for piece in pieces {
             for solid in piece.solids {
