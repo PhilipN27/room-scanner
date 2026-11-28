@@ -9459,3 +9459,80 @@ Not run: full Core `swift test` on the final bytes; `python3 -B Scripts/verify_x
 - A B07 interior pinch split is a horizontal cut at a hole vertex that touches the outer loop. That cut can add a vertex on a rectangle side that the neighboring rectangle lacks. This split code is unchanged from HEAD, and no round-9 witness covers it. It is residual risk, not proven safe.
 - The B07 focused runs predate the two comment-only edits. Their capacity readings are not recorded in the worklog.
 - The round-9 Rx work (B11, `m2-r9-rx-authored-geometry-closure`) is not touched by this checkpoint.
+
+## 2026-11-28, ArchViz Milestone 2 round-9 wall and ACT exact topology closure (`m2-r9-wall-act-exact-topology-closure`, partial)
+
+Status: partial. Core evidence is complete on the final bytes. That covers the B02 red, mutant, and restored campaign, the B07 red, mutant, and restored campaign, and the full Core suite (1608 tests, 0 failures). The structural checks have not passed. The standing 40 GB important-use gate blocked every attempt, so this feature is not closed. Closure needs both structural checks to pass on the final tree, and a dated reconciliation will record them.
+
+Commits: B02 `2656e83`, B07 `f12c86b`. This entry follows both.
+
+Authorization: the 2026-11-27 mission directive authorizes a scoped 39 GB important-use gate for this feature's Core builds, tests, and mutation campaigns. The 10 GiB raw floor is unchanged. The standing 40 GB gate applies to the structural checks, which count as other work.
+
+### Correction to the 2026-11-28 checkpoint
+
+The checkpoint says important-use capacity "has stayed below the scoped 39 GB floor since 05:37Z". The records do not support that. The last passing reading before the sustained shortfall was 05:41:35Z.
+
+- Passing readings: 05:37:20Z (39,104,249,920 B, campaign preflight) and 05:38:25Z to 05:38:45Z (about 39.01 GB, attempt 1).
+- Last passing reading before the shortfall: 05:41:35Z (39,161,729,088 B, attempt 2 preflight).
+- First failing reading after it: 05:41:55Z (38,962,917,440 B).
+- Gate waits 1 to 3 recorded 232 readings from 05:49:54Z to 07:12:57Z. All were below 39 GB.
+- Readings at or above 39 GB returned later. The B02 final lanes logged 39.11 to 39.19 GB at about 17:00Z by log timestamps. The B07 campaign preflight passed at 17:56:18Z (39,250,227,264 B).
+
+The checkpoint's other figures are unchanged.
+
+### B02, committed as `2656e83`, final-byte campaign
+
+Evidence: `native/campaign-b02-final/summary.json` and `native/logs/b02-final-*.log`. The red reference is `2656e83^`, the lattice before the fix, with the committed tests. Driver: `native/b02_campaign.py`.
+
+sha256: `RoomArchitecturalWallLattice.swift` `826a24cc642599ce8c595a93a409e940a351ab9676c34ade5d7570138b11b995`; `RoomArchitecturalWallCornerTopologyTests.swift` `c1f6248eef892ebacb88656c51a56df13b96d1e34820994d85218b48c76eeb08`.
+
+- Red: 7 tests, 5 failing cases, 6 failed assertions. XCTest reports "Executed 7 tests, with 6 failures (4 unexpected)". `testExactCoincidentCornerWallsAreClosedAndKeepAuthoredOccupancy` has 2 failed assertions. Four other cases have 1 each: `testPositiveGapCornerKeepsAuthoredOccupancyAtOriginAndFarTranslation`, `testSharedLevelCornerKeepsAuthoredOccupancyAtOriginAndFarTranslation`, `testSharedLevelCornerWallsAreClosedTwoManifoldsAtFarTranslation`, and `testSharedLevelCornerWallsAreClosedTwoManifoldsAtOrigin`. Passing: `testWideGapCornerControlKeepsThreeWallsAndAuthoredOccupancy` and `testTallerCornerOverlapFailsClosedInsteadOfPinching`.
+- Mutant `no-band-split`: 5 failing cases, the same five as red.
+- Mutant `no-lift`: 1 failing case, `testExactCoincidentCornerWallsAreClosedAndKeepAuthoredOccupancy`.
+- Restored fixed bytes: 7 of 7 passing and byte-identical to the fixed lattice. Inventories equal the red and mutant inventories, and every inventory diff is empty.
+- Capacity: 39,113,289,792 B to 39,188,770,880 B important-use, and at least 27.63 GB raw.
+
+### B07, committed as `f12c86b`, final-byte campaign and full Core
+
+Evidence: `native/campaign-b07/summary.json` and `native/campaign-b07/*-test.log`. Driver: `native/b07_campaign.py`. The campaign ran at HEAD `588e933` on the same ACT grid, clip, table, and crossing-test bytes that `f12c86b` commits. Build: `swift build --build-tests --scratch-path <external scratch> --disable-index-store`. Tests: `swift test --filter` over seven suites (ACT ceiling, ACT crossing, shell mesh, neutral scene grid material, neutral scene generator, material compatibility, and neutral scene generator failure), with the same scratch path and flag.
+
+sha256: `RoomArchitecturalACTCrossingTable.swift` `1bd31cceb7c0a03d377e473be8f6dcb27e1e147618fb5609ac3a18e3cc79ee2c` (new); `RoomArchitecturalACTGrid.swift` `00c174d95529824aa195ef46e444259e6d35039f4cfb4b0c67114c359995dfa3`; `RoomArchitecturalACTPlanClip.swift` `1457362c84f28ca95791835ac2d5a70783908d4d138319bcf213c61ab2a58ed2`; `RoomArchitecturalACTCrossingTests.swift` `697b112dfe4723ca3d36cf05cc1feaa2636dbe87c18698d2adee7b7b650eff65` (new).
+
+- Fixed: 89 executed, 0 failures.
+- Red (HEAD grid and clip, crossing table held outside the tree): 89 executed, 5 failed assertions in 2 cases. `testRoundNineShallowEdgeKeepsItsExactPositiveLowerRightCell` has 2 failed assertions, and `testSeededShallowCrossingsKeepEveryExactPositiveCellWithoutOverlap` has 3. The two grid collision tests pass on HEAD and serve as regression guards.
+- Mutant `table-no-clamp` (clamp removed from `RoomArchitecturalACTCrossingTable.swift`): 89 executed, 5 failed assertions in the same 2 cases. Killed.
+- Mutant `origin-dropped` (crossing vertex takes the `.side(side)` origin in `RoomArchitecturalACTPlanClip.swift`): 89 executed, 172 failed assertions in 50 cases. Killed.
+- Restored fixed bytes: 89 executed, 0 failures, byte-identical, inventory equal.
+- Inventory diffs: 0 lines in the red, both mutant, and restored lanes.
+- Capacity: 12 readings, minimum 39,188,942,912 B important-use and 27,704,905,728 B raw. None below floor.
+
+Full Core on the final bytes, with no code change after the campaign:
+- Command: `swift test --scratch-path <external feature scratch> --disable-index-store` from the repository root (`native/full_core_run.py`). Exit 0.
+- Result: `Executed 1608 tests, with 0 failures (0 unexpected) in 1528.153 (1528.299) seconds`. The log has 0 `error:` lines (`native/logs/full-core-after-b07.log`).
+- Started 18:01:48Z, finished 18:27:59Z. Capacity: 79 readings, minimum 39,079,374,912 B important-use and 27,595,337,728 B raw.
+- Toolchain: Apple Swift 6.2.4 (swiftlang-6.2.4.1.4), target arm64-apple-macosx26.0, macOS 26.3.1.
+
+### Structural checks: not passed
+
+- `python3 -B Scripts/verify_xcode_scaffold.py` and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: no result.
+- Attempt 1 (`native/structural_checks.py`, started 18:29:24Z under the sampler): readings were 40,032,821,312 B at 18:29:24Z, 40,032,940,096 B at 18:29:44Z, then 39,964,766,272 B at 18:30:05Z. The scaffold was stopped at 18:30:06Z with an empty log and no exit status. The unittest run was stopped at 18:30:09Z after partial dot output. Records: `native/structural-attempt-1-blocked/` and `native/structural-attempt-1-blocked-stdout.log`.
+- Attempt 2 precheck at 18:36:05Z read 39,962,980,416 B, below the 40 GB floor. The structural checks did not start. Record: `native/structural-attempt-2-precheck.log`.
+- Not run: the unsigned iOS build and the iPhone and iPad Simulator schemes. No app-target code changed.
+
+### Limitations and residual risks
+
+- A B07 crossing realized one ulp off can overhang the footprint by less than one ulp. A double cannot place it exactly and keep the adjacent sliver positive. The table is not a proof that every shared-boundary case is exact.
+- The interior pinch split (`split` and `splitCrossing` in `RoomArchitecturalACTPlanClip.swift`) still rounds through `lineCrossing`, not the crossing table. No round-9 witness covers it. This is residual risk, not proven safe.
+- A hole-on-grid neighbor-chain control was tried during this round and then removed as optional, not an approved requirement. No result from it is claimed.
+- The evidence is SwiftPM XCTest on this macOS host. There is no Simulator, device, or live-provider evidence.
+- The ledger draft named in the feature WORKLOG (`ledger-entry-draft.md`) was a temporary helper of this worker. It was removed earlier and is not present, so it was not inspected. This entry was written from the campaign and Core summaries, not from that draft.
+- Scrutiny and user-testing validators for round 9 are pending at milestone close.
+- The earlier focused and regression logs (`b02-green-2`, `b02-regression-1`, `b07-green-3`, `b07-regression-1`) predate the final edits. They are kept for history, and the final-byte campaigns and full Core supersede them.
+
+### Artifact binding and commands
+
+- Repository: `feat/pharmacy-archviz-studio`. Commits: B02 `2656e83`, checkpoint `588e933`, B07 `f12c86b`. The four approved user files remain untracked and untouched: `Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`.
+- Readiness root: `room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/` (`WORKLOG.md`, `native/`). Drivers: `native/b02_campaign.py`, `native/b07_campaign.py`, `native/capacity_gate.py`, `native/full_core_run.py`, `native/structural_checks.py`.
+- Campaign exit codes. B02: red 1, no-band-split 1, no-lift 1, restored 0. B07 builds: 0 in every lane. B07 tests: fixed 0, red 1, table-no-clamp 1, origin-dropped 1, restored 0.
+- Full Core, `swift test --scratch-path <external feature scratch> --disable-index-store`: exit 0.
+- `git diff --check` on the tree at `f12c86b`: exit 0.
