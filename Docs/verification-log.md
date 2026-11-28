@@ -9399,3 +9399,63 @@ Limitations:
 - A second structural run, on the tree that includes this entry, is kept under `native/final-bytes-after-ledger/` in the external evidence root.
 - Scrutiny and user-testing validators for round-8 are pending at milestone close.
 - The four untracked user files (`Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md`, `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md`, `Scripts/test_verify_agent_guides.py`, and `Scripts/verify_agent_guides.py`) are not part of this entry or its commit.
+
+## 2026-11-28, ArchViz Milestone 2 round-9 wall ACT exact topology checkpoint (`m2-r9-wall-act-exact-topology-closure`, partial)
+
+Status: partial checkpoint, not a closure. B02 is committed as `2656e83` with focused, regression, and campaign evidence, and its full Core run is pending. B07 is implemented in the working tree but not committed. Its campaign and full Core run are blocked because important-use capacity has stayed below the scoped 39 GB floor since 05:37Z. Every accepted step ran with readings at or above the floor. The two aborted attempts stopped at their first breach, and their logs are kept.
+
+Authorization: the 2026-11-27 mission directive authorizes a scoped 39 GB important-use gate for this feature's Core builds, tests, and mutation campaigns. The 10 GiB raw floor is unchanged. Scrutiny, unsigned builds, Simulator lanes, user testing, and all other work keep the standing 40 GB gate.
+
+### B02, committed as `2656e83`
+
+Files: `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalWallLattice.swift` and `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalWallCornerTopologyTests.swift`.
+
+- Defect: at the shared corner (0.125, 0), the north void top rounds up and the south void bottom rounds down. The step wall's two solid quadrants then touch only at that corner. Four reveal faces weld onto one edge, and the closed-volume check fails with `solidVerificationFailed`.
+- Fix: `liftTouchingTops` raises a touching void top by one ulp. `separateBandPinches` voids all but the largest touching solid group at a pinch inside a one-ulp band, and throws in a taller band. No pier is removed and no aperture is refilled. Voids only grow.
+- Tests: seven public-generator tests at the origin and at 32768 m, with exact occupancy, reveal-face incidence, orientation, and closedness oracles that do not reuse production transforms.
+- Red on HEAD bytes (`campaign-b02/summary.json`): 7 test cases, 5 failing and 2 passing. The passing cases are the wide-gap control and the taller-overlap fail-closed case. The XCTest summary line reports 6 failures because one case has two failed assertions.
+- Mutants: `no-band-split` 5 failing; `no-lift` 1 failing.
+- Restored fixed bytes: 7 of 7 passing. The restored bytes match the fixed copy, the names match the red and mutant inventories, and all inventory diffs are empty.
+- Focused green on final bytes (`b02-green-2.log`): 7 of 7 executed, 0 failures.
+- Regression filter `RoomArchitectural|RoomWall|RoomNeutralScene|RoomClearanceZeroOffsetCrossing|RoomNeutralMesh` (`b02-regression-1.log`): 412 executed, 0 failures, including the crossing tests.
+- Pending: full Core run.
+
+### B07, uncommitted working-tree changes
+
+Files: `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTCrossingTable.swift` (new), `RoomArchitecturalACTPlanClip.swift`, `RoomArchitecturalACTGrid.swift`, and `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalACTCrossingTests.swift` (new).
+
+- Defect: at HEAD, the round-9 outline rounds one crossing onto a cell corner. That collapses the lower-right cell and drops its exact-positive tile. HEAD fails `testRoundNineShallowEdgeKeepsItsExactPositiveLowerRightCell` and `testSeededShallowCrossingsKeepEveryExactPositiveCellWithoutOverlap`. `testExactGridNodeAndGridLineCollisionsKeepEveryPositiveCell` and `testEdgePassingExactlyThroughAGridNodeMeetsItsCellsAtThatNode` pass at HEAD, so they are regression guards, not reds.
+- Fix: each rectangle family (tiles, and tee members) has its own crossing table. The table realizes each (line, edge) crossing once, in exact order, clamped strictly into the gap between its neighbors. The clip reads every crossing from its original triangle edge.
+- Evidence so far, all on earlier bytes: crossing tests 4 of 4 (`b07-green-3.log`); round-8 and neutral-scene regression subset 92 of 92 (`b07-regression-1.log`, before the B02 edits); campaign attempt 1 fixed lane 89 executed, 0 failures (`campaign-b07-attempt-1-aborted-capacity/fixed-test.log`). The attempt 1 redhead build compiled. Its test stopped at a capacity breach.
+- Two comment-only edits came after those runs, both in `RoomArchitecturalACTPlanClip.swift`. Code did not change. Current sha256: clip `1457362c84f28ca95791835ac2d5a70783908d4d138319bcf213c61ab2a58ed2`, grid `00c174d95529824aa195ef46e444259e6d35039f4cfb4b0c67114c359995dfa3`, table `1bd31cceb7c0a03d377e473be8f6dcb27e1e147618fb5609ac3a18e3cc79ee2c`.
+- Pending: red, mutant, and restored campaign; full Core run; B07 commit.
+
+### Capacity record
+
+Scoped floor 39,000,000,000 B important use. Raw floor 10 GiB.
+
+- Session start: 40,162,263,104 B important use; 24,085,757,952 B raw.
+- B02 build and test steps: readings before each step from 39,217,844,288 B to 39,588,134,976 B. Raw readings recorded in that window were 25.77 GB or more.
+- B02 campaign: 39,113,715,776 B to 39,167,946,816 B important use; raw 25,332,428,800 B or more.
+- Campaign attempt 1: preflight 39,104,249,920 B passed at 05:37:20Z. The redhead test stopped at 05:39:05Z on a breach at 38,991,679,552 B.
+- Campaign attempt 2: preflight 39,161,729,088 B passed at 05:41:35Z. The fixed build stopped at 05:41:55Z on a breach at 38,962,917,440 B.
+- Gate wait 1: readings 38.89 to 38.91 GB. Stopped by hand (SIGTERM) to extend the wait.
+- Gate wait 2 (05:51Z to about 06:07Z): readings 38.83 to 38.89 GB. Stopped by hand.
+- Gate wait 3 (06:12:56Z to 07:13:09Z, the full 3,600 s): readings never reached 39 GB. Minimum 38,388,281,408 B at 06:24:40Z. Last reading 38,555,254,848 B at 07:12:57Z. Raw minimum 23,633,485,824 B. The campaign preflight exited with `disk gate failed at campaign preflight`, and no repository file changed.
+
+Evidence for each attempt and wait is in `room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/native/` (`campaign-b07-attempt-1-aborted-capacity/`, `campaign-b07-attempt-2-aborted-capacity/`, `campaign-b07-gate-wait-1/`, `campaign-b07-gate-wait-2/`, and `campaign-b07-gate-wait-3/`).
+
+### Commands and results in this checkpoint
+
+- `python3 -B -c "import ast..."` parse of `b07_campaign.py` after the expected-status update: exit 0.
+- `git diff --cached --check` before the B02 commit: exit 0. The commit created `2656e83`.
+- `python3 -B b07_campaign.py` (gate wait 3): exit 1 at preflight.
+
+Not run: full Core `swift test` on the final bytes; `python3 -B Scripts/verify_xcode_scaffold.py`; `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`; unsigned iOS build; iPhone and iPad Simulator schemes; scrutiny and user-testing validators.
+
+### Limitations and residual risks
+
+- A B07 crossing realized one ulp off can overhang the footprint by less than one ulp. A double cannot place it exactly and keep the adjacent sliver positive.
+- A B07 interior pinch split is a horizontal cut at a hole vertex that touches the outer loop. That cut can add a vertex on a rectangle side that the neighboring rectangle lacks. This split code is unchanged from HEAD, and no round-9 witness covers it. It is residual risk, not proven safe.
+- The B07 focused runs predate the two comment-only edits. Their capacity readings are not recorded in the worklog.
+- The round-9 Rx work (B11, `m2-r9-rx-authored-geometry-closure`) is not touched by this checkpoint.
