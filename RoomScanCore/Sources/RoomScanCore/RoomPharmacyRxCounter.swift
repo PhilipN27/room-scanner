@@ -255,14 +255,19 @@ enum RoomPharmacyRxCounterValidation {
 
         switch counter.shape {
         case .straight:
-            // A straight counter needs a transaction top beside the section. Validation reads the same two remainders
-            // that assembly emits, so an accepted counter always has a run.
-            let sides = RoomPharmacyRxResidue.sideRemainders(
+            // A straight counter needs a transaction top beside the section. The left run comes from the authored start,
+            // and the right run from the calculated remainder. Assembly applies the same two tests, so an accepted counter
+            // always has a run.
+            let rightRemainder = RoomPharmacyRxResidue.rightRemainder(
                 runLengthMeters: counter.runLengthMeters,
                 sectionStartMeters: section.startMeters,
                 sectionWidthMeters: section.widthMeters
             )
-            guard RoomPharmacyRxResidue.isPositive(sides.left) || RoomPharmacyRxResidue.isPositive(sides.right) else {
+            let hasLeftRun = RoomPharmacyRxResidue.leftRunIsEmitted(
+                runLengthMeters: counter.runLengthMeters,
+                sectionStartMeters: section.startMeters
+            )
+            guard hasLeftRun || RoomPharmacyRxResidue.isPositive(rightRemainder) else {
                 throw RoomArchitecturalSceneError.invalid(path: "\(base).widthMeters", reason: .transactionLevelInvalid)
             }
         case .lShaped:

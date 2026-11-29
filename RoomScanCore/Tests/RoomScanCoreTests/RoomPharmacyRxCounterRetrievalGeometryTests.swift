@@ -169,17 +169,18 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
         }
 
         // A cap spans the full depth over the knee void. Where the knee height equals the section height, no cap fits:
-        // the top starts at the knee's back face and nothing covers the open knee void.
-        let hasCap = height - knee > tol
+        // the top starts at the knee's back face and nothing covers the open knee void. The test reads the same authored
+        // heights as assembly, so a gap of one representable step still gets its cap.
+        let hasCap = height > knee
         let topFront = hasCap ? front : front + kneeDepth
         if abs(accessible.lo.z - topFront) > tol || abs(accessible.hi.z - back) > tol {
             failures.append("accessible top spans \(accessible.lo.z) to \(accessible.hi.z), expected \(topFront) to \(back)")
         }
         let underside = accessible.lo.y
-        if accessible.hi.y - underside <= tol {
+        if !(accessible.hi.y > underside) {
             failures.append("accessible top has no thickness")
         }
-        if hasCap, underside < knee - tol {
+        if hasCap, underside < knee {
             failures.append("cap underside \(underside) is inside the knee void below \(knee)")
         }
         // The step: the accessible top joins a transaction run by positive-area contact on one of its side faces.
@@ -189,7 +190,7 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
             let atLeftEdge = abs(run.hi.x - left) <= tol
             let sharedHeight = min(run.hi.y, accessible.hi.y) - max(run.lo.y, underside)
             let sharedDepth = min(run.hi.z, back) - max(run.lo.z, topFront)
-            return (atRightEdge || atLeftEdge) && sharedHeight > tol && sharedDepth > tol
+            return (atRightEdge || atLeftEdge) && sharedHeight > 0 && sharedDepth > 0
         }
         if !attachedToStep {
             failures.append("accessible top has no positive-area contact with a transaction run at the step")
@@ -222,10 +223,11 @@ final class RoomPharmacyRxCounterRetrievalGeometryTests: XCTestCase {
     }
 
     /// True for a plan point in the knee void of a counter whose knee height equals its section height. Nothing covers
-    /// that void from above, and the clearance body still reserves the whole counter rectangle.
+    /// that void from above, and the clearance body still reserves the whole counter rectangle. The test is exact: a section
+    /// one representable step above its knee has a cap, so its void is not open.
     private func inOpenKneeVoid(_ counter: RoomPharmacyRxCounterVariant, x: Double, z: Double) -> Bool {
         let section = counter.accessibleSection
-        guard section.heightMeters - section.kneeClearanceHeightMeters <= Support.tolerance else { return false }
+        guard section.heightMeters <= section.kneeClearanceHeightMeters else { return false }
         let left = section.startMeters - counter.runLengthMeters / 2
         let front = -counter.depthMeters / 2
         return x > left && x < left + section.widthMeters && z > front && z < front + section.kneeClearanceDepthMeters

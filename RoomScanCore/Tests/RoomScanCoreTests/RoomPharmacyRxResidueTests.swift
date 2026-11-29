@@ -11,47 +11,14 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
     private typealias Part = RoomPharmacyAssemblyPart
     private typealias Envelope = RoomPharmacyAssemblyTestSupport.Envelope
     private typealias Vector = SIMD3<Double>
+    private typealias CounterOracle = RoomPharmacyRxCounterOracle
 
-    /// Placements for public-generator checks, in inches. Each keeps the counter inside the bay.
+    /// The existing Straight and L test placements, in inches, for public-generator checks.
     private let straightPlacements: [(x: Double, z: Double)] = [(72, 30), (72, 60), (72, 72), (48, 60)]
     private let lShapedPlacements: [(x: Double, z: Double)] = [(60, 30), (60, 60)]
 
     /// Every length in canonical meters, so a test can name a representable neighbour of an approved boundary.
-    private struct Layout {
-        var shape: RoomPharmacyRxCounterShape = .straight
-        var run: Double = 0
-        var returnLength: Double?
-        var depth: Double = 0
-        var transaction: Double = 0
-        var start: Double = 0
-        var width: Double = 0
-        var height: Double = 0
-        var approach: Double = 0
-        var knee: Double = 0
-        var kneeDepth: Double = 0
-        var storage: Double = 0
-        var divider: Double = 0
-
-        var variant: RoomPharmacyRxCounterVariant {
-            RoomPharmacyRxCounterVariant(
-                shape: shape,
-                runLengthMeters: run,
-                returnLengthMeters: returnLength,
-                depthMeters: depth,
-                transactionLevelMeters: transaction,
-                accessibleSection: RoomPharmacyAccessibleSection(
-                    startMeters: start,
-                    widthMeters: width,
-                    heightMeters: height,
-                    approachDepthMeters: approach,
-                    kneeClearanceDepthMeters: kneeDepth,
-                    kneeClearanceHeightMeters: knee
-                ),
-                privacyDividerHeightMeters: divider,
-                storageDepthMeters: storage
-            )
-        }
-    }
+    private typealias Layout = RoomPharmacyRxCounterLayout
 
     private func inches(_ value: Double) throws -> Double {
         try Support.inch(value)
@@ -60,20 +27,7 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
     /// The catalog-style counter: a 96-inch run, a 36-inch section at the left end, a 34-inch top with a 27-inch knee
     /// 11 inches deep, a 24-inch depth, 13 inches of storage, and a 60-inch divider.
     private func catalogLayout(shape: RoomPharmacyRxCounterShape = .straight, returnInches: Double? = nil) throws -> Layout {
-        var layout = Layout()
-        layout.shape = shape
-        layout.run = try inches(96)
-        layout.returnLength = try returnInches.map { try Support.inch($0) }
-        layout.depth = try inches(24)
-        layout.transaction = try inches(42)
-        layout.width = try inches(36)
-        layout.height = try inches(34)
-        layout.approach = try inches(48)
-        layout.knee = try inches(27)
-        layout.kneeDepth = try inches(11)
-        layout.storage = try inches(13)
-        layout.divider = try inches(60)
-        return layout
+        try Layout.catalog(shape: shape, returnInches: returnInches)
     }
 
     private func fixture(_ variant: RoomPharmacyRxCounterVariant, x: Double = 0, z: Double = 0) throws -> RoomPlacedFixture {
@@ -93,6 +47,11 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
     /// The local parts of the counter at the origin, so mesh coordinates are the declared plan coordinates.
     private func parts(_ variant: RoomPharmacyRxCounterVariant) throws -> [Part] {
         try RoomPharmacyFixtureAssembly.parts(for: try fixture(variant))
+    }
+
+    /// The parts that survive placement at `x` and `z` inches, as the fixture placement builds them.
+    private func parts(_ variant: RoomPharmacyRxCounterVariant, x: Double, z: Double) throws -> [Part] {
+        try RoomPharmacyFixtureAssembly.parts(for: try fixture(variant, x: x, z: z))
     }
 
     /// The meshes the public scene generator emits for the counter placed at `x` and `z` inches in the bay.
@@ -118,13 +77,12 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
 
     /// The bounds of an axis-aligned box part. Nil for any other shape, so a non-box cannot pass an exact comparison.
     private func box(_ part: Part) -> Envelope? {
-        guard Set(part.mesh.positions).count == 8 else { return nil }
-        return Support.envelope([part.mesh])
+        CounterOracle.box(part)
     }
 
     /// Exact box bounds of every part in one component and slot, in build order.
     private func boxes(_ parts: [Part], _ component: Support.Component, _ slot: Support.Slot) -> [Envelope] {
-        Support.select(parts, component: component, slot: slot).compactMap { box($0) }
+        CounterOracle.boxes(parts, component, slot)
     }
 
     /// Same boxes in any order. Two boxes can share a low edge, so sorting on it is not a stable identity.
@@ -135,51 +93,30 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        XCTAssertEqual(actual.count, expected.count, message, file: file, line: line)
-        for expectedBox in expected {
-            XCTAssertTrue(actual.contains(expectedBox), "\(message): missing \(expectedBox)", file: file, line: line)
-        }
+        CounterOracle.assertSameBoxes(actual, expected, message, file: file, line: line)
     }
 
     /// True when two boxes share positive volume. Strict comparisons: faces that touch do not count, and nothing is rounded.
     private func exactlyOverlap(_ a: Envelope, _ b: Envelope) -> Bool {
-        a.lo.x < b.hi.x && b.lo.x < a.hi.x
-            && a.lo.y < b.hi.y && b.lo.y < a.hi.y
-            && a.lo.z < b.hi.z && b.lo.z < a.hi.z
+        CounterOracle.exactlyOverlap(a, b)
     }
 
     /// Meshes that are not closed, outward solids with positive signed volume and no degenerate triangle.
     private func closedOutwardFailures(_ meshes: [RoomNeutralMesh]) -> [String] {
-        meshes.compactMap { mesh in
-            let report = RoomNeutralMeshValidator.closedSolidReport(mesh)
-            let valid = report.isClosedManifold && report.degenerateTriangleCount == 0 && report.signedVolume > 0
-            return valid ? nil : "\(mesh.name) is not a closed outward solid"
-        }
+        CounterOracle.closedOutwardFailures(meshes)
     }
 
     /// Parts that share volume with the open knee void: the section's footprint from the front line to the knee's back
     /// face, from the floor to the knee height. Every comparison is exact.
     private func kneeVoidFailures(_ parts: [Part], _ variant: RoomPharmacyRxCounterVariant) -> [String] {
-        let section = variant.accessibleSection
-        let left = section.startMeters - variant.runLengthMeters / 2
-        let right = left + section.widthMeters
-        let front = -variant.depthMeters / 2
-        let kneeVolume = Envelope(
-            lo: Vector(left, 0, front),
-            hi: Vector(right, section.kneeClearanceHeightMeters, front + section.kneeClearanceDepthMeters)
-        )
-        return parts.compactMap { part in
-            guard let body = box(part) else { return "\(part.mesh.name) is not a box" }
-            return exactlyOverlap(body, kneeVolume) ? "\(part.mesh.name) enters the knee void" : nil
-        }
+        CounterOracle.kneeVoidFailures(parts, variant)
     }
 
     // MARK: Public generation
 
     /// The box of a generated mesh, or nil when the mesh is not an axis-aligned box.
     private func boxOf(_ mesh: RoomNeutralMesh) -> Envelope? {
-        guard Set(mesh.positions).count == 8 else { return nil }
-        return Support.envelope([mesh])
+        RoomPharmacyRxCounterOracle.box(of: mesh)
     }
 
     /// The boxes the public generator emits for one component and slot, with the placement already applied.
@@ -198,12 +135,7 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
     /// A local box moved to the placement center. The generator adds the center to each coordinate, and the
     /// elevation is zero, so this addition reproduces its coordinates exactly.
     private func placed(_ box: Envelope, x: Double, z: Double) throws -> Envelope {
-        let cx = try inches(x)
-        let cz = try inches(z)
-        return Envelope(
-            lo: Vector(box.lo.x + cx, box.lo.y, box.lo.z + cz),
-            hi: Vector(box.hi.x + cx, box.hi.y, box.hi.z + cz)
-        )
+        RoomPharmacyRxCounterOracle.placed(box, x: try inches(x), z: try inches(z))
     }
 
     /// Exact check that the public generator emits `expected` for one component and slot at every placement.
@@ -342,13 +274,25 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         assertRejected(.transactionLevelInvalid, layout.variant)
     }
 
-    func testBothSideRemaindersBelowTheResidueBandAreRejectedEvenWhenTheirSumIsNot() throws {
-        // The total is 1.4e-12 m, above the band, but the sides are 0.5e-12 and 0.9e-12 m. Neither side emits a run.
+    func testAuthoredLeftStartBelowTheResidueBandEmitsItsRunWhileTheCalculatedRightRemainderEmitsNone() throws {
+        // The left side is the authored 0.5e-12 m start, a real interval, so its run is emitted and the counter is accepted.
+        // The right side is a calculated 0.9e-12 m remainder inside the residue band, so it emits no run.
         var layout = try catalogLayout()
         layout.run = try inches(48)
         layout.start = 0.5e-12
         layout.width = layout.run - 1.4e-12
-        assertRejected(.transactionLevelInvalid, layout.variant)
+        let variant = layout.variant
+        let built = try parts(variant)
+        let half = layout.run / 2
+        let front = -layout.depth / 2
+        let back = layout.depth / 2
+        let left = layout.start - half
+        let level = layout.transaction
+        let bodyTop = try level - inches(1.5)
+        let leftRun = Envelope(lo: Vector(-half, bodyTop, front), hi: Vector(left, level, back))
+        assertSameBoxes(boxes(built, .transactionTop, .counterTop), [leftRun], "only the authored left run is built")
+        XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [])
+        try assertGeneratedBoxes(variant, at: straightPlacements, component: "transactionTop", slot: "counterTop", expected: [leftRun], "public generation keeps only the left run")
     }
 
     func testTotalRemainderBetweenTheResidueBandAndTheOldToleranceKeepsBothRuns() throws {
@@ -401,19 +345,32 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         try assertGeneratedBoxes(variant, at: lShapedPlacements, component: "transactionTop", slot: "counterTop", expected: runs, "public generation keeps the L runs")
     }
 
-    func testRoundoffScaleStorageIsAdmittedAndEmitsNoBinThatCouldCollapse() throws {
-        // A storage depth of 1e-16 m is positive, so the storage rule admits it. Its bin would collapse when placed,
-        // so no bin is emitted, and the counter still generates closed solids at every placement.
+    func testRoundoffScaleStorageIsAdmittedAndItsRoundoffBinIsOmittedWhereItsFacesRoundTogether() throws {
+        // A storage depth of 1e-16 m is positive, so the storage rule admits it. The bin keeps its authored coordinates at
+        // the origin, about two ulps deep at the back line. Its placed faces round together at every straight placement, so
+        // each placement omits the bin, and the counter still generates closed solids there.
         var layout = try catalogLayout()
         layout.storage = 1e-16
         let variant = layout.variant
         let built = try parts(variant)
-        XCTAssertEqual(boxes(built, .underCounterStorage, .interior), [], "no storage bin at roundoff scale")
+        let back = layout.depth / 2
+        let half = layout.run / 2
+        let right = (layout.start - half) + layout.width
+        let level = layout.transaction
+        let bodyTop = try level - inches(1.5)
+        let panel = try inches(0.75)
+        let bin = Envelope(
+            lo: Vector(right + panel, 2 * panel, back - layout.storage),
+            hi: Vector(half - panel, bodyTop - panel, back)
+        )
+        assertSameBoxes(boxes(built, .underCounterStorage, .interior), [bin], "the local bin keeps its authored coordinates")
         XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [])
-        try assertGeneratedBoxes(variant, at: straightPlacements, component: "underCounterStorage", slot: "interior", expected: [], "public generation emits no bin")
+        try assertGeneratedBoxes(variant, at: straightPlacements, component: "underCounterStorage", slot: "interior", expected: [], "public generation omits the collapsed bin")
         for placement in straightPlacements {
+            let survivors = try parts(variant, x: placement.x, z: placement.z)
+            XCTAssertEqual(boxes(survivors, .underCounterStorage, .interior), [], "no bin survives at \(placement)")
             let generated = try generatedMeshes(variant, x: placement.x, z: placement.z)
-            XCTAssertEqual(generated.count, built.count, "every part reaches the scene at \(placement)")
+            XCTAssertEqual(generated.count, survivors.count, "every surviving part reaches the scene at \(placement)")
             XCTAssertEqual(closedOutwardFailures(generated), [], "placed at \(placement)")
         }
     }
@@ -452,7 +409,7 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         }
     }
 
-    func testEqualHeightKneeOneRepresentableStepShallowOfFullDepthIsAcceptedWithNoTopOrBodyBehindTheKnee() throws {
+    func testEqualHeightKneeOneRepresentableStepShallowOfFullDepthKeepsItsTopAndBodyExactAndOmitsThemWhereTheyCollapse() throws {
         for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
             var layout = try catalogLayout(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
             layout.run = try inches(shape == .straight ? 96 : 120)
@@ -461,22 +418,34 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
             layout.storage = try inches(1e-8)
             let variant = layout.variant
             let built = try parts(variant)
-            // The remaining depth is one ulp, which no placed body can keep. Nothing is emitted behind the knee.
-            XCTAssertEqual(built.filter { $0.component == .accessibleSection }.count, 0, "\(shape) has no roundoff top")
-            XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
+            let half = layout.run / 2
+            let front = -layout.depth / 2
+            let back = layout.depth / 2
+            let kneeBack = front + layout.kneeDepth
+            let left = layout.start - half
+            let right = left + layout.width
+            let bodyTop = try layout.height - inches(1.5)
+            // The top and the body behind the knee are one ulp deep. Both are exact at the origin. Their faces round
+            // together at every placement, so each placement omits them.
+            let top = Envelope(lo: Vector(left, bodyTop, kneeBack), hi: Vector(right, layout.height, back))
+            let body = Envelope(lo: Vector(left, 0, kneeBack), hi: Vector(right, bodyTop, back))
+            assertSameBoxes(boxes(built, .accessibleSection, .accessibleTop), [top], "\(shape) top at the origin")
+            assertSameBoxes(boxes(built, .accessibleSection, .frame), [body], "\(shape) body at the origin")
             XCTAssertEqual(kneeVoidFailures(built, variant), [], "\(shape)")
+            XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
             let placements = shape == .straight ? straightPlacements : lShapedPlacements
             try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "accessibleTop", expected: [], "\(shape) top")
             try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "frame", expected: [], "\(shape) body")
             for placement in placements {
+                let survivors = try parts(variant, x: placement.x, z: placement.z)
                 let generated = try generatedMeshes(variant, x: placement.x, z: placement.z)
-                XCTAssertEqual(generated.count, built.count, "\(shape) at \(placement)")
+                XCTAssertEqual(generated.count, survivors.count, "\(shape) at \(placement)")
                 XCTAssertEqual(closedOutwardFailures(generated), [], "\(shape) at \(placement)")
             }
         }
     }
 
-    func testFullDepthKneeOneRepresentableStepBelowTheSectionHeightIsAcceptedWithNoRoundoffCapOrBody() throws {
+    func testFullDepthKneeOneRepresentableStepBelowTheSectionHeightKeepsItsCapWithNoBodyAtEveryPlacement() throws {
         for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
             var layout = try catalogLayout(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
             layout.run = try inches(shape == .straight ? 96 : 120)
@@ -485,15 +454,24 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
             layout.storage = try inches(1e-8)
             let variant = layout.variant
             let built = try parts(variant)
-            XCTAssertEqual(built.filter { $0.component == .accessibleSection }.count, 0, "\(shape) has no roundoff cap")
-            XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
+            let half = layout.run / 2
+            let front = -layout.depth / 2
+            let back = layout.depth / 2
+            let left = layout.start - half
+            let right = left + layout.width
+            // The gap above the knee is one ulp tall. Placement never moves a height, so the cap keeps two distinct faces.
+            let cap = Envelope(lo: Vector(left, layout.knee, front), hi: Vector(right, layout.height, back))
+            assertSameBoxes(boxes(built, .accessibleSection, .accessibleTop), [cap], "\(shape) cap at the origin")
+            XCTAssertEqual(boxes(built, .accessibleSection, .frame), [], "\(shape) has no body behind a full-depth knee")
             XCTAssertEqual(kneeVoidFailures(built, variant), [], "\(shape)")
+            XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
             let placements = shape == .straight ? straightPlacements : lShapedPlacements
-            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "accessibleTop", expected: [], "\(shape) cap")
+            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "accessibleTop", expected: [cap], "\(shape) cap")
             try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "frame", expected: [], "\(shape) body")
             for placement in placements {
+                let survivors = try parts(variant, x: placement.x, z: placement.z)
                 let generated = try generatedMeshes(variant, x: placement.x, z: placement.z)
-                XCTAssertEqual(generated.count, built.count, "\(shape) at \(placement)")
+                XCTAssertEqual(generated.count, survivors.count, "\(shape) at \(placement)")
                 XCTAssertEqual(closedOutwardFailures(generated), [], "\(shape) at \(placement)")
             }
         }
@@ -578,9 +556,10 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         }
     }
 
-    func testLowerKneeOneRepresentableStepShallowOfFullDepthKeepsTheCapAndOmitsTheRoundoffBody() throws {
-        // The knee is one representable step shallower than the counter, so the body behind it is one ulp deep and
-        // cannot be placed. The cap still spans the whole section depth above the knee void.
+    func testLowerKneeOneRepresentableStepShallowOfFullDepthKeepsTheCapAndOmitsTheBodyWhereItCollapses() throws {
+        // The knee is one representable step shallower than the counter, so the body behind it is one ulp deep. It is exact
+        // at the origin, but its faces round together at every placement, so each placement omits it. The cap spans the
+        // whole section depth above the knee void at every placement.
         for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
             var layout = try catalogLayout(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
             layout.run = try inches(shape == .straight ? 96 : 120)
@@ -591,17 +570,25 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
             let half = layout.run / 2
             let front = -layout.depth / 2
             let back = layout.depth / 2
+            let kneeBack = front + layout.kneeDepth
             let left = layout.start - half
             let right = left + layout.width
             let capBottom = try layout.height - inches(1.5)
             let cap = Envelope(lo: Vector(left, capBottom, front), hi: Vector(right, layout.height, back))
-            XCTAssertEqual(boxes(built, .accessibleSection, .accessibleTop), [cap], "\(shape) cap spans the full depth")
-            XCTAssertEqual(boxes(built, .accessibleSection, .frame), [], "\(shape) has no body behind the knee")
+            let body = Envelope(lo: Vector(left, 0, kneeBack), hi: Vector(right, capBottom, back))
+            assertSameBoxes(boxes(built, .accessibleSection, .accessibleTop), [cap], "\(shape) cap spans the full depth")
+            assertSameBoxes(boxes(built, .accessibleSection, .frame), [body], "\(shape) body is exact at the origin")
             XCTAssertEqual(kneeVoidFailures(built, variant), [], "\(shape)")
             XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
             let placements = shape == .straight ? straightPlacements : lShapedPlacements
             try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "accessibleTop", expected: [cap], "\(shape) cap")
-            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "frame", expected: [], "\(shape) body")
+            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "frame", expected: [], "\(shape) body collapses")
+            for placement in placements {
+                let survivors = try parts(variant, x: placement.x, z: placement.z)
+                let generated = try generatedMeshes(variant, x: placement.x, z: placement.z)
+                XCTAssertEqual(generated.count, survivors.count, "\(shape) at \(placement)")
+                XCTAssertEqual(closedOutwardFailures(generated), [], "\(shape) at \(placement)")
+            }
         }
     }
 

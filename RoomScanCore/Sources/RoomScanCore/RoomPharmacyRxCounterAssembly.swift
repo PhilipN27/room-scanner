@@ -9,6 +9,12 @@ import Foundation
 /// thick and no thicker than the gap above the knee, or a top behind the knee volume when no gap remains above it. The knee
 /// and approach volumes hold no part of the counter. No two panels share volume, and the under-counter
 /// storage opens to the pharmacy side at the back of its run: the return leg for an L, otherwise the first run.
+///
+/// Each step follows its authored operands. A section start above zero emits a left run, a knee height below the section
+/// height leaves a cap, and a knee depth shallower than the counter leaves a body behind the knee. A positive storage depth
+/// emits its bin at its authored coordinates. Only the calculated right remainder takes the residue bound. A box whose
+/// coordinates round to no extent emits nothing here, and the fixture placement drops a part whose solid collapses at
+/// its placement center.
 enum RoomPharmacyRxCounterAssembly {
     private static let topThickness = pharmacyInches(1.5)
     private static let panel = pharmacyInches(0.75)
@@ -25,8 +31,8 @@ enum RoomPharmacyRxCounterAssembly {
         // The main run reaches the far end in both shapes, so the corner square belongs to the run and the return
         // leg stands behind it, matching the clearance body.
         let mainEnd = half
-        // The same remainders validation checks. A side whose remainder is roundoff emits no run.
-        let sides = RoomPharmacyRxResidue.sideRemainders(
+        // The same tests validation applies, so each run emitted here is one that validation accepted.
+        let rightRemainder = RoomPharmacyRxResidue.rightRemainder(
             runLengthMeters: counter.runLengthMeters,
             sectionStartMeters: section.startMeters,
             sectionWidthMeters: section.widthMeters
@@ -34,10 +40,10 @@ enum RoomPharmacyRxCounterAssembly {
 
         // Transaction runs on each side of the section, then the L return leg behind the far end of the run.
         var runs: [(x: (Double, Double), z: (Double, Double))] = []
-        if RoomPharmacyRxResidue.isPositive(sides.right) {
+        if RoomPharmacyRxResidue.isPositive(rightRemainder) {
             runs.append((x: (right, mainEnd), z: (front, back)))
         }
-        if RoomPharmacyRxResidue.isPositive(sides.left) {
+        if RoomPharmacyRxResidue.leftRunIsEmitted(runLengthMeters: counter.runLengthMeters, sectionStartMeters: section.startMeters) {
             runs.append((x: (-half, left), z: (front, back)))
         }
         if let returnLength = counter.returnLengthMeters {
@@ -49,14 +55,12 @@ enum RoomPharmacyRxCounterAssembly {
         for (index, run) in runs.enumerated() {
             try addTransactionRun(x: run.x, z: run.z, counter: counter, carriesStorage: index == storageRun, to: &builder)
         }
-        try addAccessibleSection(section, x: (left, right), front: front, back: back, to: &builder)
+        try addAccessibleSection(section, depth: depth, x: (left, right), front: front, back: back, to: &builder)
     }
 
     /// A transaction run at the 42-inch level. The end panels take the full depth, and the front and rear panels fill
     /// only the interior between them, so no two panels overlap. The storage run carries the storage bin and its privacy
     /// divider. Its rear panel is a header only, so the bin's rear face is an open retrieval opening to the pharmacy side.
-    /// This holds for every run width and storage depth in the accepted domain. A storage depth at roundoff scale emits
-    /// no bin, because a bin that thin would collapse when placed.
     private static func addTransactionRun(
         x: (Double, Double),
         z: (Double, Double),
@@ -70,27 +74,27 @@ enum RoomPharmacyRxCounterAssembly {
         // End panels take at most a quarter of the run, so a one-inch remainder keeps a clear interior for storage.
         let endPanel = min(panel, width / 4)
         let interior = (x.0 + endPanel, x.1 - endPanel)
-        try builder.box(.transactionTop, .counterTop, x: x, y: (bodyTop, level), z: z)
-        try builder.box(.transactionTop, .frame, x: (x.0, x.0 + endPanel), y: (0, bodyTop), z: z)
-        try builder.box(.transactionTop, .frame, x: (x.1 - endPanel, x.1), y: (0, bodyTop), z: z)
-        try builder.box(.transactionTop, .frame, x: interior, y: (0, bodyTop), z: (z.0, z.0 + panel))
+        try addBox(&builder, .transactionTop, .counterTop, x: x, y: (bodyTop, level), z: z)
+        try addBox(&builder, .transactionTop, .frame, x: (x.0, x.0 + endPanel), y: (0, bodyTop), z: z)
+        try addBox(&builder, .transactionTop, .frame, x: (x.1 - endPanel, x.1), y: (0, bodyTop), z: z)
+        try addBox(&builder, .transactionTop, .frame, x: interior, y: (0, bodyTop), z: (z.0, z.0 + panel))
         guard carriesStorage else {
-            try builder.box(.transactionTop, .frame, x: interior, y: (0, bodyTop), z: (z.1 - panel, z.1))
+            try addBox(&builder, .transactionTop, .frame, x: interior, y: (0, bodyTop), z: (z.1 - panel, z.1))
             return
         }
         // The header closes the top of the rear opening. The bin runs from its knee-side face back to the rear face,
         // so the rear face is the retrieval opening, and the bin stays above the open base.
-        try builder.box(.transactionTop, .frame, x: interior, y: (bodyTop - panel, bodyTop), z: (z.1 - panel, z.1))
-        if RoomPharmacyRxResidue.isPositive(counter.storageDepthMeters) {
-            try builder.box(
-                .underCounterStorage,
-                .interior,
-                x: interior,
-                y: (2 * panel, bodyTop - panel),
-                z: (z.1 - counter.storageDepthMeters, z.1)
-            )
-        }
-        try builder.box(
+        try addBox(&builder, .transactionTop, .frame, x: interior, y: (bodyTop - panel, bodyTop), z: (z.1 - panel, z.1))
+        try addBox(
+            &builder,
+            .underCounterStorage,
+            .interior,
+            x: interior,
+            y: (2 * panel, bodyTop - panel),
+            z: (z.1 - counter.storageDepthMeters, z.1)
+        )
+        try addBox(
+            &builder,
             .privacyDivider,
             .glass,
             x: x,
@@ -104,9 +108,9 @@ enum RoomPharmacyRxCounterAssembly {
     /// thick (one inch above a 34/33 knee). When the knee runs the full depth, no body fits behind it, so the cap has
     /// no body and joins the step by side contact with the adjacent transaction run. When no gap remains above the knee,
     /// no cap fits, so the top stands behind the knee volume and the knee void stays open to the top.
-    /// A gap or depth at roundoff scale emits nothing, so no sliver cap or top reaches placement.
     private static func addAccessibleSection(
         _ section: RoomPharmacyAccessibleSection,
+        depth: Double,
         x: (Double, Double),
         front: Double,
         back: Double,
@@ -115,18 +119,32 @@ enum RoomPharmacyRxCounterAssembly {
         let height = section.heightMeters
         let knee = section.kneeClearanceHeightMeters
         let kneeBack = front + section.kneeClearanceDepthMeters
-        let gap = height - knee
-        if RoomPharmacyRxResidue.isPositive(gap) {
-            let capBottom = height - min(topThickness, gap)
-            // A body behind a full-depth knee would have zero depth, so it is omitted.
-            if RoomPharmacyRxResidue.isPositive(back - kneeBack) {
-                try builder.box(.accessibleSection, .frame, x: x, y: (0, capBottom), z: (kneeBack, back))
+        // Both comparisons read authored operands, so neither takes the residue bound.
+        let hasBehindKnee = section.kneeClearanceDepthMeters < depth
+        if height > knee {
+            let capBottom = height - min(topThickness, height - knee)
+            if hasBehindKnee {
+                try addBox(&builder, .accessibleSection, .frame, x: x, y: (0, capBottom), z: (kneeBack, back))
             }
-            try builder.box(.accessibleSection, .accessibleTop, x: x, y: (capBottom, height), z: (front, back))
-        } else if RoomPharmacyRxResidue.isPositive(back - kneeBack) {
+            try addBox(&builder, .accessibleSection, .accessibleTop, x: x, y: (capBottom, height), z: (front, back))
+        } else if hasBehindKnee {
             let bodyTop = height - topThickness
-            try builder.box(.accessibleSection, .frame, x: x, y: (0, bodyTop), z: (kneeBack, back))
-            try builder.box(.accessibleSection, .accessibleTop, x: x, y: (bodyTop, height), z: (kneeBack, back))
+            try addBox(&builder, .accessibleSection, .frame, x: x, y: (0, bodyTop), z: (kneeBack, back))
+            try addBox(&builder, .accessibleSection, .accessibleTop, x: x, y: (bodyTop, height), z: (kneeBack, back))
         }
+    }
+
+    /// Adds one box at its authored coordinates. A box whose coordinates round to no extent emits nothing, because no
+    /// solid of that size can exist at them.
+    private static func addBox(
+        _ builder: inout RoomPharmacyPartBuilder,
+        _ component: RoomPharmacySignatureComponent,
+        _ slot: RoomPharmacyMaterialSlot,
+        x: (Double, Double),
+        y: (Double, Double),
+        z: (Double, Double)
+    ) throws {
+        guard x.1 > x.0, y.1 > y.0, z.1 > z.0 else { return }
+        try builder.box(component, slot, x: x, y: y, z: z)
     }
 }

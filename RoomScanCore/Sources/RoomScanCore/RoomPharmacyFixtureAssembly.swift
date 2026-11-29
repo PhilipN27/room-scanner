@@ -39,7 +39,12 @@ public enum RoomPharmacyFixtureAssembly {
         let local = try localParts(for: fixture)
         let prefix = fixture.id.rawValue
         do {
-            return try local.map { try place($0, prefix: prefix, fixture: fixture) }
+            let placed = try local.map { try place($0, prefix: prefix, fixture: fixture) }
+            guard fixture.fixtureID == .rxCounter else { return placed }
+            // Adding the placement center can round an authored extent of one ulp or less to zero. A counter part whose
+            // placed solid collapses has no volume at this placement, so it is omitted here. Every other part keeps its
+            // exact coordinates, and every other fixture keeps the generator's rule unchanged.
+            return placed.filter { RoomNeutralMeshValidator.closedSolidReport($0.mesh).degenerateTriangleCount == 0 }
         } catch let error as RoomNeutralMeshError {
             throw RoomPharmacyAssemblyError.mesh(error)
         }
