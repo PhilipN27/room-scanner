@@ -9576,3 +9576,54 @@ Repository state: HEAD `910b8b0`, tracked tree clean, and the four approved user
 - A later run needs important-use capacity at or above 39.2 GB for the whole length of each check, or a new approval at another level. Deleting files or caches was not authorized, so this entry does not rely on that.
 - `Docs/AGENTS.md` asks for both checks after verifier-facing doc changes. The scaffold verifier's Phase 7 document contract reads this file for a fixed string, so this append may count as verifier-facing. The checks could not run to confirm it. The edit only appends text. A text search still finds the contract string `Phase 7 release/accessibility/CI checkpoint`.
 - Not run, and outside this approval: the unsigned iOS build, the iPhone and iPad Simulator schemes, and the Swift test lanes.
+
+## 2026-11-29, ArchViz Milestone 2 round-9 direct structural checks under the 38.1 GB approval (`m2-r9-wall-act-exact-topology-closure`, not run, partial)
+
+Status: partial. Neither structural check ran. Important-use capacity stayed below the approved 38.1 GB floor in all sixteen readings taken over a bounded one-hour window. The structural gate for this feature stays open, so the feature is not closed. The Core, B02, and B07 evidence in the entries above is unchanged. This entry only appends text. No earlier line changed.
+
+Authorization: the direct one-time approval recorded in the mission `AGENTS.md` on 2026-11-29, at 38.1 GB important-use (38,100,000,000 B), for only `python3 -B Scripts/verify_xcode_scaffold.py` and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`. Builds, xcodebuild, Swift and UI tests, app installs, and file or cache deletions are excluded. The 40 GB rule applies to all other work. The 10 GiB raw floor is unchanged. No sampler and no new gate tooling were used. Times are UTC.
+
+Repository state: HEAD `9461243`, tracked tree clean. The four approved user inputs stayed untracked and unchanged before and after this entry. SHA-256:
+
+- `Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md` `a651d7add9a1add25dca0ac9645d3ba802142ee82c34a21acad216952b9c243a`
+- `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md` `31428461b0051a3ed8e13ead5db6f6a5b599bcdc8587c7b62a2d425174c7c531`
+- `Scripts/test_verify_agent_guides.py` `a0f210dddafd1541ba6ff7e6d1ef89afe876776865f21eac864ff956ba874fe4`
+- `Scripts/verify_agent_guides.py` `bde3730c05b3aab7f4de2e2b8d0b3368dce8b29f98f54b572c95e5e7367cbec9`
+
+### Gate readings
+
+Each reading was one direct query, roughly every four minutes, from 03:54:35Z to 04:54:16Z. Important use used the same query as the earlier gate (`NSURLVolumeAvailableCapacityForImportantUsageKey`). Raw free used `df -k /`. Evidence: `room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/native/structural-direct-38p1gb-2026-11-29/gate-readings.txt`.
+
+| Reading (UTC) | Important use (bytes) | Raw free (bytes) | At 38.1 GB? |
+| --- | ---: | ---: | --- |
+| 03:54:35Z | 37,552,296,000 | 24,355,610,624 | no |
+| 03:58:44Z | 37,552,410,688 | 24,355,725,312 | no |
+| 04:02:09Z | 37,547,106,368 | 24,350,420,992 | no |
+| 04:05:36Z | 37,545,697,344 | 24,349,011,968 | no |
+| 04:09:25Z | 37,555,933,248 | 24,359,247,872 | no |
+| 04:13:11Z | 37,549,760,576 | 24,353,075,200 | no |
+| 04:17:17Z | 37,461,422,144 | 24,264,736,768 | no |
+| 04:21:24Z | 37,407,567,936 | 24,210,882,560 | no |
+| 04:25:31Z | 37,561,745,472 | 26,635,829,248 | no |
+| 04:29:38Z | 37,567,819,840 | 26,641,903,616 | no |
+| 04:33:44Z | 37,563,482,176 | 26,637,565,952 | no |
+| 04:37:54Z | 37,559,906,368 | 26,633,990,144 | no |
+| 04:42:00Z | 37,559,074,880 | 26,633,158,656 | no |
+| 04:46:05Z | 37,556,166,720 | 26,630,250,496 | no |
+| 04:50:12Z | 37,554,466,880 | 26,628,550,656 | no |
+| 04:54:16Z | 37,552,570,432 | 26,626,654,208 | no |
+
+Important use never reached 38,100,000,000 B. The closest reading, 37,567,819,840 B at 04:29:38Z, was 532,180,160 B short. Raw free stayed above the 10 GiB floor in every reading.
+
+### Commands and results
+
+- `python3 -B Scripts/verify_xcode_scaffold.py`: not run. The gate was not met, so there is no exit code or output.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: not run, for the same reason.
+- Not run, outside this approval: builds, xcodebuild, Swift and UI tests, app installs, the Simulator lanes, and the scrutiny and user-testing validators.
+
+### Limitations and next steps
+
+- Neither structural check has a result, so the structural status stays not passed. The full Core suite (1608 tests) and the B02 and B07 campaigns in the 2026-11-28 entries are unchanged.
+- The one-hour window was a judgment call. No check started, so no readings exist from inside any command's run.
+- A later run needs a fresh important-use reading of at least 38.1 GB taken directly before each command, or a new approval at another level. No file or cache was deleted to create capacity, because that was not authorized.
+- The scaffold verifier's Phase 7 document contract reads this file for a fixed string, and this append may count as verifier-facing. The verifier did not run, so it has not confirmed this. A text search still finds `Phase 7 release/accessibility/CI checkpoint`.
