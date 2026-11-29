@@ -9627,3 +9627,38 @@ Important use never reached 38,100,000,000 B. The closest reading, 37,567,819,84
 - The one-hour window was a judgment call. No check started, so no readings exist from inside any command's run.
 - A later run needs a fresh important-use reading of at least 38.1 GB taken directly before each command, or a new approval at another level. No file or cache was deleted to create capacity, because that was not authorized.
 - The scaffold verifier's Phase 7 document contract reads this file for a fixed string, and this append may count as verifier-facing. The verifier did not run, so it has not confirmed this. A text search still finds `Phase 7 release/accessibility/CI checkpoint`.
+
+## 2026-11-29, ArchViz Milestone 2 round-9 structural checks under the no-floor approval (`m2-r9-wall-act-exact-topology-closure`, passed)
+
+Status: passed. Both approved structural checks ran once each from the repository root on the tree at `d73d343`, and both exited 0. This closes the structural gate that the 2026-11-28 checkpoint and the earlier 2026-11-29 entries left open. The Core, B02, and B07 evidence above is unchanged. This entry only appends text.
+
+Authorization: the controlling direct approval recorded in the mission `AGENTS.md` after the 38.1 GB attempt started neither command. It allows one run of each of `python3 -B Scripts/verify_xcode_scaffold.py` and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`, with no important-use capacity floor. No capacity reading was taken or used as a gate, and no sampler or gate tooling was used. Builds, xcodebuild, Swift and UI tests, app installs, and file or cache deletions were excluded. This session started none of them and deleted nothing. The 40 GB rule applies to all other work. Times are UTC.
+
+Environment: macOS 25.3.0 (darwin), repository `/Users/philipnora/room-scanner/room-scanner-archviz-mission` on `feat/pharmacy-archviz-studio`.
+
+Repository state: HEAD `d73d343` before and after the runs, and `910b8b0` is an ancestor. The tracked tree was clean before the runs. Afterward, `git status` lists only the four approved untracked inputs, and `git diff --stat` is empty. Their SHA-256 values match the 38.1 GB entry and did not change:
+
+- `Docs/superpowers/plans/2026-11-12-pharmacy-archviz-studio-mission-plan.md` `a651d7add9a1add25dca0ac9645d3ba802142ee82c34a21acad216952b9c243a`
+- `Docs/superpowers/specs/2026-11-12-pharmacy-archviz-studio-design.md` `31428461b0051a3ed8e13ead5db6f6a5b599bcdc8587c7b62a2d425174c7c531`
+- `Scripts/test_verify_agent_guides.py` `a0f210dddafd1541ba6ff7e6d1ef89afe876776865f21eac864ff956ba874fe4`
+- `Scripts/verify_agent_guides.py` `bde3730c05b3aab7f4de2e2b8d0b3368dce8b29f98f54b572c95e5e7367cbec9`
+
+### Commands and results
+
+- `python3 -B Scripts/verify_xcode_scaffold.py`: ran once. Started 2026-11-29T05:29:02Z, ended 05:33:42Z, exit 0. Output: `static structure passed`, followed by an evidence-limitation line that says the run covered static host checks only, with no Xcode build, Swift tests, or Simulator work.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: ran once. Started 05:33:42Z, ended 05:35:10Z, exit 0. Output: `Ran 196 tests in 87.818s` and `OK`. The log has no `FAIL:`, `ERROR:`, skip, or traceback lines. It also prints messages from failure-path controls, such as `controlled child failed with exit 7`, and the run reports no failures.
+
+Artifacts: `room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/native/structural-no-floor-direct-2026-11-29/`, with these SHA-256 digests:
+
+- `verify_xcode_scaffold.log` `d158a487710f46f6d70f53f12079a3bcd0d03a371be60ccfe2c1691091e6af60`
+- `verify_xcode_scaffold.meta` `5428464fe3a4347cdf8ac7bf6b55ee8906ce7ab41bc3450bcdb36d415e4b9c46`
+- `unittest_discover.log` `15e57b93b26adcaa1cbc3737c46cb90b65348547e1d9a0f1bec6d21969e271f8`
+- `unittest_discover.meta` `cd84a3ca82937ecc1e4a769afe4cf1b10e1d382e3ade6f82f8a38bc1a77760bd`
+
+Evidence tier: static and Python-verifier evidence only. This is not compiled-app, Simulator, device, or live-provider evidence.
+
+### Limitations and next steps
+
+- Both checks ran on `d73d343`. This reconciliation commit changes only this ledger file, and the approval did not allow a rerun. The scaffold's Phase 7 contract string, `Phase 7 release/accessibility/CI checkpoint`, remains in this file after the append.
+- Earlier attempts, recorded here and in the readiness worklog, produced no result for either command.
+- Not run, outside this approval: the unsigned iOS build, the iPhone and iPad Simulator schemes, the Swift test lanes, and the scrutiny and user-testing validators. The full Core suite (1608 tests, 0 failures) passed earlier on the final bytes, as recorded in the 2026-11-28 entries.
