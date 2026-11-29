@@ -9542,3 +9542,37 @@ Full Core on the final bytes, with no code change after the campaign:
 - The B02 final lanes ran from 18:00:04Z to 18:01:08Z (`native/campaign-b02-final-stdout.log`, `native/logs/b02-final-*.log`). They logged 39.11 to 39.19 GB. The gate section above says "at about 17:00Z", which is wrong. The B07 campaign ended at 18:00:04Z, so the two campaigns did not overlap.
 - The B02 lattice was last written at 18:01:03Z, and the B07 ACT files at 17:59:28Z or earlier. Both were written before the full Core run started at 18:01:48Z, so the Core suite ran on the committed bytes.
 - The scaffold and Python unittest checks were not run. The standing 40 GB gate read 39,587,917,888 B at 18:42:09Z (`native/structural-attempt-3-precheck.log`). This correction changes no count and no status.
+
+## 2026-11-29, ArchViz Milestone 2 round-9 structural checks under the 2026-11-28 approval (`m2-r9-wall-act-exact-topology-closure`, partial)
+
+Status: partial. Neither structural check ran under the approval. Important-use capacity never reached the approved 39.2 GB level in a window that could hold a check, so the structural gate for this feature stays open and the feature is not closed. The Core, B02, and B07 evidence in the entries above is unchanged. This entry only appends text. No earlier line changed.
+
+Authorization: the one-time approval recorded in the mission `AGENTS.md` on 2026-11-28, at about 39.2 GB important-use, for only `python3 -B Scripts/verify_xcode_scaffold.py` and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`. Builds, xcodebuild, Swift and UI tests, app installs, and file or cache deletions are excluded. The 40 GB rule applies to all other work. The 10 GiB raw floor is unchanged. Times are UTC.
+
+Repository state: HEAD `910b8b0`, tracked tree clean, and the four approved user inputs untracked and unchanged. Run 4 recorded the same HEAD and the same four input hashes before and after its run.
+
+### Gate runs, in order
+
+- Run 1: driver `native/structural_checks_approved_39gb.py`, gate 39.0 GB (39,000,000,000 B), output `native/structural-approved-39gb/`. The gate passed at 22:47:42Z at 41,583,951,936 B. The scaffold attempt stopped at 22:48:14Z when a reading fell to 38,464,774,208 B. Its aborted log `scaffold-aborted-1.log` is empty. The unittest check never started. The run was then cancelled and wrote no summary.
+- Run 2: driver `native/structural_checks_approved_39gb_run2.py`, gate 39.0 GB, output `native/structural-approved-39gb-run2/`. No gate passed. Readings from 22:52:06Z to 23:09:12Z ranged from 38.168 to 38.458 GB. I stopped it at 23:09Z while it waited, before any check started, because the 39.0 GB floor is below the approved level. It wrote no summary.
+- Run 3: driver `native/structural_checks_approved_392gb_run3.py`, gate 39.2 GB (39,200,000,000 B), output `native/structural-approved-392gb-run3/`. The driver ended at 23:40:05Z with `disk gate failed at scaffold attempt 1`. That was a driver defect, not a capacity result: each gate wait was capped at 1800 s, and the cap ended the whole run. No check started. Readings from 23:09:51Z to 23:40:02Z ranged from 37.736 to 38.242 GB.
+- Run 4: driver `native/structural_checks_approved_392gb_run4.py`, gate 39.2 GB, driver deadline 3600 s, output `native/structural-approved-392gb-run4/`. Each gate wait ran to the deadline. The driver ended at 00:41:06Z with `disk gate failed at scaffold attempt 1` and exit code 1. No check started: `runs` is empty, and no attempt was accepted or aborted.
+
+### Capacity evidence
+
+- Runs 1 to 4 wrote 416 sampler readings from 22:20:44Z to 00:40:54Z, one every 20 s. One reading reached 39.2 GB: 42,606,575,680 B at 22:47:54Z, inside run 1's scaffold attempt. That attempt ended at 38,464,774,208 B at 22:48:14Z.
+- Run 4 alone: 180 readings from 23:40:53Z to 00:40:54Z. Minimum important-use 37,683,531,840 B, maximum 38.134 GB, minimum raw 26,233,753,600 B. No unreadable reading. None at or above 39.2 GB. The gate recorded 240 readings in run 4.
+- From 22:52Z to 00:41Z, important-use capacity stayed between 37.68 and 38.46 GB, and no reading reached 39.2 GB. Raw availability stayed above the 10 GiB floor (minimum 23.168 GB in run 1, 26.234 GB in run 4).
+
+### Commands and results
+
+- `python3 -B Scripts/verify_xcode_scaffold.py`: not run. No check started under the approval, so there is no exit code or output for this checkpoint.
+- `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`: not run, for the same reason.
+- Structural checks: not passed, unchanged from the 2026-11-28 entries.
+
+### Limitations and next steps
+
+- Neither structural check has a result under this approval, so the structural status stays not passed.
+- A later run needs important-use capacity at or above 39.2 GB for the whole length of each check, or a new approval at another level. Deleting files or caches was not authorized, so this entry does not rely on that.
+- `Docs/AGENTS.md` asks for both checks after verifier-facing doc changes. The scaffold verifier's Phase 7 document contract reads this file for a fixed string, so this append may count as verifier-facing. The checks could not run to confirm it. The edit only appends text. A text search still finds the contract string `Phase 7 release/accessibility/CI checkpoint`.
+- Not run, and outside this approval: the unsigned iOS build, the iPhone and iPad Simulator schemes, and the Swift test lanes.
