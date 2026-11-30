@@ -409,7 +409,7 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         }
     }
 
-    func testEqualHeightKneeOneRepresentableStepShallowOfFullDepthKeepsItsTopAndBodyExactAndOmitsThemWhereTheyCollapse() throws {
+    func testEqualHeightKneeOneRepresentableStepShallowOfFullDepthKeepsItsTopAndBodyAtEveryPlacement() throws {
         for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
             var layout = try catalogLayout(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
             layout.run = try inches(shape == .straight ? 96 : 120)
@@ -425,26 +425,22 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
             let left = layout.start - half
             let right = left + layout.width
             let bodyTop = try layout.height - inches(1.5)
-            // The top and the body behind the knee are one ulp deep. Both are exact at the origin. Their faces round
-            // together at every placement, so each placement omits them.
+            // The top and the body behind the knee are one ulp deep. Both are exact at the origin. At each placement
+            // their faces would round together, so the rear oracle requires the minimal rearward realization.
             let top = Envelope(lo: Vector(left, bodyTop, kneeBack), hi: Vector(right, layout.height, back))
             let body = Envelope(lo: Vector(left, 0, kneeBack), hi: Vector(right, bodyTop, back))
             assertSameBoxes(boxes(built, .accessibleSection, .accessibleTop), [top], "\(shape) top at the origin")
             assertSameBoxes(boxes(built, .accessibleSection, .frame), [body], "\(shape) body at the origin")
             XCTAssertEqual(kneeVoidFailures(built, variant), [], "\(shape)")
             XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
-            let placements = shape == .straight ? straightPlacements : lShapedPlacements
-            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "accessibleTop", expected: [], "\(shape) top")
-            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "frame", expected: [], "\(shape) body")
-            for placement in placements {
-                let survivors = try parts(variant, x: placement.x, z: placement.z)
-                let generated = try generatedMeshes(variant, x: placement.x, z: placement.z)
-                XCTAssertEqual(generated.count, survivors.count, "\(shape) at \(placement)")
-                XCTAssertEqual(closedOutwardFailures(generated), [], "\(shape) at \(placement)")
+            let placements = try (shape == .straight ? straightPlacements : lShapedPlacements)
+                .map { (x: try inches($0.x), z: try inches($0.z)) }
+            let realized = try RoomPharmacyRxRearOracle.assertRealRear(variant, at: placements, rearCount: 2)
+            for (placement, faces) in zip(placements, realized) {
+                XCTAssertTrue(faces.allSatisfy { $0.rearSteps == 1 }, "\(shape) widens by one step at \(placement)")
             }
         }
     }
-
     func testFullDepthKneeOneRepresentableStepBelowTheSectionHeightKeepsItsCapWithNoBodyAtEveryPlacement() throws {
         for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
             var layout = try catalogLayout(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
@@ -556,10 +552,10 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
         }
     }
 
-    func testLowerKneeOneRepresentableStepShallowOfFullDepthKeepsTheCapAndOmitsTheBodyWhereItCollapses() throws {
+    func testLowerKneeOneRepresentableStepShallowOfFullDepthKeepsTheCapAndItsBodyAtEveryPlacement() throws {
         // The knee is one representable step shallower than the counter, so the body behind it is one ulp deep. It is exact
-        // at the origin, but its faces round together at every placement, so each placement omits it. The cap spans the
-        // whole section depth above the knee void at every placement.
+        // at the origin, and the rear oracle requires it at every placement. The cap spans the whole section depth above
+        // the knee void at every placement.
         for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
             var layout = try catalogLayout(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
             layout.run = try inches(shape == .straight ? 96 : 120)
@@ -582,16 +578,13 @@ final class RoomPharmacyRxResidueTests: XCTestCase {
             XCTAssertEqual(closedOutwardFailures(built.map(\.mesh)), [], "\(shape)")
             let placements = shape == .straight ? straightPlacements : lShapedPlacements
             try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "accessibleTop", expected: [cap], "\(shape) cap")
-            try assertGeneratedBoxes(variant, at: placements, component: "accessibleSection", slot: "frame", expected: [], "\(shape) body collapses")
-            for placement in placements {
-                let survivors = try parts(variant, x: placement.x, z: placement.z)
-                let generated = try generatedMeshes(variant, x: placement.x, z: placement.z)
-                XCTAssertEqual(generated.count, survivors.count, "\(shape) at \(placement)")
-                XCTAssertEqual(closedOutwardFailures(generated), [], "\(shape) at \(placement)")
+            let centers = try placements.map { (x: try inches($0.x), z: try inches($0.z)) }
+            let realized = try RoomPharmacyRxRearOracle.assertRealRear(variant, at: centers, rearCount: 1)
+            for (placement, faces) in zip(placements, realized) {
+                XCTAssertTrue(faces.allSatisfy { $0.rearSteps == 1 }, "\(shape) widens by one step at \(placement)")
             }
         }
     }
-
     // MARK: Overhang
 
     func testSectionOverhangWithinToleranceIsAcceptedWithItsDeclaredExtentAndNoRightRun() throws {

@@ -40,11 +40,17 @@ public enum RoomPharmacyFixtureAssembly {
         let prefix = fixture.id.rawValue
         do {
             let placed = try local.map { try place($0, prefix: prefix, fixture: fixture) }
-            guard fixture.fixtureID == .rxCounter else { return placed }
-            // Adding the placement center can round an authored extent of one ulp or less to zero. A counter part whose
-            // placed solid collapses has no volume at this placement, so it is omitted here. Every other part keeps its
-            // exact coordinates, and every other fixture keeps the generator's rule unchanged.
-            return placed.filter { RoomNeutralMeshValidator.closedSolidReport($0.mesh).degenerateTriangleCount == 0 }
+            guard fixture.fixtureID == .rxCounter, case let .rxCounter(counter) = fixture.variant else { return placed }
+            let realized = try RoomPharmacyRxRearRealization.realize(
+                local: local,
+                placed: placed,
+                counter: counter,
+                placement: fixture.placement
+            )
+            // Adding the placement center can round an authored extent of one ulp or less to zero. The body and top behind
+            // the knee are realized above so they stay distinct. Any other counter part whose placed solid collapses has no
+            // volume at this placement, so it is omitted here. Every other fixture keeps the generator's rule unchanged.
+            return realized.filter { RoomNeutralMeshValidator.closedSolidReport($0.mesh).degenerateTriangleCount == 0 }
         } catch let error as RoomNeutralMeshError {
             throw RoomPharmacyAssemblyError.mesh(error)
         }

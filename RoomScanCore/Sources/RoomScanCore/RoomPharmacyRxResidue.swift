@@ -9,7 +9,8 @@ import Foundation
 /// assembly both read these tests, so they accept and emit the same runs. This is not the 1e-9 geometry tolerance.
 ///
 /// Authored values do not use the bound. A positive section start is a real left run, and a positive storage depth is a
-/// real bin. Each emits at its exact coordinates unless rounding leaves it no extent.
+/// real bin. Validation and assembly test them with `> 0`, and each emits at its exact coordinates unless rounding leaves
+/// it no extent.
 enum RoomPharmacyRxResidue {
     /// Calculated extents above this many meters are real geometry. Calculated extents at or below it are roundoff.
     static let boundMeters: Double = 1e-12
@@ -26,12 +27,5 @@ enum RoomPharmacyRxResidue {
         sectionWidthMeters: Double
     ) -> Double {
         runLengthMeters - (sectionStartMeters + sectionWidthMeters)
-    }
-
-    /// True when a positive authored start emits a left run. The run spans from the counter's left end to the section
-    /// start, so the start must move that near end in the computed coordinates. A start too small to do so emits nothing.
-    static func leftRunIsEmitted(runLengthMeters: Double, sectionStartMeters: Double) -> Bool {
-        let half = runLengthMeters / 2
-        return sectionStartMeters > 0 && sectionStartMeters - half > -half
     }
 }

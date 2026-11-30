@@ -4,9 +4,9 @@ import XCTest
 
 /// Authored Rx counter extents that stay real at the supported placements (VAL-MESH-010, VAL-MESH-015, round-9 B11).
 /// The authored values are sub-nanometre starts and storage depths, a full-depth knee one representable step below the
-/// section height, and an equal-height knee one representable step shallower than a 0.625 m depth. Expected placed boxes
-/// use the one addition that fixture placement performs, so every comparison is exact. A part whose placed solid
-/// collapses is omitted at that placement. Every other part keeps its exact coordinates.
+/// section height, and knees one representable step shallower than a 0.625 m depth. Expected placed boxes use the one
+/// addition that fixture placement performs, so every comparison is exact. The body and top behind the knee are checked
+/// by `RoomPharmacyRxRearOracle`, which compares their depth faces with the exact knee back and rear bound.
 final class RoomPharmacyRxAuthoredExtentTests: XCTestCase {
     private typealias O = RoomPharmacyRetrievalOracle
     private typealias Support = RoomPharmacyAssemblyTestSupport
@@ -297,46 +297,117 @@ final class RoomPharmacyRxAuthoredExtentTests: XCTestCase {
         }
     }
 
-    func testEqualHeightKneeOneStepShallowOfAMeterDepthKeepsItsTopAndBodyWhereTheirFacesStayDistinct() throws {
-        var layout = try Layout.catalog()
-        layout.depth = 0.625
-        layout.knee = layout.height
-        layout.kneeDepth = layout.depth.nextDown
-        layout.storage = try inch(1e-8)
-        let variant = layout.variant
-        let half = layout.run / 2
-        let front = -layout.depth / 2
-        let back = layout.depth / 2
-        let kneeBack = front + layout.kneeDepth
-        let left = layout.start - half
-        let right = left + layout.width
-        let bodyTop = try layout.height - inch(1.5)
-        let top = Envelope(lo: Vector(left, bodyTop, kneeBack), hi: Vector(right, layout.height, back))
-        let body = Envelope(lo: Vector(left, 0, kneeBack), hi: Vector(right, bodyTop, back))
-        let local = try parts(variant, at: origin)
-        assertSameBoxes(boxes(local, .accessibleSection, .accessibleTop), [top], "the remaining top is built at the origin")
-        assertSameBoxes(boxes(local, .accessibleSection, .frame), [body], "the body under it is built at the origin")
-        XCTAssertEqual(kneeVoidFailures(local, variant, at: origin), [], "the knee void stays open at the origin")
-        XCTAssertEqual(closedOutwardFailures(local.map(\.mesh)), [], "closed solids at the origin")
+    func testEqualHeightKneeOneStepShallowOfAMeterDepthKeepsItsTopAndBodyAtEveryPlacement() throws {
+        for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
+            var layout = try Layout.catalog(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
+            layout.run = try inch(shape == .straight ? 96 : 120)
+            layout.depth = 0.625
+            layout.knee = layout.height
+            layout.kneeDepth = layout.depth.nextDown
+            layout.storage = try inch(1e-8)
+            let variant = layout.variant
+            let half = layout.run / 2
+            let front = -layout.depth / 2
+            let back = layout.depth / 2
+            let kneeBack = front + layout.kneeDepth
+            let left = layout.start - half
+            let right = left + layout.width
+            let bodyTop = try layout.height - inch(1.5)
+            let top = Envelope(lo: Vector(left, bodyTop, kneeBack), hi: Vector(right, layout.height, back))
+            let body = Envelope(lo: Vector(left, 0, kneeBack), hi: Vector(right, bodyTop, back))
+            let local = try parts(variant, at: origin)
+            assertSameBoxes(boxes(local, .accessibleSection, .accessibleTop), [top], "\(shape) remaining top at the origin")
+            assertSameBoxes(boxes(local, .accessibleSection, .frame), [body], "\(shape) body under it at the origin")
+            XCTAssertEqual(kneeVoidFailures(local, variant, at: origin), [], "\(shape) knee void at the origin")
+            XCTAssertEqual(closedOutwardFailures(local.map(\.mesh)), [], "\(shape) closed solids at the origin")
 
-        // The top and body are one representable step deep. Their faces round together at three existing placements, so
-        // those placements omit both. The faces stay distinct at (72, 72) and at the meter center of the witness.
-        let real = try [witnessCenter] + centers([(72, 72)])
-        for center in real {
-            let placedParts = try parts(variant, at: center)
-            assertSameBoxes(boxes(placedParts, .accessibleSection, .accessibleTop), [placed(top, at: center)], "top at \(center)")
-            assertSameBoxes(boxes(placedParts, .accessibleSection, .frame), [placed(body, at: center)], "body at \(center)")
-            XCTAssertEqual(kneeVoidFailures(placedParts, variant, at: center), [], "knee void at \(center)")
-            XCTAssertEqual(closedOutwardFailures(try generated(variant, at: center)), [], "closed solids at \(center)")
-        }
-        for center in try centers([(72, 30), (72, 60), (48, 60)]) {
-            let placedParts = try parts(variant, at: center)
-            XCTAssertEqual(boxes(placedParts, .accessibleSection, .accessibleTop), [], "collapsed top omitted at \(center)")
-            XCTAssertEqual(boxes(placedParts, .accessibleSection, .frame), [], "collapsed body omitted at \(center)")
-            XCTAssertEqual(closedOutwardFailures(try generated(variant, at: center)), [], "closed solids at \(center)")
+            let placements = try shape == .straight ? [witnessCenter] + centers(straightInches) : centers(lShapedInches)
+            let realized = try RoomPharmacyRxRearOracle.assertRealRear(variant, at: placements.map { (x: $0.x, z: $0.z) }, rearCount: 2)
+            guard shape == .straight else { continue }
+            // At the meter center the faces are exact, so nothing moves. At (72, 72) the nearest knee-side face rounds into
+            // the exact knee void, so the face moves behind it and the rear face moves one step past the rear bound.
+            XCTAssertTrue(realized[0].allSatisfy { $0.rearSteps == 0 && $0.kneeFace == kneeBack + witnessCenter.z }, "meter center")
+            let surviving = try inch(72)
+            XCTAssertTrue(
+                realized[3].allSatisfy { $0.kneeFace > kneeBack + surviving && $0.rearSteps == 1 },
+                "the rounded surviving witness at (72, 72)"
+            )
         }
     }
 
+    func testLowerKneeOneStepShallowOfAMeterDepthKeepsTheCapAndItsBodyAtEveryPlacement() throws {
+        for shape in [RoomPharmacyRxCounterShape.straight, .lShaped] {
+            var layout = try Layout.catalog(shape: shape, returnInches: shape == .lShaped ? 48 : nil)
+            layout.run = try inch(shape == .straight ? 96 : 120)
+            layout.depth = 0.625
+            layout.kneeDepth = layout.depth.nextDown
+            layout.storage = try inch(1e-8)
+            let variant = layout.variant
+            let front = -layout.depth / 2
+            let back = layout.depth / 2
+            let left = layout.start - layout.run / 2
+            let right = left + layout.width
+            let capBottom = try layout.height - inch(1.5)
+            let cap = Envelope(lo: Vector(left, capBottom, front), hi: Vector(right, layout.height, back))
+            let local = try parts(variant, at: origin)
+            assertSameBoxes(boxes(local, .accessibleSection, .accessibleTop), [cap], "\(shape) cap at the origin")
+            let placements = try shape == .straight ? [witnessCenter] + centers(straightInches) : centers(lShapedInches)
+            try RoomPharmacyRxRearOracle.assertRealRear(variant, at: placements.map { (x: $0.x, z: $0.z) }, rearCount: 1)
+            for center in placements {
+                let placedParts = try parts(variant, at: center)
+                assertSameBoxes(boxes(placedParts, .accessibleSection, .accessibleTop), [placed(cap, at: center)], "\(shape) cap at \(center)")
+            }
+        }
+    }
+
+    func testOrdinaryCountersKeepEveryNearestPlacedCoordinate() throws {
+        // The catalog knee, a 0.1 nm remaining top, and the catalog knee at a 0.625 m depth have rear parts far deeper than
+        // the placement's rounding, so every part keeps the coordinates of one nearest addition at every placement.
+        let catalog = try Layout.catalog()
+        var tenthNanometre = try Layout.catalog()
+        tenthNanometre.knee = tenthNanometre.height
+        tenthNanometre.kneeDepth = tenthNanometre.depth - 1e-10
+        tenthNanometre.storage = try inch(1e-8)
+        var meterDepth = try Layout.catalog()
+        meterDepth.depth = 0.625
+        var shaped = try Layout.catalog(shape: .lShaped, returnInches: 48)
+        shaped.run = try inch(120)
+        let cases: [(String, RoomPharmacyRxCounterVariant, [Center])] = try [
+            ("catalog", catalog.variant, [witnessCenter] + centers(straightInches)),
+            ("0.1 nm top", tenthNanometre.variant, [witnessCenter] + centers(straightInches)),
+            ("0.625 m depth", meterDepth.variant, [witnessCenter] + centers(straightInches)),
+            ("L catalog", shaped.variant, centers(lShapedInches)),
+        ]
+        for (name, variant, placements) in cases {
+            let local = try parts(variant, at: origin).map { box($0) }
+            XCTAssertFalse(local.contains(nil), "\(name) builds boxes")
+            for center in placements {
+                let placedBoxes = try parts(variant, at: center).map { box($0) }
+                XCTAssertEqual(placedBoxes, local.map { $0.map { placed($0, at: center) } }, "\(name) at \(center)")
+            }
+        }
+    }
+
+    // MARK: Authored start
+
+    func testPositiveAuthoredStartBelowTheHalfRunRoundingIsValidatedAsALeftRun() throws {
+        // A 2^-60 m start is positive, so validation counts it as the left run. The section then reaches the far end, so
+        // the calculated right remainder is exact zero. The start has no extent beside the half run in stored coordinates,
+        // so no left top can be built there, and the section spans the whole run.
+        var layout = try Layout.catalog()
+        layout.start = 0x1p-60
+        layout.width = layout.run
+        let variant = layout.variant
+        let local = try parts(variant, at: origin)
+        let half = layout.run / 2
+        let sections = boxes(local, .accessibleSection, .accessibleTop)
+        XCTAssertEqual(sections.map(\.lo.x), [-half], "the section starts at the left end")
+        XCTAssertEqual(sections.map(\.hi.x), [half], "the section ends at the right end")
+        XCTAssertEqual(closedOutwardFailures(local.map(\.mesh)), [], "closed solids at the origin")
+        for center in try centers(straightInches) {
+            XCTAssertEqual(closedOutwardFailures(try generated(variant, at: center)), [], "closed solids at \(center)")
+        }
+    }
     func testExactFullHeightAndFullDepthPairAtAMeterDepthIsStillRejectedBeforeAnyPartIsBuilt() throws {
         var layout = try Layout.catalog()
         layout.depth = 0.625

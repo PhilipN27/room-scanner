@@ -13,8 +13,8 @@ import Foundation
 /// Each step follows its authored operands. A section start above zero emits a left run, a knee height below the section
 /// height leaves a cap, and a knee depth shallower than the counter leaves a body behind the knee. A positive storage depth
 /// emits its bin at its authored coordinates. Only the calculated right remainder takes the residue bound. A box whose
-/// coordinates round to no extent emits nothing here, and the fixture placement drops a part whose solid collapses at
-/// its placement center.
+/// coordinates round to no extent emits nothing here. At placement, `RoomPharmacyRxRearRealization` keeps the body and
+/// top behind the knee distinct, and the fixture placement drops any other part whose solid collapses at its center.
 enum RoomPharmacyRxCounterAssembly {
     private static let topThickness = pharmacyInches(1.5)
     private static let panel = pharmacyInches(0.75)
@@ -43,7 +43,7 @@ enum RoomPharmacyRxCounterAssembly {
         if RoomPharmacyRxResidue.isPositive(rightRemainder) {
             runs.append((x: (right, mainEnd), z: (front, back)))
         }
-        if RoomPharmacyRxResidue.leftRunIsEmitted(runLengthMeters: counter.runLengthMeters, sectionStartMeters: section.startMeters) {
+        if section.startMeters > 0 {
             runs.append((x: (-half, left), z: (front, back)))
         }
         if let returnLength = counter.returnLengthMeters {
@@ -55,7 +55,7 @@ enum RoomPharmacyRxCounterAssembly {
         for (index, run) in runs.enumerated() {
             try addTransactionRun(x: run.x, z: run.z, counter: counter, carriesStorage: index == storageRun, to: &builder)
         }
-        try addAccessibleSection(section, depth: depth, x: (left, right), front: front, back: back, to: &builder)
+        try addAccessibleSection(counter, x: (left, right), front: front, back: back, to: &builder)
     }
 
     /// A transaction run at the 42-inch level. The end panels take the full depth, and the front and rear panels fill
@@ -109,29 +109,36 @@ enum RoomPharmacyRxCounterAssembly {
     /// no body and joins the step by side contact with the adjacent transaction run. When no gap remains above the knee,
     /// no cap fits, so the top stands behind the knee volume and the knee void stays open to the top.
     private static func addAccessibleSection(
-        _ section: RoomPharmacyAccessibleSection,
-        depth: Double,
+        _ counter: RoomPharmacyRxCounterVariant,
         x: (Double, Double),
         front: Double,
         back: Double,
         to builder: inout RoomPharmacyPartBuilder
     ) throws {
+        let section = counter.accessibleSection
         let height = section.heightMeters
         let knee = section.kneeClearanceHeightMeters
-        let kneeBack = front + section.kneeClearanceDepthMeters
-        // Both comparisons read authored operands, so neither takes the residue bound.
-        let hasBehindKnee = section.kneeClearanceDepthMeters < depth
+        let rear = rearInterval(counter)
         if height > knee {
             let capBottom = height - min(topThickness, height - knee)
-            if hasBehindKnee {
-                try addBox(&builder, .accessibleSection, .frame, x: x, y: (0, capBottom), z: (kneeBack, back))
+            if let rear {
+                try addBox(&builder, .accessibleSection, .frame, x: x, y: (0, capBottom), z: (rear.kneeBack, rear.back))
             }
             try addBox(&builder, .accessibleSection, .accessibleTop, x: x, y: (capBottom, height), z: (front, back))
-        } else if hasBehindKnee {
+        } else if let rear {
             let bodyTop = height - topThickness
-            try addBox(&builder, .accessibleSection, .frame, x: x, y: (0, bodyTop), z: (kneeBack, back))
-            try addBox(&builder, .accessibleSection, .accessibleTop, x: x, y: (bodyTop, height), z: (kneeBack, back))
+            try addBox(&builder, .accessibleSection, .frame, x: x, y: (0, bodyTop), z: (rear.kneeBack, rear.back))
+            try addBox(&builder, .accessibleSection, .accessibleTop, x: x, y: (bodyTop, height), z: (rear.kneeBack, rear.back))
         }
+    }
+
+    /// The local depth of the section's body and top behind the knee, or nil when the knee runs the full depth. The
+    /// comparison reads authored operands, so it takes no residue bound. Placement reads the same two values.
+    static func rearInterval(_ counter: RoomPharmacyRxCounterVariant) -> (kneeBack: Double, back: Double)? {
+        let depth = counter.depthMeters
+        let kneeDepth = counter.accessibleSection.kneeClearanceDepthMeters
+        guard kneeDepth < depth else { return nil }
+        return (kneeBack: -depth / 2 + kneeDepth, back: depth / 2)
     }
 
     /// Adds one box at its authored coordinates. A box whose coordinates round to no extent emits nothing, because no

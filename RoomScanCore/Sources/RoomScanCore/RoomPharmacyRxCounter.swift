@@ -263,10 +263,7 @@ enum RoomPharmacyRxCounterValidation {
                 sectionStartMeters: section.startMeters,
                 sectionWidthMeters: section.widthMeters
             )
-            let hasLeftRun = RoomPharmacyRxResidue.leftRunIsEmitted(
-                runLengthMeters: counter.runLengthMeters,
-                sectionStartMeters: section.startMeters
-            )
+            let hasLeftRun = section.startMeters > 0
             guard hasLeftRun || RoomPharmacyRxResidue.isPositive(rightRemainder) else {
                 throw RoomArchitecturalSceneError.invalid(path: "\(base).widthMeters", reason: .transactionLevelInvalid)
             }
