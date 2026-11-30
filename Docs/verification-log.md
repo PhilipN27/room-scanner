@@ -9763,3 +9763,86 @@ Limitations and decision needed:
 5. `steppedFailures` decides cap presence and the open knee void exactly. It keeps the 1e-9 m `Support.tolerance` for position and bound checks, for the edge alignment of its attachment check, and for its cap coverage checks through `Support.capCovers`. Those checks accept a face within 1e-9 m of the expected height. No one-step witness calls `steppedFailures`. The witnesses use exact vertex oracles in the AuthoredExtent and Residue tests, so no approved witness is weakened, and no correction was made. Reviewers should confirm that reading.
 6. Storage admission (1e-9 m) and overhang (1e-9 m) are unchanged, as the directives require for storage admission.
 7. Earlier evidence is kept and superseded, not deleted: `native/campaign-rx/*-stopped*`, `native/campaign-rx/capacity-samples-focused-stopped.log`, `native/rx_campaign-gated-superseded.py`, and `native/campaign-rx/full-core-test-interrupted-attempt.log`.
+
+## 2026-11-30, ArchViz Milestone 2 round-9 Rx authored geometry closure, P1 rear realization (`m2-r9-rx-authored-geometry-closure`)
+
+Status: round-9 B11 P1 and P2 are implemented and verified by the Core focused, campaign, and full lanes. This entry adds to the 2026-11-29 partial entry above and changes none of its lines. The feasible one-step knee neighbours now emit real closed rear bodies and tops at every existing Straight and L placement. The exact full-height and full-depth knee pair is still rejected before mesh generation. No feature record was created.
+
+Scope: against HEAD `0fb68f5` (P2 code `7b0f79b`). Production: `RoomPharmacyRxRearRealization.swift` (new), `RoomPharmacyRxCounterAssembly.swift`, `RoomPharmacyFixtureAssembly.swift`, `RoomPharmacyRxCounter.swift`, and `RoomPharmacyRxResidue.swift`. Tests: `RoomPharmacyRxAuthoredExtentTests.swift` (10 tests, was 7), `RoomPharmacyRxResidueTests.swift` (18 tests, two renamed and rewritten), and the new helper `RoomPharmacyRxRearOracle.swift`.
+
+Authorization: the 2026-11-29 approval in the mission `AGENTS.md` (no important-use floor for this feature's Core builds, tests, and mutation campaign; no readings as gates; no sampler; no wait loop; 10 GiB raw minimum; no deletion), and the 2026-11-30 user approval of bounded rearward widening for only the affected one-ulp accessible rear body and top. Raw free space at lane start ranged from 26,052,399,104 to 26,585,464,832 bytes across the 33 lanes. Nothing was deleted. Times are UTC.
+
+Production behavior:
+- Left run: validation and assembly both use exactly `section.startMeters > 0`. `RoomPharmacyRxResidue.leftRunIsEmitted`, with its computed `start - half > -half` clause, is removed. Only the calculated right remainder uses `RoomPharmacyRxResidue.isPositive`. Storage admission, overhang, the 1e-12 m residue bound, clearance, and catalog defaults are unchanged.
+- Knee comparisons: the cap uses `height > knee`. The rear body and top use `kneeDepth < depth` in the new `RoomPharmacyRxCounterAssembly.rearInterval`, which returns the local interval `(-depth/2 + kneeDepth, depth/2)`. Assembly and placement read the same two values.
+- Rear realization (`RoomPharmacyRxRearRealization.realize`, called from `RoomPharmacyFixtureAssembly.parts` for `.rxCounter` before the existing collapsed-part filter): at an unturned placement (`cos == 1` and `sin == 0`), it computes the knee-side face as the least Double at or behind the exact sum of the local knee back and the center z, using an exact two-sum error term. When that face is not strictly in front of the realized rear bound (`back + center.z`, the face every neighbouring part uses), the accessible-section parts whose local depth is exactly the rear interval take that knee-side face, and their rear face becomes `max(rearBound, kneeFace.nextUp)`. That is the fewest representable rearward steps that keep the faces distinct. Every other placement, part, and fixture keeps the nearest coordinates. This covers every placement where nearest placement collapses the interval, and the surviving 0.625 m witness at (72, 72), where the nearest knee-side face 2.1412999999999998 lies inside the exact knee void.
+- The placement filter remains for other collapsed Rx parts. The accepted collapsed `1e-16 m` storage control still omits its bin.
+
+Exact analysis (`native/analysis/p1-rear-realization.txt`, rational arithmetic in Python): for the 24-inch depth `nextDown` neighbour at z = 30, 60, and 72 inches and z = 0.5 m, the nearest knee face lies behind the exact knee back and equals the rear bound, so the rear face moves one step (for example 1.0668 to 1.0668000000000002). For the 0.625 m neighbour, z = 30 and 60 inches collapse and move one step. At z = 72 inches the knee face moves from 2.1412999999999998 to 2.1413 and the rear face to 2.1413000000000006, one step past the bound. At z = 0.5 m the faces are exact and nothing moves. The ordinary 11-inch and 1e-10 m controls are not affected and keep nearest coordinates.
+
+Tests:
+- `RoomPharmacyRxRearOracle` compares depth faces as exact integer counts of 2^-60 m, independent of the production two-sum. For each rear part it requires: one match moved by the center in x and unchanged in y; a knee-side face at or behind the exact knee back, and the tightest such Double; distinct faces; a rear face at or behind the realized rear bound; and no smaller rear face that meets both. Its driver also requires no omitted part, an open knee void, open storage retrieval channels, the declared top height and width, the same mesh names and count from the public scene generator, and closed outward solids with positive volume.
+- Rewritten to require real surfaces at every placement: `testEqualHeightKneeOneStepShallowOfAMeterDepthKeepsItsTopAndBodyAtEveryPlacement` (Straight, meter center, and L; it also pins the meter center as unmoved and (72, 72) as moved one step), `testEqualHeightKneeOneRepresentableStepShallowOfFullDepthKeepsItsTopAndBodyAtEveryPlacement`, and `testLowerKneeOneRepresentableStepShallowOfFullDepthKeepsTheCapAndItsBodyAtEveryPlacement` (both require one rear step at every placement).
+- New: `testLowerKneeOneStepShallowOfAMeterDepthKeepsTheCapAndItsBodyAtEveryPlacement`; `testOrdinaryCountersKeepEveryNearestPlacedCoordinate` (catalog, 1e-10 m top, 0.625 m depth with the catalog knee, and L catalog; every placed box equals one nearest addition of its local box); `testPositiveAuthoredStartBelowTheHalfRunRoundingIsValidatedAsALeftRun` (a 2^-60 m start with a full-run section is accepted).
+- Unchanged and still green: the full-depth `nextDown(34 in)` cap, the 0.75 nm split, exact-zero and exact-fit sides, the 2^-41 m start and storage tests, the 50-inch run with a 2-inch start, the 1e-16 m storage control, and both exact-pair rejections.
+
+Native evidence (macOS host SwiftPM, arm64, Swift 6.2.4). Each lane ran `python3 -B native/rx_campaign.py <mode>` from the repository root, serially, in the order focused, campaign, full. The script is the P1 revision. The P2 revision is preserved unchanged as `native/rx_campaign-p2.py`, and its outputs stay in `native/campaign-rx/`. P1 outputs are in `native/campaign-rx-p1/`. For the HEAD lane the script writes HEAD bytes for the four tracked production files and an empty file for the new one.
+
+Focused (`summary-focused.json`, pass): build exit 0. The filtered test over six suites exited 0 with `Executed 74 tests, with 0 failures`.
+
+Campaign (`summary-campaign.json`, pass, 20:21:49Z to 20:47:02Z, HEAD `0fb68f5`): every anchor was unique, and every lane built with exit 0 and ran the same 74 names as the fixed lane, with an empty inventory diff.
+
+| Lane | Test exit | Failing methods | Intended reds failed | Extra failing methods |
+| --- | --- | --- | --- | --- |
+| fixed | 0 | 0 | none | none |
+| redhead (P2 production, new tests) | 1 | 5 | 5 of 5: the four rear tests and the 2^-60 m start | none |
+| residue-left-gate (assembly `isPositive(start)`) | 1 | 3 | 3 of 3 | none |
+| residue-left-validation-gate (validation `isPositive(start)`) | 1 | 2 | 2 of 2 | none |
+| computed-left-edge-cutoff (old clause restored) | 1 | 1 | 1 of 1 | none |
+| residue-right-gate (`rightRemainder > 0`) | 1 | 2 | 1 of 1, the 192-inch exact fit | the 0.5e-12 m left-start test |
+| residue-box-gate | 1 | 11 | 3 of 3 | 8: the four rear tests, both one-step caps, the L sub-nanometre start, the 0.5e-12 m start |
+| authored-knee-cap (`isPositive(height - knee)`) | 1 | 2 | 2 of 2 | none |
+| authored-knee-body (`isPositive(depth - kneeDepth)`) | 1 | 4 | 4 of 4 | none |
+| rear-realization-removed | 1 | 4 | 4 of 4 | none |
+| rear-knee-face-nearest | 1 | 2 | 2 of 2, the 0.625 m tests at (72, 72) | none |
+| rear-extra-step | 1 | 4 | 4 of 4 | none |
+| rear-realization-unconditional | 1 | 3 | 1 of 1, the ordinary control | the 1e-10 m top and 1e-10 m cap tests |
+| placement-filter-removed | 1 | 1 | 1 of 1, the 1e-16 m storage control | none |
+| exact-pair-guard-removed | 1 | 4 | 2 of 2 | the two older exact-pair tests |
+| restored | 0 | 0 | none | none |
+
+Restoration: every rewriting lane restored the fixed bytes in a `finally` block. After each, the 337-file digest snapshot, the tracked diff, and `git status` matched their pre-campaign values. `digests-before.json` and `digests-final.json` are byte-identical.
+
+Full Core suite (`summary-full.json`, pass, 20:47:15Z to 21:12:57Z): `swift test --scratch-path native/core-scratch --disable-index-store` exit 0, `Executed 1618 tests, with 0 failures (0 unexpected) in 1540.132 (1540.276) seconds`. That is the 1615 recorded above plus the three new tests. `full-core-test.log` has 0 `error:` and 0 `warning:` lines.
+
+Artifacts (`room-scanner-archviz-readiness/m2-r9-rx-authored-geometry-closure/native/`, SHA-256):
+- `campaign-rx-p1/summary-focused.json` `06173362f0194320e8dac4481c5d51bb2b5fcc0758cc87ef92189f7a9062fd2f`
+- `campaign-rx-p1/summary-campaign.json` `9e73632a885fc374a828de56b1c7e9c85bd552457f458790f472e65444250e6e`
+- `campaign-rx-p1/summary-full.json` `d202ff37d9c12af06951397ea467838cc8c544063346cb38991573ea6767bc38`
+- `campaign-rx-p1/focused-fixed-test.log` `b71e89fb2de0c6c2d99c298d6484b1100ffe3144e7e5fa698baa6324dce8216c`
+- `campaign-rx-p1/full-core-test.log` `87422234f59a6918b5c30fff6463f0a9a91f494b4399cc631f61a76945f1eafe`
+- `campaign-rx-p1/digests-before.json` and `digests-final.json` `5c75e4b3df434bf9d9c7775ed721728fe53a5c0496d531070c60aabae459a446`
+- `analysis/p1-rear-realization.txt` `bc0f93aa23081f72002ecf3ff91046eef8ba52822ae81ca866629fafe9e2d4cd`
+- `rx_campaign.py` `d1974f707f82a6ad5cc65243edeaadfcdee26435a7ce8649af5806c998270399`; `rx_campaign-p2.py` `2db7de06c17d3d93535db9b7a41fcacd91cf169a9aa6c0a850d0d029dac3458b`
+
+Tested bytes (SHA-256):
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyFixtureAssembly.swift` `28379f7bbe8796baaf1916968f93763069a2275249f47441daac9b2d9e5ea745`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxCounter.swift` `3acf403727e0363f958f99df5c799a787d5d228ce6e7b47b41eba4c57e916121`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxCounterAssembly.swift` `c3a03a5453a8dea73ca357e190125539aabf5431a657c0824c1f076458111334`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxResidue.swift` `8308cb8fdccc2730a1396cb2d8f19899740385ba06c1b563766d274db4672bf7`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxRearRealization.swift` `371d09d79911aa2622a1244bd8ba02d65378443ea2f183ee274a95902e492a27`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxAuthoredExtentTests.swift` `33b62f253360884565904ff0988c16d0b5a3d425ce78217ce7fced4df82f823b`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxResidueTests.swift` `42d30cca6ccef742c9ca4e6fb3b9cfc926421ae4f8c46dbd9472586ae92cf825`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxRearOracle.swift` `22b480f3ec89aa90fd0364e03ac44721ef25c8902894ba2fa2a0fa4a9353d7a2`
+
+Verification log before this entry: 9,765 lines, SHA-256 `e27c3b18d8613268b9b1a91c352c56dabe6cd60f6614d947de1a290c1462e2b1`.
+
+Evidence tier: macOS host SwiftPM build and XCTest for Core. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
+
+Not run: `python3 -B Scripts/verify_xcode_scaffold.py` and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`. The mission `AGENTS.md` says not to rerun them in B11. One important-use reading at 21:13:12Z was 40,754,122,816 bytes. It was taken only to record capacity and gated nothing. The unsigned iOS build and the iPhone and iPad Simulator lanes stay with the pending milestone validators.
+
+Limitations for review:
+1. The rear exception applies only at unturned placements. A turned placement already rounds through `cos` and `sin`, so it keeps the generator's coordinates. A one-step rear interval at a turned placement can still collapse there, and the existing filter would omit it. No existing Straight or L test placement is turned.
+2. Unaffected placements keep nearest rounding, as the ordinary-controls rule requires. There, a knee-side face can lie up to half an ulp inside the exact knee back, as at z = 30 inches for the catalog 11-inch knee. The mutant that applies the realization everywhere moves those faces and turns the ordinary controls red.
+3. With `start > 0` and no computed clause, a 2^-60 m start beside a full-run section is accepted, but it has no extent beside the half run in stored coordinates. That counter therefore emits no transaction top, because the generic box guard emits nothing for a box with no extent.
+4. The campaign verdict checks that each mutant fails its intended reds, a subset test. Extra failures are listed above and were not gated.
