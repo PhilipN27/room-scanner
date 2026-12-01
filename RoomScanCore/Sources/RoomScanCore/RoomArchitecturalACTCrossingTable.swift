@@ -10,10 +10,12 @@ import Foundation
 /// Every rectangle corner is such an intersection. Realized values keep the exact order of every crossing and every
 /// fixed position. Exactly equal positions share one value, and a crossing stays strictly inside the gap between the
 /// fixed positions that bound it. So a crossing lies on the same side of every side line as its exact point, and it
-/// never coincides with a crossing on a perpendicular line. A crossing takes the double nearest its exact position and
-/// moves only as far as that order requires. When two neighbors are one ulp apart, no double fits strictly between
-/// them, so the crossing takes the nearer neighbor. That neighbor is a fixed position or another crossing, at most one
-/// ulp away, so every crossing is kept.
+/// never coincides with a crossing on a perpendicular line. A crossing of an interior edge takes the double nearest its
+/// exact position. A crossing of a contour edge, which only one triangle uses, takes the nearest double on the
+/// footprint's side of that edge, so the side line keeps every representable point of the footprint and no point
+/// outside it. Either way a crossing moves only as far as that order requires. When two neighbors are one ulp apart,
+/// no double fits strictly between them, so the crossing takes the nearer neighbor. That neighbor is a fixed position or
+/// another crossing, at most one ulp away, so every crossing is kept.
 struct RoomArchitecturalACTCrossingTable {
     typealias Point = RoomArchitecturalPlanPoint
     typealias Rectangle = RoomArchitecturalACTPlanClip.Rectangle
@@ -55,14 +57,22 @@ struct RoomArchitecturalACTCrossingTable {
     }
 
     /// A position on one line. A fixed position is a footprint vertex or a side intersection. A crossing is the exact
-    /// position of an edge, as a numerator over a positive denominator.
+    /// position of an edge, as a numerator over a positive denominator. `toward` is the direction along the line in
+    /// which the footprint lies past a contour crossing, +1 or -1, and 0 for an interior edge.
     private enum Entry {
         case fixed(Double)
-        case crossing(numerator: Expansion, denominator: Expansion, key: Key)
+        case crossing(numerator: Expansion, denominator: Expansion, key: Key, toward: Int)
+    }
+
+    /// A contour edge in the winding of the triangle that uses it, so the footprint lies on its left.
+    struct ContourEdge {
+        let start: Point
+        let end: Point
     }
 
     private let name: String
     private var realized: [Key: Double] = [:]
+    private var contour: [[UInt64]: ContourEdge] = [:]
 
     private init(name: String) {
         self.name = name
@@ -71,21 +81,23 @@ struct RoomArchitecturalACTCrossingTable {
     /// Realizes every crossing of an edge of `triangles` with a side line of `rectangles`.
     init(triangles: [[Point]], rectangles: [Rectangle], name: String) {
         var segments: [Segment] = []
-        var segmentIdentities = Set<[UInt64]>()
+        var segmentUses: [[UInt64]: Int] = [:]
+        var windings: [[UInt64]: ContourEdge] = [:]
         for triangle in triangles {
             for index in triangle.indices {
-                let segment = Segment(triangle[index], triangle[(index + 1) % triangle.count])
-                let identity = [
-                    foldedBits(segment.first.x),
-                    foldedBits(segment.first.z),
-                    foldedBits(segment.second.x),
-                    foldedBits(segment.second.z)
-                ]
-                if segmentIdentities.insert(identity).inserted {
+                let start = triangle[index]
+                let end = triangle[(index + 1) % triangle.count]
+                let segment = Segment(start, end)
+                let identity = Self.identity(segment)
+                if segmentUses[identity] == nil {
                     segments.append(segment)
+                    windings[identity] = ContourEdge(start: start, end: end)
                 }
+                segmentUses[identity, default: 0] += 1
             }
         }
+        // An edge that one triangle uses bounds the footprint, and an edge that two triangles share is interior.
+        let contour = windings.filter { segmentUses[$0.key] == 1 }
 
         // The side lines, each once: vertical lines at x = value and horizontal lines at z = value.
         var verticalLines: [UInt64: Double] = [:]
@@ -123,6 +135,7 @@ struct RoomArchitecturalACTCrossingTable {
         }
 
         var table = RoomArchitecturalACTCrossingTable(name: name)
+        table.contour = contour
         for (key, value) in verticalLines.sorted(by: { $0.key < $1.key }) {
             table.realizeLine(vertical: true, value: value, fixed: heightsOnVertical[key] ?? [], segments: segments)
         }
@@ -130,6 +143,24 @@ struct RoomArchitecturalACTCrossingTable {
             table.realizeLine(vertical: false, value: value, fixed: widthsOnHorizontal[key] ?? [], segments: segments)
         }
         self = table
+    }
+
+    /// The contour edge between `first` and `second` in its triangle's winding, or nil for an interior edge.
+    func contourEdge(_ first: Point, _ second: Point) -> ContourEdge? {
+        contour[Self.identity(Segment(first, second))]
+    }
+
+    /// The direction along a side line, +1 or -1, in which the footprint lies past the crossing of `edge`. The line is
+    /// `x = value` when `vertical`, and `z = value` otherwise. The footprint is on the left of the edge.
+    static func inward(_ edge: ContourEdge, vertical: Bool) -> Int {
+        if vertical {
+            return edge.end.x > edge.start.x ? 1 : -1
+        }
+        return edge.end.z < edge.start.z ? 1 : -1
+    }
+
+    private static func identity(_ segment: Segment) -> [UInt64] {
+        [foldedBits(segment.first.x), foldedBits(segment.first.z), foldedBits(segment.second.x), foldedBits(segment.second.z)]
     }
 
     /// The coordinate along the line where the edge from `first` to `second` crosses it, as realized. The line is
@@ -156,12 +187,13 @@ struct RoomArchitecturalACTCrossingTable {
             entries.append(.crossing(
                 numerator: exact.numerator,
                 denominator: exact.denominator,
-                key: Key(vertical: vertical, value: value, segment: segment)
+                key: Key(vertical: vertical, value: value, segment: segment),
+                toward: contour[Self.identity(segment)].map { Self.inward($0, vertical: vertical) } ?? 0
             ))
         }
         let values = Self.realize(entries)
         for (index, entry) in entries.enumerated() {
-            if case let .crossing(_, _, key) = entry {
+            if case let .crossing(_, _, key, _) = entry {
                 realized[key] = values[index]
             }
         }
@@ -195,9 +227,10 @@ struct RoomArchitecturalACTCrossingTable {
     }
 
     /// The realized value of every entry, aligned with `entries`. Entries are sorted by exact position. A fixed position
-    /// keeps its double, and each group of exactly equal positions shares one value. A crossing group takes the double
-    /// nearest its exact position, clamped into the open gap between the value before it and the next fixed position.
-    /// When that gap holds no double, the group takes the nearer of its two neighbors.
+    /// keeps its double, and each group of exactly equal positions shares one value. A crossing group takes its target
+    /// double, clamped into the open gap between the value before it and the next fixed position. The target is the
+    /// nearest double, or for a contour crossing the nearest double toward the footprint. When that gap holds no double,
+    /// the group takes the nearer of its two neighbors.
     private static func realize(_ entries: [Entry]) -> [Double] {
         let order = entries.indices.sorted { compare(entries[$0], entries[$1]) < 0 }
         // The first fixed value at or after each position in `order`, which bounds the crossings before it.
@@ -228,10 +261,18 @@ struct RoomArchitecturalACTCrossingTable {
             if let fixed = fixedInGroup {
                 value = fixed
             } else {
-                guard case let .crossing(numerator, denominator, _) = entries[order[start]] else {
+                guard case let .crossing(numerator, denominator, _, toward) = entries[order[start]] else {
                     preconditionFailure("a group without a fixed position holds crossings")
                 }
-                let nearest = correctlyRoundedQuotient(numerator, denominator)
+                // Distinct edges cross at one exact position only where they meet. If their sides disagree there, the
+                // group takes the nearest double.
+                let agreed = group.allSatisfy { index in
+                    if case let .crossing(_, _, _, other) = entries[index] {
+                        return other == toward
+                    }
+                    return false
+                }
+                let nearest = directedQuotient(numerator, denominator, toward: agreed ? toward : 0)
                 let lower = previous.map(\.nextUp) ?? -Double.infinity
                 let upper = nextFixed[end].map(\.nextDown) ?? Double.infinity
                 if lower <= upper {
@@ -257,13 +298,40 @@ struct RoomArchitecturalACTCrossingTable {
         switch (lhs, rhs) {
         case let (.fixed(a), .fixed(b)):
             return a < b ? -1 : (a > b ? 1 : 0)
-        case let (.fixed(a), .crossing(numerator, denominator, _)):
+        case let (.fixed(a), .crossing(numerator, denominator, _, _)):
             return Exact.sign(Exact.difference(Exact.product(Exact.expansion(a), denominator), numerator))
-        case let (.crossing(numerator, denominator, _), .fixed(b)):
+        case let (.crossing(numerator, denominator, _, _), .fixed(b)):
             return Exact.sign(Exact.difference(numerator, Exact.product(Exact.expansion(b), denominator)))
-        case let (.crossing(n1, d1, _), .crossing(n2, d2, _)):
+        case let (.crossing(n1, d1, _, _), .crossing(n2, d2, _, _)):
             return Exact.sign(Exact.difference(Exact.product(n1, d2), Exact.product(n2, d1)))
         }
+    }
+
+    /// The double nearest to the exact quotient `numerator / denominator` in `direction`: the smallest double at or
+    /// above it for +1, the largest at or below it for -1, and the nearest with ties to even for 0. The denominator
+    /// must be nonzero.
+    static func directedQuotient(
+        _ numerator: RoomClearanceExactArithmetic.Expansion,
+        _ denominator: RoomClearanceExactArithmetic.Expansion,
+        toward direction: Int
+    ) -> Double {
+        typealias Exact = RoomClearanceExactArithmetic
+        let nearest = correctlyRoundedQuotient(numerator, denominator)
+        guard direction != 0 else {
+            return nearest
+        }
+        // The sign of nearest - n / d, from nearest * d - n with the denominator made positive.
+        let positive = Exact.sign(denominator) > 0
+        let n = positive ? numerator : Exact.negated(numerator)
+        let d = positive ? denominator : Exact.negated(denominator)
+        let side = Exact.sign(Exact.difference(Exact.product(Exact.expansion(nearest), d), n))
+        if direction > 0, side < 0 {
+            return nearest.nextUp
+        }
+        if direction < 0, side > 0 {
+            return nearest.nextDown
+        }
+        return nearest
     }
 
     /// The double nearest to the exact quotient `numerator / denominator`, with ties to even. The denominator must be

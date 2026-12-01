@@ -178,6 +178,232 @@ final class RoomArchitecturalACTCrossingTests: XCTestCase {
         assertClosed(generated, label: "round-9 witness")
     }
 
+    // MARK: Round-12 shallow-edge coverage
+
+    /// The round-9 four-vertex outline O, A, B, D. Only the diagonal A-D lies inside it.
+    private var frozenOutline: [Point] {
+        let p = pitch
+        return [pt(0, 0), pt(0.4375, p.nextDown), pt(2 * p, p.nextUp.nextUp), pt(0, 2 * p)]
+    }
+
+    /// The double that the exact crossing z* = 3p/2 + u of edge B-D with x = p rounds to under ties to even. It lies
+    /// u/2 below z*, inside the outline.
+    private let frozenCrossing = 0x1.d42c3c9eecbfcp-1
+
+    /// `value` moved by `steps` representable doubles, with no clamp.
+    private func stepped(_ value: Double, _ steps: Int) -> Double {
+        var result = value
+        for _ in 0..<abs(steps) {
+            result = steps > 0 ? result.nextUp : result.nextDown
+        }
+        return result
+    }
+
+    /// Whether some upward face covers `point`, boundary included.
+    private func covered(_ point: Point, _ triangles: [[Point]]) -> Bool {
+        triangles.contains { contains(point, $0) }
+    }
+
+    /// The upward faces of the tiles of one lattice cell. Tile names end in column, row, and piece index.
+    private func cellTop(_ tiles: [RoomArchitecturalShellComponent], column: Int, row: Int) -> [[Point]] {
+        topTriangles(tiles.filter { $0.mesh.name.hasPrefix("ceiling.act.tile.\(column).\(row).") })
+    }
+
+    /// Representable points beside the crossing of edge `a`-`b` with the line `x = line`, or `z = line` when not
+    /// `vertical`. Columns step one double at a time across the line. In each column, rows step one double at a time
+    /// across the edge around the edge's coordinate there, so every column holds points on both sides of the edge.
+    private func windowPoints(
+        _ a: Point,
+        _ b: Point,
+        vertical: Bool,
+        line: Double,
+        columns: Int,
+        rows: Int
+    ) -> [[Point]] {
+        (-columns...columns).map { k in
+            let station = stepped(line, k)
+            let approximate = vertical
+                ? a.z + (b.z - a.z) * (station - a.x) / (b.x - a.x)
+                : a.x + (b.x - a.x) * (station - a.z) / (b.z - a.z)
+            return (-rows...rows).map { j in
+                let across = stepped(approximate, j)
+                return vertical ? pt(station, across) : pt(across, station)
+            }
+        }
+    }
+
+    /// Round-12 named probes. On the shallow edge B-D the exact crossing with x = p is z* = zHat + u/2, between two
+    /// doubles. q = (p + u, zHat) and (p - 2u, zHat + u) are strictly inside the outline, and (p, zHat + u) and
+    /// (p + u, zHat + u) are strictly outside it. Each inside probe is covered by an upward face of its own cell at the
+    /// tile slab, each outside probe by none, and both cells share the crossing point bit for bit.
+    func testFrozenOutlineCoversBothUpperTileProbesWhileBothOutsideControlsStayUncovered() throws {
+        let p = pitch
+        let u = p.ulp
+        XCTAssertEqual(u, 0x1p-53)
+        let zHat = frozenCrossing
+        let outline = frozenOutline
+        let authored = triangulated(outline)
+        XCTAssertEqual(authored.count, 2)
+        let generated = try tiles(outline)
+        let upperRight = cellTop(generated, column: 1, row: 1)
+        let upperLeft = cellTop(generated, column: 0, row: 1)
+        let all = topTriangles(generated)
+
+        let q = pt(p.nextUp, zHat)
+        let leftProbe = pt(p.nextDown.nextDown, zHat.nextUp)
+        let sharedControl = pt(p, zHat.nextUp)
+        let rightControl = pt(p.nextUp, zHat.nextUp)
+        XCTAssertTrue(covered(q, authored), "q must lie inside the authored outline")
+        XCTAssertTrue(covered(leftProbe, authored), "(p - 2u, zHat + u) must lie inside the authored outline")
+        XCTAssertFalse(covered(sharedControl, authored), "(p, zHat + u) must lie outside the authored outline")
+        XCTAssertFalse(covered(rightControl, authored), "(p + u, zHat + u) must lie outside the authored outline")
+
+        XCTAssertTrue(covered(q, upperRight), "q inside the outline is not covered by the upper-right tile")
+        XCTAssertTrue(covered(leftProbe, upperLeft), "(p - 2u, zHat + u) inside the outline is not covered by the upper-left tile")
+        XCTAssertFalse(covered(sharedControl, all), "(p, zHat + u) outside the outline is covered")
+        XCTAssertFalse(covered(rightControl, all), "(p + u, zHat + u) outside the outline is covered")
+
+        for (column, row) in [(1, 1), (0, 1)] {
+            let cell = generated.filter { $0.mesh.name.hasPrefix("ceiling.act.tile.\(column).\(row).") }
+            XCTAssertFalse(cell.isEmpty, "cell \(column),\(row) has no tile")
+            for tile in cell {
+                let heights = tile.mesh.positions.map(\.y)
+                XCTAssertLessThan(heights.min() ?? .infinity, 2.75, "\(tile.mesh.name) slab starts above y = 2.75")
+                XCTAssertGreaterThan(heights.max() ?? -.infinity, 2.75, "\(tile.mesh.name) slab ends below y = 2.75")
+            }
+            XCTAssertTrue(
+                cell.contains { $0.mesh.positions.contains { $0.x == p && $0.z == zHat } },
+                "cell \(column),\(row) does not share the crossing (p, zHat) bit for bit"
+            )
+        }
+        assertNoPositiveOverlap(all, label: "frozen outline")
+        assertClosed(generated, label: "frozen outline")
+    }
+
+    /// A two-sided window of representable points beside the crossing of B-D with x = p: every column from p - 16u to
+    /// p + 16u, and rows on both sides of the edge in each. A point is covered by an upward face exactly when it lies
+    /// in the authored outline. The transposed outline repeats the window across z = p, so both clip axes are checked.
+    func testFrozenOutlineTwoSidedRepresentableWindowMatchesAuthoredCoverageOnBothAxes() throws {
+        let p = pitch
+        for transposed in [false, true] {
+            let frozen = frozenOutline
+            let outline = transposed ? counterclockwise(frozen.map(swapped)) : frozen
+            let authored = triangulated(outline)
+            XCTAssertEqual(authored.count, 2)
+            let generated = try tiles(outline)
+            let top = topTriangles(generated)
+            let b = transposed ? swapped(frozen[2]) : frozen[2]
+            let d = transposed ? swapped(frozen[3]) : frozen[3]
+            let window = windowPoints(b, d, vertical: !transposed, line: p, columns: 16, rows: 4)
+            var mismatches: [String] = []
+            for column in window {
+                let inside = column.map { covered($0, authored) }
+                XCTAssertTrue(inside.contains(true) && inside.contains(false), "column \(column[0]) is not two-sided")
+                for (point, expected) in zip(column, inside) where covered(point, top) != expected {
+                    mismatches.append("(\(point.x), \(point.z)) authored \(expected)")
+                }
+            }
+            XCTAssertTrue(
+                mismatches.isEmpty,
+                "\(transposed ? "transposed" : "frozen") window: \(mismatches.count) point(s) disagree, first \(mismatches.prefix(4))"
+            )
+            assertNoPositiveOverlap(top, label: transposed ? "transposed window" : "frozen window")
+            assertClosed(generated, label: transposed ? "transposed window" : "frozen window")
+        }
+    }
+
+    /// The frozen outline with D one representable step lower, at (0, 2p - ulp). The exact crossing of B-D with x = p is
+    /// then a tie that rounds to nearest, with ties to even, outside the outline, so a crossing realized to nearest covers
+    /// the representable point just above the edge on the shared line. The same two-sided window must still match the
+    /// authored coverage exactly on both clip axes.
+    func testOutwardRoundingVariantTwoSidedRepresentableWindowMatchesAuthoredCoverageOnBothAxes() throws {
+        let p = pitch
+        let frozen = frozenOutline
+        let variant = [frozen[0], frozen[1], frozen[2], pt(0, (2 * p).nextDown)]
+        // On x = p, midway between B and D in x, the exact crossing is (B.z + D.z) / 2. It is the midpoint of the highest
+        // representable point inside and the lowest outside, and ties to even pick the outside one.
+        let variantAuthored = triangulated(variant)
+        let sharedColumn = windowPoints(variant[2], variant[3], vertical: true, line: p, columns: 0, rows: 4)[0]
+        let zIn = try XCTUnwrap(sharedColumn.filter { covered($0, variantAuthored) }.map(\.z).max())
+        let zOut = zIn.nextUp
+        XCTAssertFalse(covered(pt(p, zOut), variantAuthored))
+        let crossingSum = twoSum(variant[2].z, variant[3].z)
+        let midpointSum = twoSum(zIn, zOut)
+        XCTAssertTrue(crossingSum == midpointSum, "the crossing is not the midpoint of \(zIn) and \(zOut)")
+        XCTAssertEqual(zOut.bitPattern & 1, 0, "ties to even do not round the crossing outside the outline")
+        for transposed in [false, true] {
+            let outline = transposed ? counterclockwise(variant.map(swapped)) : variant
+            let authored = triangulated(outline)
+            XCTAssertEqual(authored.count, 2)
+            let generated = try tiles(outline)
+            let top = topTriangles(generated)
+            let b = transposed ? swapped(variant[2]) : variant[2]
+            let d = transposed ? swapped(variant[3]) : variant[3]
+            let window = windowPoints(b, d, vertical: !transposed, line: p, columns: 16, rows: 4)
+            var mismatches: [String] = []
+            for column in window {
+                let inside = column.map { covered($0, authored) }
+                XCTAssertTrue(inside.contains(true) && inside.contains(false), "column \(column[0]) is not two-sided")
+                for (point, expected) in zip(column, inside) where covered(point, top) != expected {
+                    mismatches.append("(\(point.x), \(point.z)) authored \(expected)")
+                }
+            }
+            XCTAssertTrue(
+                mismatches.isEmpty,
+                "\(transposed ? "transposed" : "variant") window: \(mismatches.count) point(s) disagree, first \(mismatches.prefix(4))"
+            )
+            assertNoPositiveOverlap(top, label: transposed ? "transposed variant" : "variant")
+            assertClosed(generated, label: transposed ? "transposed variant" : "variant")
+        }
+    }
+
+    /// Exact columns. On the shared line x = p, the rows beside the crossing are covered exactly when authored. On the
+    /// round-9 column x = 0.9375, the rows beside the lower edge A-B are covered exactly when authored, which keeps the
+    /// round-9 probe (0.9375, p + u) covered and (0.9375, p) uncovered. Away from both crossing windows, at
+    /// x = p - 64u and x = 0.9375 near the upper edge, every authored representable point stays covered.
+    func testFrozenOutlineRetainsExactColumnsAtTheSharedLineAndTheRoundNineProbe() throws {
+        let p = pitch
+        let zHat = frozenCrossing
+        let outline = frozenOutline
+        let authored = triangulated(outline)
+        let generated = try tiles(outline)
+        let top = topTriangles(generated)
+
+        let shared = (-6...6).map { pt(p, stepped(zHat, $0)) }
+        for point in shared {
+            XCTAssertEqual(covered(point, top), covered(point, authored), "shared column x = p at z = \(point.z)")
+        }
+        XCTAssertTrue(covered(pt(p, zHat), top))
+        XCTAssertFalse(covered(pt(p, zHat.nextUp), top))
+
+        let probeColumn = (-6...6).map { pt(0.9375, stepped(p, $0)) }
+        for point in probeColumn {
+            XCTAssertEqual(covered(point, top), covered(point, authored), "round-9 column x = 0.9375 at z = \(point.z)")
+        }
+        XCTAssertTrue(covered(pt(0.9375, p.nextUp), top), "the round-9 probe (0.9375, p + u) is not covered")
+        XCTAssertFalse(covered(pt(0.9375, p), top), "(0.9375, p) below the lower edge is covered")
+
+        let a = outline[1]
+        let b = outline[2]
+        let d = outline[3]
+        let far = windowPoints(b, d, vertical: true, line: stepped(p, -64), columns: 0, rows: 4)
+            + windowPoints(b, d, vertical: true, line: 0.9375, columns: 0, rows: 4)
+            + windowPoints(a, b, vertical: true, line: 1.1, columns: 0, rows: 4)
+        for column in far {
+            for point in column where covered(point, authored) {
+                XCTAssertTrue(covered(point, top), "authored point (\(point.x), \(point.z)) is not covered")
+            }
+        }
+    }
+
+    /// The rounded sum and its exact error, which together represent `a + b` exactly.
+    private func twoSum(_ a: Double, _ b: Double) -> (sum: Double, error: Double) {
+        let sum = a + b
+        let bVirtual = sum - a
+        let aVirtual = sum - bVirtual
+        return (sum, (a - aVirtual) + (b - bVirtual))
+    }
+
     /// Doubles from `base`, moved by `steps` representable steps and clamped to the module square.
     private func nudged(_ base: Double, _ steps: Int) -> Double {
         var value = base
@@ -281,6 +507,83 @@ final class RoomArchitecturalACTCrossingTests: XCTestCase {
         for (index, outline) in outlines.enumerated() {
             assertModuleOccupancy(outline, label: "collision control \(index)")
             assertModuleOccupancy(outline.map(swapped), label: "collision control \(index) transposed")
+        }
+    }
+
+    /// Every authored representable point beside a crossing of a contour edge with x = p or z = p, in eight columns on
+    /// each side and three rows on each side of the edge, is covered by an upward face. The authored side comes from the
+    /// test's own triangulation of the outline and exact orientation signs.
+    private func assertAuthoredPointsCoveredBesideCrossings(_ outline: [Point], label: String) {
+        let p = pitch
+        let quad = counterclockwise(outline)
+        let authored = triangulated(quad)
+        guard authored.count == 2 else {
+            XCTFail("\(label): the outline \(quad) has no diagonal that splits it into counterclockwise halves")
+            return
+        }
+        do {
+            let top = topTriangles(try tiles(quad))
+            var misses: [String] = []
+            var checked = 0
+            for index in quad.indices {
+                let a = quad[index]
+                let b = quad[(index + 1) % quad.count]
+                for vertical in [true, false] {
+                    let low = vertical ? min(a.x, b.x) : min(a.z, b.z)
+                    let high = vertical ? max(a.x, b.x) : max(a.z, b.z)
+                    guard low < p, p < high else {
+                        continue
+                    }
+                    for column in windowPoints(a, b, vertical: vertical, line: p, columns: 8, rows: 3) {
+                        for point in column where (0...(2 * p)).contains(point.x) && (0...(2 * p)).contains(point.z) {
+                            guard covered(point, authored) else {
+                                continue
+                            }
+                            checked += 1
+                            if !covered(point, top) {
+                                misses.append("(\(point.x), \(point.z))")
+                            }
+                        }
+                    }
+                }
+            }
+            XCTAssertGreaterThan(checked, 0, "\(label): no authored point was checked")
+            XCTAssertTrue(misses.isEmpty, "\(label): \(misses.count) authored point(s) uncovered, first \(misses.prefix(3))")
+        } catch {
+            XCTFail("\(label) failed to generate: \(error)")
+        }
+    }
+
+    /// The seeded shallow outlines of the round-9 control, checked point by point beside each crossing on both axes.
+    func testSeededShallowCrossingsCoverEveryAuthoredPointBesideEachCrossing() {
+        var random = ShallowCrossingSeed(state: 0x5EED_B07)
+        let p = pitch
+        for trial in 0..<128 {
+            let transposed = random.index(2) == 1
+            let near = pt([0.25, 0.4375, 0.5, 0.75, p][random.index(5)], nudged(p, random.steps()))
+            let far = pt(2 * p, nudged(p, random.steps()))
+            let outline = [pt(0, 0), near, far, pt(0, 2 * p)]
+            let label = "seeded trial \(trial)\(transposed ? " transposed" : ""): outline \(outline)"
+            assertAuthoredPointsCoveredBesideCrossings(transposed ? outline.map(swapped) : outline, label: label)
+        }
+    }
+
+    /// The grid-node and grid-line collision outlines, checked point by point beside each crossing on both axes.
+    func testGridNodeAndGridLineCollisionsCoverEveryAuthoredPointBesideEachCrossing() {
+        let p = pitch
+        let outlines: [[Point]] = [
+            [pt(0, 0), pt(p, p), pt(2 * p, p), pt(0, 2 * p)],
+            [pt(0, 0), pt(p, p.nextDown), pt(2 * p, p.nextUp), pt(0, 2 * p)],
+            [pt(0, 0), pt(p, p.nextUp), pt(2 * p, p.nextDown), pt(0, 2 * p)],
+            [pt(0, 0), pt(p.nextDown, p), pt(2 * p, p), pt(0, 2 * p)],
+            [pt(0, 0), pt(p.nextUp, p), pt(2 * p, p.nextUp), pt(0, 2 * p)],
+            [pt(0, 0), pt(0.4375, p), pt(2 * p, p), pt(0, 2 * p)],
+            [pt(0, 0), pt(0.25, p), pt(2 * p, p.nextDown), pt(0, 2 * p)],
+            frozenOutline
+        ]
+        for (index, outline) in outlines.enumerated() {
+            assertAuthoredPointsCoveredBesideCrossings(outline, label: "collision control \(index)")
+            assertAuthoredPointsCoveredBesideCrossings(outline.map(swapped), label: "collision control \(index) transposed")
         }
     }
 

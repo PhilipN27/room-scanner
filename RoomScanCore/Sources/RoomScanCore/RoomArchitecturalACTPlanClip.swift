@@ -11,6 +11,14 @@ import Foundation
 /// position only when its edge passes exactly through it, or when one ulp separates its neighbors. Two cells, or two
 /// triangles, that reach the same crossing read the same doubles. Vertices merge only when their coordinates are
 /// identical, so no tolerance decides a merge.
+/// A crossing of a contour edge lies on the footprint's side of that edge, so the chord from it can pass inside the
+/// edge and leave representable footprint points uncovered next to the side line. Each such chord is replaced by a
+/// chain of representable points. Next to the crossing, the chain passes through the representable point of each
+/// column, one double at a time, that lies on the footprint's side nearest the edge. So within that window a
+/// representable point is covered exactly when it is inside the footprint. Past the window the chain steps to the
+/// nearest representable point outside the edge, so every representable footprint point there stays covered. A
+/// chord whose span holds only a few columns is replaced by the exact convex chain of those points. Chain points stay
+/// strictly inside the other edges of the clipped polygon, so a piece never reaches into another piece or rectangle.
 /// Polygons that share a clipped edge form one piece. Edges shared by two polygons of a piece cancel in pairs, which
 /// leaves the boundary of their union. That boundary splits into simple loops at repeated vertices. Counterclockwise
 /// loops bound the piece from outside, and clockwise loops are holes.
@@ -70,10 +78,11 @@ enum RoomArchitecturalACTPlanClip {
         for triangle in triangles where overlaps(triangle, rectangle) {
             // The sign comes from the clipped intersection as the clip produced it. Identity follows, and it merges
             // only identical coordinates, so no later step can collapse a positive polygon.
-            let intersection = try clip(triangle, to: rectangle, crossings)
-            guard exactSign(intersection) > 0 else {
+            let clipped = try clip(triangle, to: rectangle, crossings)
+            guard exactSign(clipped.map(\.point)) > 0 else {
                 continue
             }
+            let intersection = covering(clipped, in: rectangle, crossings)
             var ids: [Int] = []
             for point in intersection {
                 let id = vertices.index(for: point)
@@ -481,7 +490,7 @@ enum RoomArchitecturalACTPlanClip {
         _ triangle: [Point],
         to rectangle: Rectangle,
         _ crossings: RoomArchitecturalACTCrossingTable
-    ) throws -> [Point] {
+    ) throws -> [ClipVertex] {
         var polygon = triangle.indices.map { index -> ClipVertex in
             let start = triangle[index]
             let end = triangle[(index + 1) % triangle.count]
@@ -490,7 +499,213 @@ enum RoomArchitecturalACTPlanClip {
         for side in ClipSide.allCases {
             polygon = try clipHalfPlane(polygon, to: side, rectangle, crossings)
         }
-        return polygon.map(\.point)
+        return polygon
+    }
+
+    // MARK: Contour coverage
+
+    /// Columns on each side of a contour crossing in which coverage matches the footprint exactly.
+    static let exactCoverageColumns = 16
+
+    /// The clipped polygon with each edge along a contour edge replaced by its covering chain.
+    private static func covering(
+        _ polygon: [ClipVertex],
+        in rectangle: Rectangle,
+        _ crossings: RoomArchitecturalACTCrossingTable
+    ) -> [Point] {
+        let points = polygon.map(\.point)
+        var result: [Point] = []
+        for index in polygon.indices {
+            let start = points[index]
+            let end = points[(index + 1) % points.count]
+            result.append(start)
+            guard start.x != end.x || start.z != end.z,
+                  case let .segment(first, second) = polygon[index].origin,
+                  let edge = crossings.contourEdge(first, second),
+                  (end.x - start.x) * (edge.end.x - edge.start.x) + (end.z - start.z) * (edge.end.z - edge.start.z) > 0
+            else {
+                continue
+            }
+            let others = points.indices.compactMap { other -> (Point, Point)? in
+                let from = points[other]
+                let to = points[(other + 1) % points.count]
+                return other == index || (from.x == to.x && from.z == to.z) ? nil : (from, to)
+            }
+            let chain = ContourChain(edge: edge, rectangle: rectangle, others: others)
+            result += chain.points(from: start, to: end)
+        }
+        return result
+    }
+
+    /// The covering chain of one clipped edge along a contour edge, from one realized point to the next.
+    private struct ContourChain {
+        enum Axis: CaseIterable {
+            case x
+            case z
+        }
+
+        let edge: RoomArchitecturalACTCrossingTable.ContourEdge
+        let rectangle: Rectangle
+        /// The other edges of the clipped polygon. Chain points stay strictly on their inner side.
+        let others: [(Point, Point)]
+
+        /// The chain points strictly between `start` and `end`, in order.
+        func points(from start: Point, to end: Point) -> [Point] {
+            let startSide = orientation(edge.start, edge.end, start)
+            let endSide = orientation(edge.start, edge.end, end)
+            // A chord between points on or outside the edge already covers every footprint point beside it.
+            guard startSide > 0 || endSide > 0 else {
+                return []
+            }
+            let shortSpan = 2 * exactCoverageColumns + 2
+            for axis in Axis.allCases where coordinate(edge.start, axis) != coordinate(edge.end, axis) {
+                let from = coordinate(start, axis)
+                let to = coordinate(end, axis)
+                guard var values = Self.columns(from: from, to: to, limit: shortSpan) else {
+                    continue
+                }
+                // An endpoint's own column counts unless it is a rectangle side, which the table already realizes.
+                if !isBound(from, axis) {
+                    values.insert(from, at: 0)
+                }
+                if !isBound(to, axis) {
+                    values.append(to)
+                }
+                let candidates = values.map { inner(at: $0, axis) }.filter(admits)
+                return Array(Self.hull([start] + candidates + [end]).dropFirst().dropLast())
+            }
+            let leading = startSide > 0 ? window(at: start, toward: end) : nil
+            let trailing = endSide > 0 ? window(at: end, toward: start) : nil
+            if let leading, let trailing, !ordered(leading, before: trailing, from: start, to: end) {
+                let merged = leading.inner + trailing.inner.reversed()
+                return Array(Self.hull([start] + merged + [end]).dropFirst().dropLast())
+            }
+            var chain: [Point] = []
+            if let leading {
+                chain += Self.hull([start] + leading.inner).dropFirst()
+                chain += leading.outer.map { [$0] } ?? []
+            }
+            if let trailing {
+                chain += trailing.outer.map { [$0] } ?? []
+                chain += Self.hull(trailing.inner.reversed() + [end]).dropLast()
+            }
+            return chain
+        }
+
+        /// The inner points of the columns next to a crossing, and the outer point of the column after them. The
+        /// columns run across the side line the crossing lies on.
+        private func window(at point: Point, toward other: Point) -> (inner: [Point], outer: Point?)? {
+            let axis: Axis = point.x == rectangle.minX || point.x == rectangle.maxX ? .x : .z
+            let to = coordinate(other, axis)
+            guard coordinate(edge.start, axis) != coordinate(edge.end, axis), coordinate(point, axis) != to else {
+                return nil
+            }
+            var value = coordinate(point, axis)
+            var inner: [Point] = []
+            for _ in 0..<exactCoverageColumns {
+                value = Self.step(value, toward: to)
+                let candidate = self.inner(at: value, axis)
+                guard value != to, admits(candidate) else {
+                    return (inner, nil)
+                }
+                inner.append(candidate)
+            }
+            value = Self.step(value, toward: to)
+            let outer = self.outer(at: value, axis)
+            return (inner, value != to && admits(outer) ? outer : nil)
+        }
+
+        /// Whether the leading window ends before the trailing window starts along the clipped edge.
+        private func ordered(
+            _ leading: (inner: [Point], outer: Point?),
+            before trailing: (inner: [Point], outer: Point?),
+            from start: Point,
+            to end: Point
+        ) -> Bool {
+            let dx = end.x - start.x
+            let dz = end.z - start.z
+            func along(_ point: Point) -> Double {
+                (point.x - start.x) * dx + (point.z - start.z) * dz
+            }
+            guard let last = leading.outer ?? leading.inner.last, let first = trailing.outer ?? trailing.inner.last else {
+                return true
+            }
+            return along(last) < along(first)
+        }
+
+        /// The representable point of column `value` on the footprint's side of the edge that lies nearest the edge,
+        /// kept inside the rectangle.
+        private func inner(at value: Double, _ axis: Axis) -> Point {
+            let vertical = axis == .x
+            let exact = RoomArchitecturalACTCrossingTable.quotient(edge.start, edge.end, vertical: vertical, value: value)
+            let inward = RoomArchitecturalACTCrossingTable.inward(edge, vertical: vertical)
+            let across = RoomArchitecturalACTCrossingTable.directedQuotient(exact.numerator, exact.denominator, toward: inward)
+            return point(value, clamped(across, axis), axis)
+        }
+
+        /// The representable point of column `value` just past the edge, outside the footprint, kept inside the
+        /// rectangle.
+        private func outer(at value: Double, _ axis: Axis) -> Point {
+            let inside = inner(at: value, axis)
+            let across = axis == .x ? inside.z : inside.x
+            let inward = RoomArchitecturalACTCrossingTable.inward(edge, vertical: axis == .x)
+            return point(value, clamped(inward > 0 ? across.nextDown : across.nextUp, axis), axis)
+        }
+
+        private func admits(_ candidate: Point) -> Bool {
+            others.allSatisfy { orientation($0.0, $0.1, candidate) > 0 }
+        }
+
+        private func point(_ value: Double, _ across: Double, _ axis: Axis) -> Point {
+            axis == .x ? Point(x: value, z: across) : Point(x: across, z: value)
+        }
+
+        private func coordinate(_ point: Point, _ axis: Axis) -> Double {
+            axis == .x ? point.x : point.z
+        }
+
+        private func isBound(_ value: Double, _ axis: Axis) -> Bool {
+            axis == .x
+                ? value == rectangle.minX || value == rectangle.maxX
+                : value == rectangle.minZ || value == rectangle.maxZ
+        }
+
+        private func clamped(_ across: Double, _ axis: Axis) -> Double {
+            axis == .x
+                ? min(max(across, rectangle.minZ), rectangle.maxZ)
+                : min(max(across, rectangle.minX), rectangle.maxX)
+        }
+
+        /// The doubles strictly between `from` and `to`, in order from `from`, or nil when there are more than
+        /// `limit`.
+        static func columns(from: Double, to: Double, limit: Int) -> [Double]? {
+            var values: [Double] = []
+            var value = step(from, toward: to)
+            while value != to, from != to {
+                guard values.count < limit else {
+                    return nil
+                }
+                values.append(value)
+                value = step(value, toward: to)
+            }
+            return values
+        }
+
+        static func step(_ value: Double, toward target: Double) -> Double {
+            target > value ? value.nextUp : value.nextDown
+        }
+
+        /// The convex chain from the first point to the last with every point on its left. Each kept point turns left.
+        static func hull(_ points: [Point]) -> [Point] {
+            var chain: [Point] = []
+            for point in points {
+                while chain.count >= 2, orientation(chain[chain.count - 2], chain[chain.count - 1], point) <= 0 {
+                    chain.removeLast()
+                }
+                chain.append(point)
+            }
+            return chain
+        }
     }
 
     /// The origin of the segment from `start` to `end`, with its endpoints in lexicographic order.
