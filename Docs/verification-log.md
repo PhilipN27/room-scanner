@@ -9846,3 +9846,70 @@ Limitations for review:
 2. Unaffected placements keep nearest rounding, as the ordinary-controls rule requires. There, a knee-side face can lie up to half an ulp inside the exact knee back, as at z = 30 inches for the catalog 11-inch knee. The mutant that applies the realization everywhere moves those faces and turns the ordinary controls red.
 3. With `start > 0` and no computed clause, a 2^-60 m start beside a full-run section is accepted, but it has no extent beside the half run in stored coordinates. That counter therefore emits no transaction top, because the generic box guard emits nothing for a box with no extent.
 4. The campaign verdict checks that each mutant fails its intended reds, a subset test. Extra failures are listed above and were not gated.
+
+## 2026-12-01, ArchViz Milestone 2 round-12 wall and ACT exact topology closure (`m2-r9-wall-act-exact-topology-closure`)
+
+Status: round-12 B02 and B07 are implemented and verified by the Core campaign and full lanes. B02 is evidence only: four new public exact-output tests pass on the unchanged lattice. B07 fixes the frozen four-vertex ACT outline's shallow-edge coverage loss in both upper tiles. Earlier B02 and B07 entries above stay as historical evidence, and this entry changes none of their lines. No feature record was created.
+
+Scope: against HEAD `0b2ac34`. Production: `RoomArchitecturalACTCrossingTable.swift` and `RoomArchitecturalACTPlanClip.swift`. `RoomArchitecturalWallLattice.swift` is unchanged. Tests: `RoomArchitecturalACTCrossingTests.swift` (10 tests, was 4) and `RoomArchitecturalWallCornerTopologyTests.swift` (11 tests, was 7).
+
+Authorization: the 2026-12-01 user approval for this reopened feature's new Core build, tests, and mutation campaign, with no important-use floor, no readings as gates, no sampler, and no wait loop. The 10 GiB raw-free minimum was checked before each lane. Raw free space at lane start ranged from 25,059,954,688 to 27,052,138,496 bytes. Nothing was deleted. Times are UTC.
+
+Production behavior (B07):
+- The crossing table keeps each contour edge, used once, in triangle winding order. Each crossing records the side of the footprint it faces. When every crossing in a group agrees, the contour crossing is realized at the nearest Double toward the footprint instead of the nearest Double, so the realized crossing never lies outside the authored edge.
+- `covering()` in the plan clip replaces each clipped edge that lies along a contour edge with a chain of realized points. Next to each crossing, for 16 columns, the chain passes through the representable point of each column on the footprint's side nearest the edge. It then steps to the nearest representable point outside the edge. Spans of 34 columns or fewer use the exact convex chain of their points. Chain points stay strictly inside the other edges of the clipped polygon, so no piece reaches into another, and neighbouring cells share bit-identical boundary points.
+- With this change, the frozen outline covers `(p.nextUp, 2.75, zHat)` in the upper-right tile and `(p - 2u, 2.75, zHat + u)` in the upper-left tile. `(p, 2.75, zHat + u)` and `(p + u, 2.75, zHat + u)` stay outside coverage, as the authored outline requires.
+
+Tests:
+- B07 (6 new): `testFrozenOutlineCoversBothUpperTileProbesWhileBothOutsideControlsStayUncovered`; `testFrozenOutlineTwoSidedRepresentableWindowMatchesAuthoredCoverageOnBothAxes` (every representable point in a two-sided window on both clip axes must match authored coverage exactly); `testOutwardRoundingVariantTwoSidedRepresentableWindowMatchesAuthoredCoverageOnBothAxes` (a variant outline whose crossing ties round outward under nearest; the exact oracle uses a two-sum helper); `testFrozenOutlineRetainsExactColumnsAtTheSharedLineAndTheRoundNineProbe`; `testSeededShallowCrossingsCoverEveryAuthoredPointBesideEachCrossing`; `testGridNodeAndGridLineCollisionsCoverEveryAuthoredPointBesideEachCrossing`. The round-9 lower-right exact-positive cell, the `(0.9375, 2.75, p.nextUp)` probe, the round-8 d = 1e-12, 2e-9, 5e-9, and 1e-6 slivers, exact zero-area contact, visible-sliver, exposed-flange, member-fit, and ACT inventory controls are unchanged and green.
+- B02 (4 new): `testSharedLevelCornerExactOutputMatchesAuthoredBoundsAtOriginAndFarTranslation`, and the same test for the positive-gap (2^-56 m), exact-coincident, and wide-gap fixtures. Each runs at the origin and at a 32768 m translation. The oracle does not reuse production transforms. It reads coordinates as exact Int64 counts of 2^-58 m, computes orientation with exact integers, and checks emitted-face incidence along vertical probe lines at 15 plan positions with alternation and closure checks. It reads occupancy at every Double and at every odd unit inside each band within three steps of each authored level, and at each Double neighbour of every critical one-ulp band. It requires no aperture intrusion and allows enlargement only within one step of directed rounding. It also pins the exact corner level set and the reveal-face rectangle, orientation, and coverage. Readings: shared-level 2,778 (90 band neighbours, 100 enlargement readings), positive-gap 2,776 (75, 100), exact-coincident 3,466 (90, 32), wide-gap 3,742 (120, 84). Every fixture had 0 intrusions.
+
+Native evidence (macOS host SwiftPM, arm64). The campaign ran `python3 -B native/round12/round12_campaign.py` from the repository root, serially, from 19:57:44Z to 20:11:49Z on HEAD `0b2ac34`. Every lane built with exit 0, ran the same named inventory as its fixed lane, and had an empty script-checked inventory diff. Failing counts are test methods.
+
+| Family and lane | Failing methods | New names failed | Historical names failed |
+| --- | --- | --- | --- |
+| B07 fixed (95 names, 7 suites) | 0 | 0 | 0 |
+| B07 red (HEAD table and clip) | 6 | 6 of 6 | 0 |
+| B07 nudge-only (one nextUp nudge, no chain) | 6 | 6 of 6 | 0 |
+| B07 nearest-contour (nearest rounding for contour crossings) | 1 | the outward-rounding variant | 0 |
+| B07 table-no-clamp | 5 | the seeded and collision coverage tests | 3: exact collisions, round-9 lower-right cell, seeded exact-positive cells |
+| B07 origin-dropped | 56 | 6 of 6 | 50 |
+| B07 restored | 0 | 0 | 0 |
+| B02 fixed (47 names, 4 suites) | 0 | 0 | 0 |
+| B02 red (lattice at `2656e83^`) | 8 | shared-level, positive-gap, exact-coincident | 5 |
+| B02 no-band-split | 8 | shared-level, positive-gap, exact-coincident | 5 |
+| B02 no-lift | 2 | exact-coincident | 1 |
+| B02 nearest-bottom | 8 | shared-level, positive-gap, wide-gap | 5 |
+| B02 nearest-top | 7 | shared-level, positive-gap, wide-gap | 4 |
+| B02 restored | 0 | 0 | 0 |
+
+Restoration: every rewriting lane restored the fixed bytes. The final production bytes equal the fixed bytes (`finalBytesIdentical: true`), and the 338-file digest snapshot matched before and after.
+
+Full Core suite (20:12:08Z to 20:37:59Z): `swift test --scratch-path native/core-scratch --disable-index-store` exit 0, `Executed 1628 tests, with 0 failures (0 unexpected) in 1547.921 (1548.065) seconds`. That is the 1618 recorded above plus the 10 new tests. `full-core-test.log` has 0 `error:` and 0 `warning:` lines.
+
+Artifacts (`room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/native/round12/`, SHA-256):
+- `campaign/summary.json` `a7a76dac8ff3d0492e1974e8126323aa8e5e0387670d161427f93184f4f098e2`
+- `campaign/digests-before.json` `d634e2baea395c38ec979669f5ad3d010c6bace19e94455c72beb05053109a35`
+- `campaign/b07-fixed-test.log` `b73c082539e20559c9a9872fe1cccc64d93458694c72d7900dd90a069555c14c`
+- `campaign/b02-fixed-test.log` `df9f6ec10a13ee5d11ca5c1beb67ffe6287255b0c7479f30ce8978b00786cfa5`
+- `full-core-test.log` `93e1efaec79ff3c50c209db9c4469859e12d2f7083c62da66803288e4c8ae0d9`
+- `round12_campaign.py` `38b8517618ca123dcc6f5e4a4cf800a79e71364f312fa448c3e6b857e2077c84`
+
+Tested bytes (SHA-256):
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTCrossingTable.swift` `c09e5d0d5e2b5f6d1cd82c3e56bfd30d8dba268bfe8e171d53774d155d310fcd`
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTPlanClip.swift` `6670232c88c706b9b5e0240250413e0ef9fc55ab378ec10834967b5b57b58ba9`
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalWallLattice.swift` (unchanged) `826a24cc642599ce8c595a93a409e940a351ab9676c34ade5d7570138b11b995`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalACTCrossingTests.swift` `be756936b2f9191603b8bd1a25b93caa46752db2dc9e42e3350af7adfd855031`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalWallCornerTopologyTests.swift` `2d596aeb6066f6e68450c6705adc97e02616238d1009985f9a105da9f395db80`
+
+Verification log before this entry: 9,848 lines, SHA-256 `de60d19173b857f1ff5099c2004d6946936da886de84e294ebe0027967ed7262`.
+
+Evidence tier: macOS host SwiftPM build and XCTest for Core. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
+
+Not run: xcodebuild, Swift app and UI tests, app installs, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`. None were authorized for this feature. No capacity reading gated anything.
+
+Limitations for review:
+1. B02 has no production change. Its red lane uses the pre-fix lattice at `2656e83^`, because the current lattice already passes the new oracles. The mutants show the oracles reject removing the band split, removing the coincident lift, and nearest rounding at either band edge.
+2. Exact representable-point coverage, where a point is covered exactly when it is inside the footprint, holds within the 16-column window on each side of a contour crossing. Past that window the chain steps to the nearest representable point outside the edge. Every footprint point there stays covered, but some representable points just outside the edge can be covered too.
+3. The fixed code also covers some representable points just outside the authored contour beside grid-node and grid-line collision crossings. These are not positive overlap between cells. A one-sided "no overreach" check was tried in the seeded and collision tests and was not kept for this reason.
+4. The campaign verdict checks that each lane fails its intended reds, a subset test. Extra historical failures are listed above and were not gated.
