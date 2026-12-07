@@ -267,6 +267,17 @@ enum RoomPharmacyRxCounterValidation {
             guard hasLeftRun || RoomPharmacyRxResidue.isPositive(rightRemainder) else {
                 throw RoomArchitecturalSceneError.invalid(path: "\(base).widthMeters", reason: .transactionLevelInvalid)
             }
+            // Exact representability exception (VAL-CORE-018): when the sole stored left run width is exactly zero and
+            // the calculated right remainder is also exactly zero, reject typed before mesh generation so no partial
+            // transaction, storage, or privacy parts are emitted.
+            let half = counter.runLengthMeters / 2
+            let storedLeftRunWidth = (section.startMeters - half) - (-half)
+            if hasLeftRun, rightRemainder == 0, storedLeftRunWidth == 0 {
+                throw RoomArchitecturalSceneError.invalid(
+                    path: "\(base).startMeters",
+                    reason: .transactionRunUnrepresentable
+                )
+            }
         case .lShaped:
             // The return leg occupies the last `depth` of the run, so the section must end before it.
             let returnFootprintStart = counter.runLengthMeters - counter.depthMeters

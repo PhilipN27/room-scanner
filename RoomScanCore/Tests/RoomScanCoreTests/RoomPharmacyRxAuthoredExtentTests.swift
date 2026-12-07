@@ -388,26 +388,320 @@ final class RoomPharmacyRxAuthoredExtentTests: XCTestCase {
         }
     }
 
+    // MARK: Round-12 rotated, unturned-survivor, and two-ulp rear realization
+
+    private func round12RearVariant(
+        kneeHeightInches: Double,
+        kneeDepth: Double,
+        shape: RoomPharmacyRxCounterShape = .straight,
+        returnInches: Double? = nil
+    ) throws -> RoomPharmacyRxCounterVariant {
+        var layout = try Layout.catalog(shape: shape, returnInches: returnInches)
+        layout.run = shape == .straight ? 2.5 : try inch(120)
+        layout.depth = 0.625
+        layout.start = shape == .straight ? 0.75 : try inch(36)
+        layout.width = shape == .straight ? 1.0 : try inch(36)
+        layout.knee = try inch(kneeHeightInches)
+        layout.kneeDepth = kneeDepth
+        layout.storage = try inch(1e-8)
+        return layout.variant
+    }
+
+    private func exactNearestRotated(
+        _ vertex: SIMD3<Double>,
+        at placement: RoomPharmacyRxRotatedRearOracle.Placement
+    ) -> SIMD3<Double> {
+        let c = cos(placement.rotationRadians)
+        let s = sin(placement.rotationRadians)
+        return SIMD3(
+            vertex.x * c + vertex.z * s + placement.x,
+            vertex.y,
+            -vertex.x * s + vertex.z * c + placement.z
+        )
+    }
+
+    func testUnturnedOneUlpRearSurvivorUsesConservativeKneeFaceWithoutRearWidening() throws {
+        // Unturned center (2, 0x1.0000000000001p-3): nearest placement produces a distinct knee face
+        // (0x1.bfffffffffffep-2) that intrudes into the exact knee void by 2^-55 m even though the tightest
+        // conservative knee face (0x1.bffffffffffffp-2) is strictly below the rear bound (0x1.cp-2).
+        // Realization must move only the knee face and keep rearSteps == 0.
+        let survivorCenter = RoomPharmacyRxRotatedRearOracle.Placement(
+            x: 2.0,
+            z: 0x1.0000000000001p-3,
+            rotationRadians: 0
+        )
+        for (label, kneeInches, rearCount) in [("equal height", 34.0, 2), ("lower knee", 27.0, 1)] {
+            let variant = try round12RearVariant(kneeHeightInches: kneeInches, kneeDepth: Double(0.625).nextDown)
+            let realized = try RoomPharmacyRxRotatedRearOracle.assertRealRotatedRear(
+                variant,
+                at: [survivorCenter],
+                rearCount: rearCount
+            )
+            XCTAssertEqual(realized.count, 1, label)
+            XCTAssertEqual(realized[0].count, rearCount, label)
+            for face in realized[0] {
+                XCTAssertTrue(face.leftKneeMoved && face.rightKneeMoved, "\(label): conservative knee face moves out of knee void")
+                XCTAssertEqual(face.leftKneeDom, 0x1.bffffffffffffp-2, "\(label): tightest conservative knee face")
+                XCTAssertEqual(face.rightKneeDom, 0x1.bffffffffffffp-2, "\(label): tightest conservative knee face")
+                XCTAssertEqual(face.leftRearDom, 0x1.cp-2, "\(label): rear face stays on rear bound")
+                XCTAssertEqual(face.rightRearDom, 0x1.cp-2, "\(label): rear face stays on rear bound")
+                XCTAssertEqual(face.leftRearSteps, 0, "\(label): no unnecessary rear widening")
+                XCTAssertEqual(face.rightRearSteps, 0, "\(label): no unnecessary rear widening")
+            }
+        }
+    }
+
+    func testRotatedOneUlpRearWitnessesKeepClosedPositiveVolumeAndMinimalRearDisplacement() throws {
+        // Legal half-turns, quarter-turns, and oblique rotations must emit closed positive-volume rear solids
+        // with exact rotated-frame knee conservatism and minimal rearward displacement.
+        let straightPlacements: [RoomPharmacyRxRotatedRearOracle.Placement] = [
+            .init(x: 2.0, z: 2.5, rotationRadians: .pi),
+            .init(x: 2.0, z: 2.5, rotationRadians: -.pi),
+            .init(x: 2.0, z: 2.5, rotationRadians: .pi / 2),
+            .init(x: 2.0, z: 2.5, rotationRadians: -.pi / 2),
+            .init(x: 2.0, z: 2.5, rotationRadians: 3 * .pi / 2),
+            .init(x: 1.2192, z: 0.5, rotationRadians: .pi / 2),
+            .init(x: 2.0, z: 2.5, rotationRadians: .pi / 4),
+            .init(x: 2.0, z: 2.5, rotationRadians: 0.3),
+            .init(x: 2.0, z: 2.5, rotationRadians: -.pi / 3),
+        ]
+        for (label, kneeInches, rearCount) in [("straight equal height", 34.0, 2), ("straight lower knee", 27.0, 1)] {
+            let variant = try round12RearVariant(kneeHeightInches: kneeInches, kneeDepth: Double(0.625).nextDown)
+            let realized = try RoomPharmacyRxRotatedRearOracle.assertRealRotatedRear(
+                variant,
+                at: straightPlacements,
+                rearCount: rearCount
+            )
+            // Half-turn and quarter-turns at (2, 2.5) require exactly 1 representable rear step.
+            for index in 0..<5 {
+                for face in realized[index] {
+                    XCTAssertEqual(face.leftRearSteps, 1, "\(label) placement \(straightPlacements[index]) left rear step")
+                    XCTAssertEqual(face.rightRearSteps, 1, "\(label) placement \(straightPlacements[index]) right rear step")
+                }
+            }
+        }
+
+        // Inch-depth one-ulp witness at rotated placements.
+        var inchLayout = try Layout.catalog()
+        inchLayout.knee = inchLayout.height
+        inchLayout.kneeDepth = inchLayout.depth.nextDown
+        inchLayout.storage = try inch(1e-8)
+        try RoomPharmacyRxRotatedRearOracle.assertRealRotatedRear(
+            inchLayout.variant,
+            at: [
+                .init(x: 2.0, z: 2.5, rotationRadians: .pi),
+                .init(x: 2.0, z: 2.5, rotationRadians: .pi / 2),
+                .init(x: 2.0, z: 2.5, rotationRadians: -.pi / 2),
+            ],
+            rearCount: 2
+        )
+
+        // L-shaped one-ulp witness at rotated placements (half-turn and quarter-turn).
+        let lPlacements: [RoomPharmacyRxRotatedRearOracle.Placement] = try [
+            .init(x: inch(60), z: inch(60), rotationRadians: .pi),
+            .init(x: inch(60), z: inch(60), rotationRadians: .pi / 2),
+            .init(x: inch(60), z: inch(60), rotationRadians: -.pi / 2),
+        ]
+        for (kneeInches, rearCount) in [(34.0, 2), (27.0, 1)] {
+            let variant = try round12RearVariant(
+                kneeHeightInches: kneeInches,
+                kneeDepth: Double(0.625).nextDown,
+                shape: .lShaped,
+                returnInches: 48
+            )
+            try RoomPharmacyRxRotatedRearOracle.assertRealRotatedRear(variant, at: lPlacements, rearCount: rearCount)
+        }
+    }
+
+    func testReproducedTwoUlpCollapsedRearWitnessUsesMinimalRearDisplacement() throws {
+        // User-approved 2026-12-01 two-ulp rear witness (`kneeDepth == depth.nextDown.nextDown`) collapses at (2, 4)
+        // unturned and rotated, and uses the exact same conservative knee + minimal rearward rule.
+        let twoUlpDepth = Double(0.625).nextDown.nextDown
+        let oneStepPlacements: [RoomPharmacyRxRotatedRearOracle.Placement] = [
+            .init(x: 2.0, z: 4.0, rotationRadians: 0),
+            .init(x: 2.0, z: 4.0, rotationRadians: .pi),
+            .init(x: 4.0, z: 2.0, rotationRadians: .pi / 2),
+            .init(x: 4.0, z: 2.0, rotationRadians: -.pi / 2),
+        ]
+        let extraRotatedPlacements: [RoomPharmacyRxRotatedRearOracle.Placement] = [
+            .init(x: 2.0, z: 4.0, rotationRadians: .pi / 2),
+            .init(x: 2.0, z: 4.0, rotationRadians: -.pi / 2),
+        ]
+        for (label, kneeInches, rearCount) in [("two-ulp equal height", 34.0, 2), ("two-ulp lower knee", 27.0, 1)] {
+            let variant = try round12RearVariant(kneeHeightInches: kneeInches, kneeDepth: twoUlpDepth)
+            let realized = try RoomPharmacyRxRotatedRearOracle.assertRealRotatedRear(
+                variant,
+                at: oneStepPlacements + extraRotatedPlacements,
+                rearCount: rearCount
+            )
+            for (placement, faces) in zip(oneStepPlacements, realized) {
+                for face in faces {
+                    XCTAssertEqual(face.leftRearSteps, 1, "\(label) left rear step at \(placement)")
+                    XCTAssertEqual(face.rightRearSteps, 1, "\(label) right rear step at \(placement)")
+                }
+            }
+        }
+    }
+
+    func testRotatedOrdinaryAndCatalogCountersKeepExactNearestCoordinates() throws {
+        // Conservative realization is strictly gated to approved 1-/2-ulp rear witnesses. Ordinary, catalog, and
+        // non-witness (3-ulp) counters must retain bit-identical nearest-placed vertices at unturned and rotated placements.
+        let catalog = try Layout.catalog()
+        var tenthNanometre = try Layout.catalog()
+        tenthNanometre.knee = tenthNanometre.height
+        tenthNanometre.kneeDepth = tenthNanometre.depth - 1e-10
+        tenthNanometre.storage = try inch(1e-8)
+        var meterDepth = try Layout.catalog()
+        meterDepth.depth = 0.625
+        var shaped = try Layout.catalog(shape: .lShaped, returnInches: 48)
+        shaped.run = try inch(120)
+        let threeUlpSurvivor = try round12RearVariant(
+            kneeHeightInches: 34.0,
+            kneeDepth: Double(0.625).nextDown.nextDown.nextDown
+        )
+
+        let survivorPlacement = RoomPharmacyRxRotatedRearOracle.Placement(
+            x: 2.0,
+            z: 0x1.0000000000001p-3,
+            rotationRadians: 0
+        )
+        let rotatedControlPlacements: [RoomPharmacyRxRotatedRearOracle.Placement] = try [
+            survivorPlacement,
+            .init(x: inch(72), z: inch(72), rotationRadians: 0),
+            .init(x: 2.0, z: 2.5, rotationRadians: .pi),
+            .init(x: 2.0, z: 2.5, rotationRadians: .pi / 2),
+            .init(x: 2.0, z: 2.5, rotationRadians: -.pi / 2),
+            .init(x: 2.0, z: 2.5, rotationRadians: .pi / 4),
+            .init(x: 2.0, z: 2.5, rotationRadians: 0.3),
+        ]
+
+        let controls: [(String, RoomPharmacyRxCounterVariant, [RoomPharmacyRxRotatedRearOracle.Placement])] = [
+            ("catalog", catalog.variant, rotatedControlPlacements),
+            ("0.1 nm top", tenthNanometre.variant, rotatedControlPlacements),
+            ("0.625 m depth", meterDepth.variant, rotatedControlPlacements),
+            ("L catalog", shaped.variant, rotatedControlPlacements),
+            ("3-ulp non-witness survivor", threeUlpSurvivor, [survivorPlacement]),
+        ]
+
+        for (name, variant, placements) in controls {
+            let localParts = try RoomPharmacyFixtureAssembly.parts(
+                for: try RoomPharmacyRxRotatedRearOracle.fixture(variant, at: .init(x: 0, z: 0, rotationRadians: 0))
+            )
+            for placement in placements {
+                let placedParts = try RoomPharmacyFixtureAssembly.parts(
+                    for: try RoomPharmacyRxRotatedRearOracle.fixture(variant, at: placement)
+                )
+                XCTAssertEqual(placedParts.count, localParts.count, "\(name) part count at \(placement)")
+                for (localPart, placedPart) in zip(localParts, placedParts) {
+                    let expectedPositions = localPart.mesh.positions.map { exactNearestRotated($0, at: placement) }
+                    XCTAssertEqual(
+                        placedPart.mesh.positions,
+                        expectedPositions,
+                        "\(name) \(localPart.mesh.name) must keep exact nearest vertices at \(placement)"
+                    )
+                }
+            }
+        }
+    }
+
     // MARK: Authored start
 
-    func testPositiveAuthoredStartBelowTheHalfRunRoundingIsValidatedAsALeftRun() throws {
-        // A 2^-60 m start is positive, so validation counts it as the left run. The section then reaches the far end, so
-        // the calculated right remainder is exact zero. The start has no extent beside the half run in stored coordinates,
-        // so no left top can be built there, and the section spans the whole run.
+    func testSoleStoredZeroLeftRunWithExactZeroRightRemainderIsRejectedBeforeMeshGeneration() throws {
+        // User-approved 2026-12-01 exact representability exception: when a straight counter's sole stored left run
+        // width is exact zero (`start - half == -half`) and calculated right remainder is exact zero, validation
+        // rejects with `.transactionRunUnrepresentable` before any mesh generation call and emits zero partial parts.
         var layout = try Layout.catalog()
         layout.start = 0x1p-60
         layout.width = layout.run
         let variant = layout.variant
-        let local = try parts(variant, at: origin)
-        let half = layout.run / 2
-        let sections = boxes(local, .accessibleSection, .accessibleTop)
-        XCTAssertEqual(sections.map(\.lo.x), [-half], "the section starts at the left end")
-        XCTAssertEqual(sections.map(\.hi.x), [half], "the section ends at the right end")
-        XCTAssertEqual(closedOutwardFailures(local.map(\.mesh)), [], "closed solids at the origin")
-        for center in try centers(straightInches) {
-            XCTAssertEqual(closedOutwardFailures(try generated(variant, at: center)), [], "closed solids at \(center)")
+
+        var generationCalls = 0
+        var generatedParts: [RoomPharmacyAssemblyPart] = []
+        var generatedMeshes: [RoomNeutralMesh] = []
+
+        XCTAssertThrowsError(
+            try {
+                let placed = try fixture(variant, at: origin)
+                generationCalls += 1
+                generatedParts = try RoomPharmacyFixtureAssembly.parts(for: placed)
+                let scene = try RoomArchitecturalSceneFixtures.pharmacyBay(fixtures: [placed])
+                generatedMeshes = try RoomNeutralSceneGenerator.generate(scene).meshes.map(\.mesh)
+            }()
+        ) { error in
+            XCTAssertEqual(
+                error as? RoomArchitecturalSceneError,
+                .invalid(path: "variant.accessibleSection.startMeters", reason: .transactionRunUnrepresentable)
+            )
         }
+        XCTAssertEqual(generationCalls, 0, "typed rejection must happen before any mesh generation call")
+        XCTAssertTrue(generatedParts.isEmpty, "no partial transaction, storage, privacy, or counter parts may be emitted")
+        XCTAssertTrue(generatedMeshes.isEmpty, "no partial scene meshes may be emitted")
+
+        // The same exact representability rejection must fire on JSON decode before mesh generation.
+        let validFixture = try fixture(try Layout.catalog().variant, at: origin)
+        let encoded = try JSONEncoder().encode(validFixture)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var variantJSON = try XCTUnwrap(json["variant"] as? [String: Any])
+        var rxJSON = try XCTUnwrap(variantJSON["value"] as? [String: Any])
+        var sectionJSON = try XCTUnwrap(rxJSON["accessibleSection"] as? [String: Any])
+        sectionJSON["startMeters"] = 0x1p-60
+        sectionJSON["widthMeters"] = layout.run
+        rxJSON["accessibleSection"] = sectionJSON
+        variantJSON["value"] = rxJSON
+        json["variant"] = variantJSON
+        let tamperedData = try JSONSerialization.data(withJSONObject: json)
+
+        var decodeGenerationCalls = 0
+        XCTAssertThrowsError(
+            try {
+                let decoded = try JSONDecoder().decode(RoomPlacedFixture.self, from: tamperedData)
+                decodeGenerationCalls += 1
+                _ = try RoomPharmacyFixtureAssembly.parts(for: decoded)
+            }()
+        ) { error in
+            XCTAssertEqual(
+                error as? RoomArchitecturalSceneError,
+                .invalid(path: "variant.accessibleSection.startMeters", reason: .transactionRunUnrepresentable)
+            )
+        }
+        XCTAssertEqual(decodeGenerationCalls, 0, "decoded payload must fail validation before mesh generation")
+
+        // Positive non-cutoff controls prove this is NOT a tolerance band:
+        // 1. Sole 2^-41 m left run (storedLeftWidth == 2^-41 > 0, rightRemainder == 0) is accepted and emits real parts.
+        var soleRepresentableLeft = try Layout.catalog()
+        soleRepresentableLeft.start = 0x1p-41
+        soleRepresentableLeft.width = soleRepresentableLeft.run - 0x1p-41
+        let soleParts = try parts(soleRepresentableLeft.variant, at: origin)
+        XCTAssertEqual(boxes(soleParts, .transactionTop, .counterTop).count, 1, "sole 2^-41 m left run emits its top")
+        XCTAssertEqual(closedOutwardFailures(soleParts.map(\.mesh)), [], "sole 2^-41 m left run is closed and positive-volume")
+        let soleGenerated = try generated(soleRepresentableLeft.variant, at: try centers(straightInches)[0])
+        XCTAssertEqual(closedOutwardFailures(soleGenerated), [], "public generation keeps sole 2^-41 m left run solid")
+
+        // 2. Non-sole 2^-60 m left start (rightRemainder == 60 in > 0) is accepted and emits the right run.
+        var nonSoleTinyStart = try Layout.catalog()
+        nonSoleTinyStart.start = 0x1p-60
+        nonSoleTinyStart.width = try inch(36)
+        let nonSoleParts = try parts(nonSoleTinyStart.variant, at: origin)
+        XCTAssertEqual(boxes(nonSoleParts, .transactionTop, .counterTop).count, 1, "right run emits when rightRemainder > 0")
+        XCTAssertEqual(boxes(nonSoleParts, .underCounterStorage, .interior).count, 1, "storage bin emits in right run")
+        XCTAssertEqual(closedOutwardFailures(nonSoleParts.map(\.mesh)), [], "non-sole 2^-60 m start builds closed solids")
+
+        // 3. L-shaped counter with 2^-60 m start keeps its return-leg transaction run and storage.
+        var lTinyStart = try Layout.catalog(shape: .lShaped, returnInches: 48)
+        lTinyStart.run = try inch(96)
+        lTinyStart.start = 0x1p-60
+        lTinyStart.width = lTinyStart.run - lTinyStart.depth
+        let lParts = try parts(lTinyStart.variant, at: origin)
+        XCTAssertFalse(boxes(lParts, .transactionTop, .counterTop).isEmpty, "L return leg emits transaction top")
+        XCTAssertEqual(closedOutwardFailures(lParts.map(\.mesh)), [], "L-shaped 2^-60 m start builds closed solids")
+
+        // 4. Exact zero start + full-run width still throws distinct `.transactionLevelInvalid`.
+        var exactZeroBoth = try Layout.catalog()
+        exactZeroBoth.start = 0
+        exactZeroBoth.width = exactZeroBoth.run
+        assertRejected(.transactionLevelInvalid, exactZeroBoth.variant)
     }
+
     func testExactFullHeightAndFullDepthPairAtAMeterDepthIsStillRejectedBeforeAnyPartIsBuilt() throws {
         var layout = try Layout.catalog()
         layout.depth = 0.625

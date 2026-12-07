@@ -9986,3 +9986,76 @@ Not run: `xcodebuild`, Swift app and UI tests, app installs, `python3 -B Scripts
 Limitations for review:
 1. B02 remains evidence-only with no production change; its red lane uses the pre-fix lattice at `2656e83^`, and all four mutants prove the exact-output oracles reject removing band splitting, coincident lifting, or directed rounding at either band edge.
 2. For exact-positive sub-ulp ACT components whose exact representable interior hull has zero area (collinear representable interior points), the approved 2026-12-07 local exception covers only the single deterministic lexicographically selected cell-interior representable point one representable step outward; all positive-area representable interior hulls have zero outside coverage, and zero-hull components with fewer than two collinear representable endpoints fail closed.
+
+## 2026-12-07 — Round-12 B11 Rx rotated/survivor rear realization and exact stored-zero sole-left-run closure (`m2-r9-rx-authored-geometry-closure`)
+
+Status: round-12 reopening of consolidated B11 (`m2-r9-rx-authored-geometry-closure`, `VAL-CORE-018` / `VAL-CORE-019`) is implemented and verified by fresh focused Rx tests, a 13-pair red/restored mutation campaign, and the full Core suite. Prior round-9 evidence (`0b2ac34`, 1,618 tests) and round-12 B02/B07 evidence (`3e26c81`, 1,632 tests) remain untouched historical checkpoints.
+
+Scope: against HEAD `3e26c81`. Production: updated `RoomArchitecturalScene.swift` (additive `RoomArchitecturalValidationReason.transactionRunUnrepresentable`), `RoomPharmacyRxCounter.swift` (exact stored-zero sole-left-run + exact-zero right-remainder typed rejection before mesh generation), and `RoomPharmacyRxRearRealization.swift` (unturned survivor and general legal rotated-frame conservative realization strictly gated to approved one-/two-ulp rear witnesses). `RoomPharmacyRxCounterAssembly.swift` and `RoomPharmacyRxResidue.swift` are unchanged. Tests: new independent arbitrary-precision dyadic rotated-frame oracle `RoomPharmacyRxRotatedRearOracle.swift` and updated `RoomPharmacyRxAuthoredExtentTests.swift` (+4 net tests; 14 tests in `RoomPharmacyRxAuthoredExtentTests`, 63 tests across the 5 `RoomPharmacyRx*` suites). The four untracked user files remain untouched.
+
+Authorization: the continuing B11 no-important-use-floor Core/mutation approval (no important-use readings as gates, no sampler, no wait loop, unchanged 10 GiB raw-free minimum checked before each run, no deletion) and the 2026-12-01 user approvals covering (a) the same minimal rearward rule for the reproduced two-ulp rear witness while preserving ordinary/catalog nearest-coordinate controls, and (b) typed rejection before mesh generation when a straight counter's sole stored left run width is exactly zero and calculated right remainder is exactly zero. Raw free space remained above 18.4 GiB throughout (19,810,725,888 bytes / 18.45 GiB after completion). Times are UTC.
+
+Production behavior (B11 round-12):
+- `RoomPharmacyRxRearRealization.swift`: strictly gates conservative realization to `isApprovedRearWitness(counter)` (`kneeDepth == depth.nextDown || kneeDepth == depth.nextDown.nextDown`), leaving ordinary, catalog, `0.1 nm`, and `3-ulp` counters on bit-identical nearest placement at unturned and rotated placements.
+- For approved one-/two-ulp rear witnesses at any legal placement (unturned, half-turns, quarter-turns, and oblique rotations), evaluates exact rotated local-Z signed distance `W(X, Z) - (c^2 + s^2) * z0` via `RoomClearanceExactArithmetic`, moves each knee-side corner to the tightest conservative Double on its non-dominant coordinate line (`W >= (c^2 + s^2) * kneeBack`), keeps each rear corner at or behind its nearest-placed rear bound with minimum representable rearward displacement (preserving `rearSteps == 0` on the unturned survivor `(2, 0x1.0000000000001p-3)` while realizing closed positive-volume solids at half-/quarter-/oblique rotations and the reproduced two-ulp `(2, 4)` witness), and guarantees strictly positive outward top/bottom triangles (`exactCrossYSign > 0`).
+- `RoomArchitecturalScene.swift` & `RoomPharmacyRxCounter.swift`: left validation and assembly continue to use `section.startMeters > 0` and only calculated right remainder uses `RoomPharmacyRxResidue.isPositive`. Adds the exact representability guard under `case .straight`: when `hasLeftRun && rightRemainder == 0 && storedLeftRunWidth == 0` (`(section.startMeters - half) - (-half) == 0`), throws `RoomArchitecturalSceneError.invalid(path: "variant.accessibleSection.startMeters", reason: .transactionRunUnrepresentable)` before any fixture/mesh generation call and emits zero partial parts. Not a tolerance cutoff: `2^-41 m` (two-run and sole-left-run), `0.5e-12 m` left start, non-sole `2^-60 m` left start with positive right run, L-shaped `2^-60 m` start, `0.75 nm` split, `50/2/48` exact-fit, `1e-16 m` storage control, and exact full-height/full-depth knee rejection (`.accessibleSectionInvalid`) all remain unchanged.
+
+Tests & independent oracles:
+- `RoomPharmacyRxRotatedRearOracle.swift`: self-contained arbitrary-precision dyadic integer arithmetic (`ExactDyadic` built from IEEE-754 bit patterns, completely independent of `RoomClearanceExactArithmetic` and `RoomPharmacyRxRearRealization`) plus independent exact welded closed-manifold and 6-fold signed volume verifier (`independentClosedOutwardFailures`), checking exact rotated knee conservatism, tightest conservative knee face, realized rear bound, minimal rearward displacement, open rotated knee void, open rotated storage retrieval channel, and declared accessible top height/span through both `RoomPharmacyFixtureAssembly.parts(for:)` and `RoomNeutralSceneGenerator.generate(scene)`.
+- `RoomPharmacyRxAuthoredExtentTests.swift`:
+  - `testUnturnedOneUlpRearSurvivorUsesConservativeKneeFaceWithoutRearWidening`: verifies `(2, 0x1.0000000000001p-3)` equal-height and lower-knee witnesses move knee face to `0x1.bffffffffffffp-2` with rear face unchanged at `0x1.cp-2` (`rearSteps == 0`).
+  - `testRotatedOneUlpRearWitnessesKeepClosedPositiveVolumeAndMinimalRearDisplacement`: verifies half-turns (`±pi`), quarter-turns (`±pi/2`, `3pi/2`), and oblique angles (`pi/4`, `0.3`, `-pi/3`) across meter-depth straight (equal-height/lower-knee), inch-depth straight, and L-shaped counters.
+  - `testReproducedTwoUlpCollapsedRearWitnessUsesMinimalRearDisplacement`: verifies `0.625.nextDown.nextDown` equal-height and lower-knee witnesses at unturned `(2, 4)` and rotated half-/quarter-turns.
+  - `testRotatedOrdinaryAndCatalogCountersKeepExactNearestCoordinates`: verifies bit-identical nearest-placed vertices for catalog, `0.1 nm`, `0.625 m` catalog knee, L catalog, and `3-ulp` non-witness survivor controls at unturned and rotated placements.
+  - `testSoleStoredZeroLeftRunWithExactZeroRightRemainderIsRejectedBeforeMeshGeneration`: replaces the old `2^-60 m` acceptance test; verifies direct `RoomPlacedFixture` init and JSON decode both throw `.transactionRunUnrepresentable` at `variant.accessibleSection.startMeters` with `generationCalls == 0` and zero partial parts, alongside positive non-cutoff controls (`2^-41 m` sole left run, non-sole `2^-60 m` left start, L-shaped `2^-60 m`, and distinct `.transactionLevelInvalid` for `start = 0, width = run`).
+
+Native evidence (macOS host SwiftPM, arm64). Executed serially via `python3 -B .../native/round12/rx_round12_campaign.py` on 2026-12-07 with `--scratch-path .../build-r12` outside the repository. Every mutation lane built cleanly with 0 compile errors, produced the intended behavioral red, restored byte-identically (SHA-256 verified), and passed its restored run with an exact equal named inventory (`inventory_diff_count == 0`).
+
+| Lane | Red result | Restored result | Inventory diff | Byte restoration |
+| --- | --- | --- | --- | --- |
+| Focused Rx suite (`--filter RoomPharmacyRx`) | n/a | 63/63 passed (`122.117s`) | n/a | n/a |
+| `redhead` (HEAD `3e26c81` logic + enum decl, `RoomPharmacyRxAuthoredExtentTests`) | 4/14 failed | 14/14 passed | 0 | SHA-256 identical |
+| `r12-sole-zero-left-guard-removed` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-sole-zero-left-tolerance-cutoff` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-unturned-survivor-bypass` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-rotated-realization-disabled` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-two-ulp-gate-dropped` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-universal-conservative-rewrite` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-rotated-extra-rear-step` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r12-knee-nearest-no-conservatism` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r9-right-residue-zero-check` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r9-left-uses-residue-gate` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r9-knee-height-uses-residue-gate` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+| `r9-knee-depth-uses-residue-gate` | 1/1 failed | 1/1 passed | 0 | SHA-256 identical |
+
+Full Core suite: `swift test --scratch-path .../m2-r9-rx-authored-geometry-closure/build-r12` exit 0, `Executed 1636 tests, with 0 failures (0 unexpected)` in `1879.153s` (1,632 from `3e26c81` plus 4 net new in `RoomPharmacyRxAuthoredExtentTests`; non-anchored parser confirmed 1,636/1,636 passed, 0 failed; `full-core.log` has 0 `error:` and 0 `warning:` lines).
+
+Artifacts (`room-scanner-archviz-readiness/m2-r9-rx-authored-geometry-closure/native/round12/`, SHA-256):
+- `rx_round12_campaign.py` `4fccf71e90f6358e0db7058ff81100bbe173019487098fff5015439418bc519b`
+- `focused.log` `b2bfee038830f5ea5f8171a17b24abdfd97a96becdf5ddabc453de658c716291`
+- `redhead-red.log` `45a9ad34a618b105837962a2a2be372f0db76fb77ca011e15e7343cdf7ce33e1`
+- `redhead-restored.log` `c261eea3c67db2dde83fa4ece8700ffa80c6078a0f30246bedc582883a87776f`
+- `full-core.log` `76dd3fcd301373d8c36c14a3683351a26f4abe562363b3b5573a72512e13c188`
+- `summary-full.json` `3692c5e1b6e41c8e0837536e5eb6a9c44af8ac6f07dc0b5a2cd4212f25d25741`
+- `summary-round12-reconciled.json` `329af7e2c9a714576fa5f4bb84d559f429c2f3bd8e3eacf18fdcd0e700dbf401`
+
+Tested bytes (SHA-256):
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalScene.swift` `33c8637e226ae98b735547fa21e881942dd222b2e7d5e22909dd35cd8ed4dc5a`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxCounter.swift` `e57cb48babe8b0dcd28314f5be84b2bc90cc04ae41de2f5033f70d9eb6447cdd`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxRearRealization.swift` `1fc3838d5b3c920f0c1e2dfd337e8e574a8cf68a26b6afdf6a859ee4ee2ceedf`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxCounterAssembly.swift` (unchanged) `c3a03a5453a8dea73ca357e190125539aabf5431a657c0824c1f076458111334`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxResidue.swift` (unchanged) `8308cb8fdccc2730a1396cb2d8f19899740385ba06c1b563766d274db4672bf7`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxAuthoredExtentTests.swift` `8a53f17d128bc6c164bc4ef97e338b3763230c4ebd03da43d206bc34a6f108cb`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxRotatedRearOracle.swift` `f06b059385a5a05533397ae6d08e30c541858be7c0e739c90527905274d6c669`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxRearOracle.swift` (unchanged) `22b480f3ec89aa90fd0364e03ac44721ef25c8902894ba2fa2a0fa4a9353d7a2`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxResidueTests.swift` (unchanged) `42d30cca6ccef742c9ca4e6fb3b9cfc926421ae4f8c46dbd9472586ae92cf825`
+
+Verification log before this entry: 9,988 lines, SHA-256 `4823d520f24f126e4a294383843652391afcbfe1333febb2eeb397ed9c7c0a67`.
+
+Evidence tier: macOS host SwiftPM build and XCTest for `RoomScanCore`. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
+
+Not run: `xcodebuild`, unsigned iOS build, iPhone/iPad Simulator lanes, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (structural/native/Simulator lanes remain with milestone validators per feature scope). No capacity reading gated anything.
+
+Limitations for review:
+1. Conservative rear realization applies strictly to the approved one-ulp (`depth.nextDown`) and two-ulp (`depth.nextDown.nextDown`) rear witnesses; ordinary, catalog, `0.1 nm`, and deeper counters remain on bit-identical nearest placement across unturned and rotated placements.
+2. The exact representability rejection (`.transactionRunUnrepresentable`) applies only to the exact pair `hasLeftRun && rightRemainder == 0 && storedLeftRunWidth == 0` on straight counters; it does not alter `2^-41 m`, `0.5e-12 m`, non-sole `2^-60 m`, L-shaped counters, or exact full-height/full-depth knee rejection (`.accessibleSectionInvalid`).

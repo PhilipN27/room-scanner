@@ -90,6 +90,7 @@ public enum RoomArchitecturalValidationReason: Sendable, Equatable {
     case unsupportedCombination
     case materialSlotMismatch
     case transactionLevelInvalid
+    case transactionRunUnrepresentable
     case accessibleSectionInvalid
     case accessibleSectionOutside
     case accessibleSectionOverlap
