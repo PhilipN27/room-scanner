@@ -9913,3 +9913,76 @@ Limitations for review:
 2. Exact representable-point coverage, where a point is covered exactly when it is inside the footprint, holds within the 16-column window on each side of a contour crossing. Past that window the chain steps to the nearest representable point outside the edge. Every footprint point there stays covered, but some representable points just outside the edge can be covered too.
 3. The fixed code also covers some representable points just outside the authored contour beside grid-node and grid-line collision crossings. These are not positive overlap between cells. A one-sided "no overreach" check was tried in the seeded and collision tests and was not kept for this reason.
 4. The campaign verdict checks that each lane fails its intended reds, a subset test. Extra historical failures are listed above and were not gated.
+
+## 2026-12-07, ArchViz Milestone 2 round-12 follow-up: ACT exact representable-hull realization and approved zero-hull exception (`m2-r9-wall-act-exact-topology-closure`)
+
+Status: round-12 follow-up for B07 is implemented and verified by the fresh Core mutation campaign and full Core suite; B02 remains evidence-only on the unchanged lattice (`RoomArchitecturalWallLattice.swift`) with all four exact-output controls and matched red/restored inventories preserved. This entry resolves the round-12 B07 overreach disclosures (`9733e94`) without altering any prior ledger line or creating any new feature record.
+
+Scope: against HEAD `9733e94`. Production: new `RoomArchitecturalACTExactHull.swift`, updated `RoomArchitecturalACTPlanClip.swift` and `RoomArchitecturalACTCrossingTable.swift`; `RoomArchitecturalWallLattice.swift` is unchanged. Tests: new `RoomArchitecturalACTExactHullTests.swift` (4 public behavioral tests, replacing the diagnostic untracked `ZZProbeACTCoverageTests.swift` without touching the four protected untracked user files).
+
+Authorization: the continuing 2026-12-01 user approval (Core build/tests and mutation campaign with no important-use floor, no readings as gates, no sampler, no wait loop, 10 GiB raw-free floor checked before each lane, no deletion) and the 2026-12-07 user approval of the narrow local zero-hull exception for exact-positive sub-ulp ACT components whose exact representable interior hull has zero area. Raw free space across the 14 campaign lanes ranged from 24,332,259,328 to 26,593,062,912 bytes (24.51 GiB before the full Core suite). Times are UTC.
+
+Production behavior (B07):
+- `RoomArchitecturalACTExactHull.swift` computes the exact rational half-plane clipped polygon and the exact convex hull of all representable IEEE-754 `Double` points lying inside the clipped region across the full cell span (using arbitrary-precision `RoomACTExactInteger`/`RoomACTExactRational` arithmetic, 1-ulp-step fast paths, and closed-form Stern-Brocot lattice hulls for uniform exponent bands). No fixed 16-column window, floating tolerance, area floor, or general cell-removal rule is used.
+- For every positive-area exact representable interior hull, realization stays strictly inward with zero representable points covered outside the authored contour, across the entire tile and at grid-node/grid-line collision crossings.
+- For an exact-positive clipped component whose exact representable interior hull has zero area (collinear representable interior points), `zeroHullRealization(...)` retains at least two existing collinear endpoints and adds only the deterministic lexicographically selected cell-interior representable point exactly one representable step outward; components with fewer than two collinear representable endpoints fail closed with `RoomNeutralMeshError.invalidMesh`. Crossing-table and shared-side vertices remain bit-identical and adjacent cells are unaffected.
+- `RoomArchitecturalACTCrossingTable.swift` preserves exact inward-directed contour crossings without outward clamping while keeping interior crossings ordered within their feasible double bounds.
+
+Tests:
+- B07 (4 new in `RoomArchitecturalACTExactHullTests.swift`, using an independent exact oracle over bit-pattern binary search and exact rational membership):
+  - `testFrozenAndVariantOutlinesHaveZeroOverreachAndZeroLossBeyondFormerSixteenColumnWindow`: proves zero authored-coverage loss and zero outside-contour overreach across the full tile span beyond the former 16-column window (covering all positive-area hulls strictly inward and matching the approved single-point zero-hull exception where exact interior hulls are collinear), while keeping both upper-tile probes covered and both outside controls uncovered.
+  - `testGridNodeAndGridLineCollisionControlsHaveZeroUnapprovedOverreachAndZeroLoss`: proves zero loss and zero unapproved overreach at the disclosed grid-node and grid-line collision controls, bit-identical shared boundaries, zero cracks, and zero positive inter-cell overlap.
+  - `testSeededShallowCrossingsMatchExceptionAwareExactHullOracleWithoutUnapprovedOverreach`: checks seeded shallow crossings across both clip axes against the independent exception-aware exact-hull oracle.
+  - `testSubUlpComponentWithFewerThanTwoCollinearEndpointsFailsClosed`: constructs an exact-positive sub-ulp ACT component containing only a single representable interior point and proves public generation fails closed with `RoomNeutralMeshError.invalidMesh` rather than fabricating outside points or silently dropping the component.
+- All round-8, round-9, and round-12 B07 and B02 controls remain unchanged and green.
+
+Native evidence (macOS host SwiftPM, arm64). The campaign ran `python3 -B native/round12-followup/round12_followup_campaign.py` serially from 2026-12-07T20:14:06Z to 2026-12-07T20:52:35Z on HEAD `9733e94`. Every lane built with exit 0, ran the exact same named inventory as its fixed lane (0 diff lines across all 12 inventory diffs), and recorded 0 crashes. Failing counts are test methods.
+
+| Family and lane | Failing methods | New names failed | Historical names failed |
+| --- | --- | --- | --- |
+| B07 fixed (99 names, 8 suites) | 0 | 0 | 0 |
+| B07 red (HEAD `9733e94` table and clip) | 4 | 4 of 4 | 0 |
+| B07 mutant-zero-hull-drop (omit zero-hull realization) | 7 | 4 of 4 | 3 (`RoomArchitecturalACTCrossingTests`) |
+| B07 mutant-zero-hull-allow-one-point (bypass `< 2` fail-closed guard) | 1 | 1 (`testSubUlpComponentWithFewerThanTwoCollinearEndpointsFailsClosed`) | 0 |
+| B07 mutant-zero-hull-lex-reverse (reverse lexicographic selection) | 3 | 3 of 4 | 0 |
+| B07 mutant-naive-vertex-floor (replace exact hull with naive vertex floor) | 10 | 4 of 4 | 6 (`RoomArchitecturalACTCrossingTests`) |
+| B07 restored | 0 | 0 | 0 |
+| B02 fixed (47 names, 4 suites) | 0 | 0 | 0 |
+| B02 red (lattice at `2656e83^`) | 8 | 3 (shared-level, positive-gap, exact-coincident) | 5 |
+| B02 mutant-no-band-split | 8 | 3 (shared-level, positive-gap, exact-coincident) | 5 |
+| B02 mutant-no-lift | 2 | 1 (exact-coincident) | 1 |
+| B02 mutant-nearest-bottom | 8 | 3 (shared-level, positive-gap, wide-gap) | 5 |
+| B02 mutant-nearest-top | 7 | 3 (shared-level, positive-gap, wide-gap) | 4 |
+| B02 restored | 0 | 0 | 0 |
+
+Restoration: every rewriting lane restored the fixed bytes and verified the complete 340-file `Sources` + `Tests` SHA-256 snapshot, tracked git diff, and `git status --porcelain=v1`. Final bytes matched fixed bytes bit-for-bit (`finalBytesIdentical: true`; `digests-before.json` and `digests-final.json` share identical SHA-256 `511cab572f72fe85c8828ec4e640b7eb16883064a69cfb0b15ea4eea8763085e`).
+
+Full Core suite: `swift test --scratch-path native/core-scratch --disable-index-store` exit 0, `Executed 1632 tests, with 0 failures (0 unexpected) in 1853.201 (1853.361) seconds` (1,628 from round 12 plus 4 new in `RoomArchitecturalACTExactHullTests`). `full-core-test.log` has 0 `error:` and 0 `warning:` lines.
+
+Artifacts (`room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/native/round12-followup/`, SHA-256):
+- `campaign/summary.json` `98f2e5093c4638ee4845fce3ec7d147b32411113c9e9d46201eb6c01a4ad6315`
+- `campaign/digests-before.json` `511cab572f72fe85c8828ec4e640b7eb16883064a69cfb0b15ea4eea8763085e`
+- `campaign/digests-final.json` `511cab572f72fe85c8828ec4e640b7eb16883064a69cfb0b15ea4eea8763085e`
+- `campaign/b07-fixed-test.log` `337392aea3907a6dbecc938c66d2f70c26026c0d438718f401f1144ac5bf93ce`
+- `campaign/b02-fixed-test.log` `56574d145776156f675a781ec0a7b6e21b4879d56afb6792e6632d1536d0190c`
+- `full-core-test.log` `bd70d326534dca2646cc08ff7828d53206c974423d3748f2930d03f4f801e870`
+- `round12_followup_campaign.py` `53928e40ed5f4c06db6eb82eee1fba31f3be9e3186555f9ce5df662d226febe7`
+
+Tested bytes (SHA-256):
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTExactHull.swift` `a49ced578aa798a0bf05a5bbb78802a0d458d40cff42b8050ac9cff9ce598a42`
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTPlanClip.swift` `e280b156f743f60bdc3a9e2305d9115dc926ed08dc75559886661893f259728a`
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTCrossingTable.swift` `e3287b5b344d57d51715315de0e7e43d632faedd1a8db21ffe1d2465ede690db`
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalWallLattice.swift` (unchanged) `826a24cc642599ce8c595a93a409e940a351ab9676c34ade5d7570138b11b995`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalACTExactHullTests.swift` `c23ee1e3434572f5eca06dcde33d11fd5a3be201cdded090d61057b06a8f7035`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalACTCrossingTests.swift` (unchanged) `be756936b2f9191603b8bd1a25b93caa46752db2dc9e42e3350af7adfd855031`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalWallCornerTopologyTests.swift` (unchanged) `2d596aeb6066f6e68450c6705adc97e02616238d1009985f9a105da9f395db80`
+
+Verification log before this entry: 9,915 lines, SHA-256 `a2458359266fef147a8090d3182f76a82fb07ed405ba5545f86395607d7b3c92`.
+
+Evidence tier: macOS host SwiftPM build and XCTest for `RoomScanCore`. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
+
+Not run: `xcodebuild`, Swift app and UI tests, app installs, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'`. None were authorized for this feature. No capacity reading gated anything.
+
+Limitations for review:
+1. B02 remains evidence-only with no production change; its red lane uses the pre-fix lattice at `2656e83^`, and all four mutants prove the exact-output oracles reject removing band splitting, coincident lifting, or directed rounding at either band edge.
+2. For exact-positive sub-ulp ACT components whose exact representable interior hull has zero area (collinear representable interior points), the approved 2026-12-07 local exception covers only the single deterministic lexicographically selected cell-interior representable point one representable step outward; all positive-area representable interior hulls have zero outside coverage, and zero-hull components with fewer than two collinear representable endpoints fail closed.

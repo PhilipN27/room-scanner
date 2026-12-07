@@ -11,14 +11,13 @@ import Foundation
 /// position only when its edge passes exactly through it, or when one ulp separates its neighbors. Two cells, or two
 /// triangles, that reach the same crossing read the same doubles. Vertices merge only when their coordinates are
 /// identical, so no tolerance decides a merge.
-/// A crossing of a contour edge lies on the footprint's side of that edge, so the chord from it can pass inside the
-/// edge and leave representable footprint points uncovered next to the side line. Each such chord is replaced by a
-/// chain of representable points. Next to the crossing, the chain passes through the representable point of each
-/// column, one double at a time, that lies on the footprint's side nearest the edge. So within that window a
-/// representable point is covered exactly when it is inside the footprint. Past the window the chain steps to the
-/// nearest representable point outside the edge, so every representable footprint point there stays covered. A
-/// chord whose span holds only a few columns is replaced by the exact convex chain of those points. Chain points stay
-/// strictly inside the other edges of the clipped polygon, so a piece never reaches into another piece or rectangle.
+/// Each exact-positive clipped triangle component is realized by `RoomArchitecturalACTExactHull` as the exact convex
+/// hull of the representable points inside the intersection of the rectangle with exact contour half-planes and
+/// crossing-table-realized interior half-planes. Positive-area hulls stay strictly inward with zero outside-contour
+/// overreach and zero authored coverage loss. When exact clipped area is positive but the representable interior hull
+/// has zero area (collinear representable interior points), realization retains at least two collinear endpoints and
+/// adds only the deterministic lexicographically selected cell-interior point one representable step outward, failing
+/// closed when fewer than two collinear endpoints or no valid cell-interior point exists.
 /// Polygons that share a clipped edge form one piece. Edges shared by two polygons of a piece cancel in pairs, which
 /// leaves the boundary of their union. That boundary splits into simple loops at repeated vertices. Counterclockwise
 /// loops bound the piece from outside, and clockwise loops are holes.
@@ -76,13 +75,9 @@ enum RoomArchitecturalACTPlanClip {
         var vertices = VertexTable()
         var polygons: [[Int]] = []
         for triangle in triangles where overlaps(triangle, rectangle) {
-            // The sign comes from the clipped intersection as the clip produced it. Identity follows, and it merges
-            // only identical coordinates, so no later step can collapse a positive polygon.
-            let clipped = try clip(triangle, to: rectangle, crossings)
-            guard exactSign(clipped.map(\.point)) > 0 else {
+            guard let intersection = try realizeTriangle(triangle, in: rectangle, crossings: crossings, name: name) else {
                 continue
             }
-            let intersection = covering(clipped, in: rectangle, crossings)
             var ids: [Int] = []
             for point in intersection {
                 let id = vertices.index(for: point)
@@ -453,351 +448,185 @@ enum RoomArchitecturalACTPlanClip {
             && (zs.min() ?? 0) < rectangle.maxZ && (zs.max() ?? 0) > rectangle.minZ
     }
 
-    /// One side of a rectangle, used as the boundary of one half-plane.
-    private enum ClipSide: CaseIterable {
-        case minX
-        case maxX
-        case minZ
-        case maxZ
-
-        var isVertical: Bool {
-            switch self {
-            case .minX, .maxX:
-                return true
-            case .minZ, .maxZ:
-                return false
-            }
-        }
-    }
-
-    /// Where a clipped edge lies. A triangle edge keeps its endpoints in canonical order, so each crossing on it is
-    /// computed from the same two doubles. A side edge lies along a rectangle side.
-    private enum ClipOrigin {
-        case segment(Point, Point)
-        case side(ClipSide)
-    }
-
-    /// A clipped vertex, with the origin of the edge that leaves it.
-    private struct ClipVertex {
-        let point: Point
-        let origin: ClipOrigin
-    }
-
-    /// The convex intersection of one triangle and one rectangle, as points in order. Each half-plane is one
-    /// Sutherland-Hodgman pass, but a crossing comes from the origin of its edge rather than from the clipped copy of
-    /// that edge, so an earlier pass never rounds a later crossing.
-    private static func clip(
+    /// Exact representable-hull realization of `triangle ∩ rectangle`. Returns nil when exact clipped area is zero.
+    private static func realizeTriangle(
         _ triangle: [Point],
-        to rectangle: Rectangle,
-        _ crossings: RoomArchitecturalACTCrossingTable
-    ) throws -> [ClipVertex] {
-        var polygon = triangle.indices.map { index -> ClipVertex in
+        in rectangle: Rectangle,
+        crossings: RoomArchitecturalACTCrossingTable,
+        name: String
+    ) throws -> [Point]? {
+        // Fast path 1: triangle lies completely inside the closed rectangle.
+        if triangle.allSatisfy({
+            $0.x >= rectangle.minX && $0.x <= rectangle.maxX &&
+            $0.z >= rectangle.minZ && $0.z <= rectangle.maxZ
+        }) {
+            return exactSign(triangle) > 0 ? triangle : nil
+        }
+
+        // Fast path 2: separating edge or closed rectangle completely inside triangle.
+        let corners = [
+            Point(x: rectangle.minX, z: rectangle.minZ),
+            Point(x: rectangle.maxX, z: rectangle.minZ),
+            Point(x: rectangle.maxX, z: rectangle.maxZ),
+            Point(x: rectangle.minX, z: rectangle.maxZ)
+        ]
+        var allCornersInside = true
+        for index in triangle.indices {
             let start = triangle[index]
             let end = triangle[(index + 1) % triangle.count]
-            return ClipVertex(point: start, origin: canonicalSegment(start, end))
-        }
-        for side in ClipSide.allCases {
-            polygon = try clipHalfPlane(polygon, to: side, rectangle, crossings)
-        }
-        return polygon
-    }
-
-    // MARK: Contour coverage
-
-    /// Columns on each side of a contour crossing in which coverage matches the footprint exactly.
-    static let exactCoverageColumns = 16
-
-    /// The clipped polygon with each edge along a contour edge replaced by its covering chain.
-    private static func covering(
-        _ polygon: [ClipVertex],
-        in rectangle: Rectangle,
-        _ crossings: RoomArchitecturalACTCrossingTable
-    ) -> [Point] {
-        let points = polygon.map(\.point)
-        var result: [Point] = []
-        for index in polygon.indices {
-            let start = points[index]
-            let end = points[(index + 1) % points.count]
-            result.append(start)
-            guard start.x != end.x || start.z != end.z,
-                  case let .segment(first, second) = polygon[index].origin,
-                  let edge = crossings.contourEdge(first, second),
-                  (end.x - start.x) * (edge.end.x - edge.start.x) + (end.z - start.z) * (edge.end.z - edge.start.z) > 0
-            else {
-                continue
+            var anyPositive = false
+            var anyNegative = false
+            for corner in corners {
+                let side = orientation(start, end, corner)
+                if side > 0 { anyPositive = true }
+                if side < 0 { anyNegative = true }
             }
-            let others = points.indices.compactMap { other -> (Point, Point)? in
-                let from = points[other]
-                let to = points[(other + 1) % points.count]
-                return other == index || (from.x == to.x && from.z == to.z) ? nil : (from, to)
-            }
-            let chain = ContourChain(edge: edge, rectangle: rectangle, others: others)
-            result += chain.points(from: start, to: end)
-        }
-        return result
-    }
-
-    /// The covering chain of one clipped edge along a contour edge, from one realized point to the next.
-    private struct ContourChain {
-        enum Axis: CaseIterable {
-            case x
-            case z
-        }
-
-        let edge: RoomArchitecturalACTCrossingTable.ContourEdge
-        let rectangle: Rectangle
-        /// The other edges of the clipped polygon. Chain points stay strictly on their inner side.
-        let others: [(Point, Point)]
-
-        /// The chain points strictly between `start` and `end`, in order.
-        func points(from start: Point, to end: Point) -> [Point] {
-            let startSide = orientation(edge.start, edge.end, start)
-            let endSide = orientation(edge.start, edge.end, end)
-            // A chord between points on or outside the edge already covers every footprint point beside it.
-            guard startSide > 0 || endSide > 0 else {
-                return []
-            }
-            let shortSpan = 2 * exactCoverageColumns + 2
-            for axis in Axis.allCases where coordinate(edge.start, axis) != coordinate(edge.end, axis) {
-                let from = coordinate(start, axis)
-                let to = coordinate(end, axis)
-                guard var values = Self.columns(from: from, to: to, limit: shortSpan) else {
-                    continue
-                }
-                // An endpoint's own column counts unless it is a rectangle side, which the table already realizes.
-                if !isBound(from, axis) {
-                    values.insert(from, at: 0)
-                }
-                if !isBound(to, axis) {
-                    values.append(to)
-                }
-                let candidates = values.map { inner(at: $0, axis) }.filter(admits)
-                return Array(Self.hull([start] + candidates + [end]).dropFirst().dropLast())
-            }
-            let leading = startSide > 0 ? window(at: start, toward: end) : nil
-            let trailing = endSide > 0 ? window(at: end, toward: start) : nil
-            if let leading, let trailing, !ordered(leading, before: trailing, from: start, to: end) {
-                let merged = leading.inner + trailing.inner.reversed()
-                return Array(Self.hull([start] + merged + [end]).dropFirst().dropLast())
-            }
-            var chain: [Point] = []
-            if let leading {
-                chain += Self.hull([start] + leading.inner).dropFirst()
-                chain += leading.outer.map { [$0] } ?? []
-            }
-            if let trailing {
-                chain += trailing.outer.map { [$0] } ?? []
-                chain += Self.hull(trailing.inner.reversed() + [end]).dropLast()
-            }
-            return chain
-        }
-
-        /// The inner points of the columns next to a crossing, and the outer point of the column after them. The
-        /// columns run across the side line the crossing lies on.
-        private func window(at point: Point, toward other: Point) -> (inner: [Point], outer: Point?)? {
-            let axis: Axis = point.x == rectangle.minX || point.x == rectangle.maxX ? .x : .z
-            let to = coordinate(other, axis)
-            guard coordinate(edge.start, axis) != coordinate(edge.end, axis), coordinate(point, axis) != to else {
+            if !anyPositive {
                 return nil
             }
-            var value = coordinate(point, axis)
-            var inner: [Point] = []
-            for _ in 0..<exactCoverageColumns {
-                value = Self.step(value, toward: to)
-                let candidate = self.inner(at: value, axis)
-                guard value != to, admits(candidate) else {
-                    return (inner, nil)
-                }
-                inner.append(candidate)
+            if anyNegative {
+                allCornersInside = false
             }
-            value = Self.step(value, toward: to)
-            let outer = self.outer(at: value, axis)
-            return (inner, value != to && admits(outer) ? outer : nil)
+        }
+        if allCornersInside {
+            return corners
         }
 
-        /// Whether the leading window ends before the trailing window starts along the clipped edge.
-        private func ordered(
-            _ leading: (inner: [Point], outer: Point?),
-            before trailing: (inner: [Point], outer: Point?),
-            from start: Point,
-            to end: Point
-        ) -> Bool {
-            let dx = end.x - start.x
-            let dz = end.z - start.z
-            func along(_ point: Point) -> Double {
-                (point.x - start.x) * dx + (point.z - start.z) * dz
-            }
-            guard let last = leading.outer ?? leading.inner.last, let first = trailing.outer ?? trailing.inner.last else {
-                return true
-            }
-            return along(last) < along(first)
+        // Exact rational test for positive intersection area.
+        let triangleHalfPlanes = triangle.indices.map { index in
+            RoomArchitecturalACTExactHull.HalfPlane(
+                start: triangle[index],
+                end: triangle[(index + 1) % triangle.count]
+            )
+        }
+        let exactTriangleClip = RoomArchitecturalACTExactHull.exactClipHalfPlanes(
+            rectangle: rectangle,
+            halfPlanes: triangleHalfPlanes
+        )
+        guard RoomArchitecturalACTExactHull.exactDoubledArea(exactTriangleClip).sign > 0 else {
+            return nil
         }
 
-        /// The representable point of column `value` on the footprint's side of the edge that lies nearest the edge,
-        /// kept inside the rectangle.
-        private func inner(at value: Double, _ axis: Axis) -> Point {
-            let vertical = axis == .x
-            let exact = RoomArchitecturalACTCrossingTable.quotient(edge.start, edge.end, vertical: vertical, value: value)
-            let inward = RoomArchitecturalACTCrossingTable.inward(edge, vertical: vertical)
-            let across = RoomArchitecturalACTCrossingTable.directedQuotient(exact.numerator, exact.denominator, toward: inward)
-            return point(value, clamped(across, axis), axis)
-        }
-
-        /// The representable point of column `value` just past the edge, outside the footprint, kept inside the
-        /// rectangle.
-        private func outer(at value: Double, _ axis: Axis) -> Point {
-            let inside = inner(at: value, axis)
-            let across = axis == .x ? inside.z : inside.x
-            let inward = RoomArchitecturalACTCrossingTable.inward(edge, vertical: axis == .x)
-            return point(value, clamped(inward > 0 ? across.nextDown : across.nextUp, axis), axis)
-        }
-
-        private func admits(_ candidate: Point) -> Bool {
-            others.allSatisfy { orientation($0.0, $0.1, candidate) > 0 }
-        }
-
-        private func point(_ value: Double, _ across: Double, _ axis: Axis) -> Point {
-            axis == .x ? Point(x: value, z: across) : Point(x: across, z: value)
-        }
-
-        private func coordinate(_ point: Point, _ axis: Axis) -> Double {
-            axis == .x ? point.x : point.z
-        }
-
-        private func isBound(_ value: Double, _ axis: Axis) -> Bool {
-            axis == .x
-                ? value == rectangle.minX || value == rectangle.maxX
-                : value == rectangle.minZ || value == rectangle.maxZ
-        }
-
-        private func clamped(_ across: Double, _ axis: Axis) -> Double {
-            axis == .x
-                ? min(max(across, rectangle.minZ), rectangle.maxZ)
-                : min(max(across, rectangle.minX), rectangle.maxX)
-        }
-
-        /// The doubles strictly between `from` and `to`, in order from `from`, or nil when there are more than
-        /// `limit`.
-        static func columns(from: Double, to: Double, limit: Int) -> [Double]? {
-            var values: [Double] = []
-            var value = step(from, toward: to)
-            while value != to, from != to {
-                guard values.count < limit else {
-                    return nil
-                }
-                values.append(value)
-                value = step(value, toward: to)
-            }
-            return values
-        }
-
-        static func step(_ value: Double, toward target: Double) -> Double {
-            target > value ? value.nextUp : value.nextDown
-        }
-
-        /// The convex chain from the first point to the last with every point on its left. Each kept point turns left.
-        static func hull(_ points: [Point]) -> [Point] {
-            var chain: [Point] = []
-            for point in points {
-                while chain.count >= 2, orientation(chain[chain.count - 2], chain[chain.count - 1], point) <= 0 {
-                    chain.removeLast()
-                }
-                chain.append(point)
-            }
-            return chain
-        }
-    }
-
-    /// The origin of the segment from `start` to `end`, with its endpoints in lexicographic order.
-    private static func canonicalSegment(_ start: Point, _ end: Point) -> ClipOrigin {
-        (start.x, start.z) <= (end.x, end.z) ? .segment(start, end) : .segment(end, start)
-    }
-
-    /// One Sutherland-Hodgman pass. A vertex on the side's line stays as it is. It leaves the half-plane through its
-    /// own edge, so the side edge that follows it runs along the line.
-    private static func clipHalfPlane(
-        _ polygon: [ClipVertex],
-        to side: ClipSide,
-        _ rectangle: Rectangle,
-        _ crossings: RoomArchitecturalACTCrossingTable
-    ) throws -> [ClipVertex] {
-        var output: [ClipVertex] = []
-        for index in polygon.indices {
-            let start = polygon[index]
-            let end = polygon[(index + 1) % polygon.count]
-            let startOffset = offset(of: start.point, from: side, in: rectangle)
-            let endOffset = offset(of: end.point, from: side, in: rectangle)
-            if startOffset < 0 {
-                if endOffset > 0 {
-                    let point = try crossing(start.origin, side, rectangle, crossings)
-                    output.append(ClipVertex(point: point, origin: start.origin))
-                }
-            } else if endOffset >= 0 {
-                output.append(start)
-            } else if startOffset > 0 {
-                output.append(start)
-                let point = try crossing(start.origin, side, rectangle, crossings)
-                output.append(ClipVertex(point: point, origin: .side(side)))
+        // Build component half-planes: exact contour edges + crossing-table-realized interior edges.
+        var halfPlanes: [RoomArchitecturalACTExactHull.HalfPlane] = []
+        var interiorHalfPlanes: [RoomArchitecturalACTExactHull.HalfPlane] = []
+        var interiorChanged = false
+        for index in triangle.indices {
+            let start = triangle[index]
+            let end = triangle[(index + 1) % triangle.count]
+            if crossings.contourEdge(start, end) != nil {
+                halfPlanes.append(RoomArchitecturalACTExactHull.HalfPlane(start: start, end: end))
             } else {
-                output.append(ClipVertex(point: start.point, origin: .side(side)))
+                let realized = try realizedInteriorHalfPlane(
+                    from: start,
+                    to: end,
+                    in: rectangle,
+                    crossings: crossings
+                )
+                if realized.start != start || realized.end != end {
+                    interiorChanged = true
+                }
+                halfPlanes.append(realized)
+                interiorHalfPlanes.append(realized)
             }
         }
-        return output
-    }
 
-    /// The distance of `point` inside `side`: positive inside, zero on the line, negative outside. Subtraction rounds
-    /// to the sign of the exact difference, so the sign alone decides which side a point lies on.
-    private static func offset(of point: Point, from side: ClipSide, in rectangle: Rectangle) -> Double {
-        switch side {
-        case .minX:
-            return point.x - rectangle.minX
-        case .maxX:
-            return rectangle.maxX - point.x
-        case .minZ:
-            return point.z - rectangle.minZ
-        case .maxZ:
-            return rectangle.maxZ - point.z
+        let exactA: [RoomArchitecturalACTExactHull.RationalPoint]
+        if interiorChanged {
+            exactA = RoomArchitecturalACTExactHull.exactClipHalfPlanes(
+                rectangle: rectangle,
+                halfPlanes: halfPlanes
+            )
+            guard RoomArchitecturalACTExactHull.exactDoubledArea(exactA).sign > 0 else {
+                return nil
+            }
+        } else {
+            exactA = exactTriangleClip
         }
-    }
 
-    /// The point where a clipped edge crosses the line of `side`. A crossing on a triangle edge is the table's realized
-    /// position on that edge's line. A rectangle corner is a fixed position of the table, so an edge through a corner
-    /// realizes to that corner.
-    private static func crossing(
-        _ origin: ClipOrigin,
-        _ side: ClipSide,
-        _ rectangle: Rectangle,
-        _ crossings: RoomArchitecturalACTCrossingTable
-    ) throws -> Point {
-        switch origin {
-        case let .side(owner):
-            return corner(owner, side, in: rectangle)
-        case let .segment(first, second):
-            let value = bound(side, in: rectangle)
-            let along = try crossings.along(first, second, vertical: side.isVertical, value: value)
-            return side.isVertical ? Point(x: value, z: along) : Point(x: along, z: value)
+        let hull = RoomArchitecturalACTExactHull.exactRepresentableHull(of: exactA)
+        if hull.count >= 3, exactSign(hull) > 0 {
+            return hull
         }
+        return try RoomArchitecturalACTExactHull.zeroHullRealization(
+            rectangle: rectangle,
+            hull: hull,
+            interiorEdges: interiorHalfPlanes,
+            exactPolygon: exactA,
+            name: name
+        )
     }
 
-    /// The corner where two perpendicular sides meet.
-    private static func corner(_ first: ClipSide, _ second: ClipSide, in rectangle: Rectangle) -> Point {
-        let vertical = first.isVertical ? first : second
-        let horizontal = first.isVertical ? second : first
-        return Point(x: bound(vertical, in: rectangle), z: bound(horizontal, in: rectangle))
-    }
+    /// Realizes a shared interior edge `start -> end` clipped to `rectangle` using canonical endpoint order and
+    /// `crossings`, so the two triangles sharing the edge receive bit-identical reversed half-planes.
+    private static func realizedInteriorHalfPlane(
+        from start: Point,
+        to end: Point,
+        in rectangle: Rectangle,
+        crossings: RoomArchitecturalACTCrossingTable
+    ) throws -> RoomArchitecturalACTExactHull.HalfPlane {
+        typealias Rational = RoomACTExactRational
+        let forward = (start.x, start.z) <= (end.x, end.z)
+        let first = forward ? start : end
+        let second = forward ? end : start
 
-    /// The coordinate of a rectangle side's line.
-    private static func bound(_ side: ClipSide, in rectangle: Rectangle) -> Double {
-        switch side {
-        case .minX:
-            return rectangle.minX
-        case .maxX:
-            return rectangle.maxX
-        case .minZ:
-            return rectangle.minZ
-        case .maxZ:
-            return rectangle.maxZ
+        let x0 = Rational(double: first.x)
+        let z0 = Rational(double: first.z)
+        let dx = Rational(double: second.x) - x0
+        let dz = Rational(double: second.z) - z0
+        let minXR = Rational(double: rectangle.minX)
+        let maxXR = Rational(double: rectangle.maxX)
+        let minZR = Rational(double: rectangle.minZ)
+        let maxZR = Rational(double: rectangle.maxZ)
+
+        var tLo = Rational.zero
+        var tHi = Rational.one
+        func clipAxis(_ p0: Rational, _ delta: Rational, _ lo: Rational, _ hi: Rational) -> Bool {
+            if delta.isZero {
+                return p0 >= lo && p0 <= hi
+            }
+            let t1 = (lo - p0) / delta
+            let t2 = (hi - p0) / delta
+            let enter = delta.sign > 0 ? t1 : t2
+            let exit = delta.sign > 0 ? t2 : t1
+            if enter > tLo { tLo = enter }
+            if exit < tHi { tHi = exit }
+            return tLo <= tHi
         }
+
+        guard clipAxis(x0, dx, minXR, maxXR), clipAxis(z0, dz, minZR, maxZR), tLo < tHi else {
+            return RoomArchitecturalACTExactHull.HalfPlane(start: start, end: end)
+        }
+
+        func realizedPoint(at t: Rational) throws -> Point {
+            if t == .zero { return first }
+            if t == .one { return second }
+            let px = x0 + t * dx
+            let pz = z0 + t * dz
+            let xSide: Double? = px == minXR ? rectangle.minX : (px == maxXR ? rectangle.maxX : nil)
+            let zSide: Double? = pz == minZR ? rectangle.minZ : (pz == maxZR ? rectangle.maxZ : nil)
+            if let xBound = xSide, let zBound = zSide {
+                return Point(x: xBound, z: zBound)
+            }
+            if let xBound = xSide {
+                let along = try crossings.along(first, second, vertical: true, value: xBound)
+                return Point(x: xBound, z: along)
+            }
+            if let zBound = zSide {
+                let along = try crossings.along(first, second, vertical: false, value: zBound)
+                return Point(x: along, z: zBound)
+            }
+            preconditionFailure("clipped interior segment endpoint must lie on a rectangle side")
+        }
+
+        let pLo = try realizedPoint(at: tLo)
+        let pHi = try realizedPoint(at: tHi)
+        guard pLo != pHi else {
+            return RoomArchitecturalACTExactHull.HalfPlane(start: start, end: end)
+        }
+        return forward
+            ? RoomArchitecturalACTExactHull.HalfPlane(start: pLo, end: pHi)
+            : RoomArchitecturalACTExactHull.HalfPlane(start: pHi, end: pLo)
     }
 
     /// The point where the segment from `first` to `second` meets the line `x = value` when `vertical`, or `z = value`

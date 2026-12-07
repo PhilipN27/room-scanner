@@ -227,67 +227,116 @@ struct RoomArchitecturalACTCrossingTable {
     }
 
     /// The realized value of every entry, aligned with `entries`. Entries are sorted by exact position. A fixed position
-    /// keeps its double, and each group of exactly equal positions shares one value. A crossing group takes its target
-    /// double, clamped into the open gap between the value before it and the next fixed position. The target is the
-    /// nearest double, or for a contour crossing the nearest double toward the footprint. When that gap holds no double,
-    /// the group takes the nearer of its two neighbors.
+    /// keeps its double, and each group of exactly equal positions shares one value. A contour crossing group keeps its
+    /// exact inward double without being pushed outward by neighboring fixed positions. An interior crossing group takes
+    /// the nearest double, clamped between neighboring fixed positions and contour bounds so it never moves outside the
+    /// footprint or collapses onto a bounding fixed position when an intervening double exists.
     private static func realize(_ entries: [Entry]) -> [Double] {
         let order = entries.indices.sorted { compare(entries[$0], entries[$1]) < 0 }
-        // The first fixed value at or after each position in `order`, which bounds the crossings before it.
-        var nextFixed = [Double?](repeating: nil, count: order.count + 1)
-        for position in order.indices.reversed() {
-            if case let .fixed(value) = entries[order[position]] {
-                nextFixed[position] = value
-            } else {
-                nextFixed[position] = nextFixed[position + 1]
-            }
+        struct Group {
+            let range: Range<Int>
+            let fixed: Double?
+            let contourToward: Int
+            let target: Double
         }
-        var values = [Double](repeating: 0, count: entries.count)
-        var previous: Double?
+        var groups: [Group] = []
         var start = 0
         while start < order.count {
             var end = start + 1
             while end < order.count, compare(entries[order[start]], entries[order[end]]) == 0 {
                 end += 1
             }
-            let group = order[start..<end]
-            let fixedInGroup = group.compactMap { index -> Double? in
+            let slice = order[start..<end]
+            let fixedInGroup = slice.compactMap { index -> Double? in
                 if case let .fixed(value) = entries[index] {
                     return value
                 }
                 return nil
             }.first
-            let value: Double
             if let fixed = fixedInGroup {
-                value = fixed
+                groups.append(Group(range: start..<end, fixed: fixed, contourToward: 0, target: fixed))
             } else {
                 guard case let .crossing(numerator, denominator, _, toward) = entries[order[start]] else {
                     preconditionFailure("a group without a fixed position holds crossings")
                 }
                 // Distinct edges cross at one exact position only where they meet. If their sides disagree there, the
                 // group takes the nearest double.
-                let agreed = group.allSatisfy { index in
+                let agreed = slice.allSatisfy { index in
                     if case let .crossing(_, _, _, other) = entries[index] {
                         return other == toward
                     }
                     return false
                 }
-                let nearest = directedQuotient(numerator, denominator, toward: agreed ? toward : 0)
-                let lower = previous.map(\.nextUp) ?? -Double.infinity
-                let upper = nextFixed[end].map(\.nextDown) ?? Double.infinity
-                if lower <= upper {
-                    value = min(max(nearest, lower), upper)
+                let effectiveToward = agreed ? toward : 0
+                let target = directedQuotient(numerator, denominator, toward: effectiveToward)
+                groups.append(Group(range: start..<end, fixed: nil, contourToward: effectiveToward, target: target))
+            }
+            start = end
+        }
+
+        // Backward pass: next fixed position and tightest upper bound from fixed or downward-directed contour crossings.
+        var nextFixed = [Double?](repeating: nil, count: groups.count + 1)
+        var nextUpper = [Double?](repeating: nil, count: groups.count + 1)
+        for g in groups.indices.reversed() {
+            let group = groups[g]
+            nextFixed[g] = group.fixed ?? nextFixed[g + 1]
+            if let fixed = group.fixed {
+                nextUpper[g] = min(fixed, nextUpper[g + 1] ?? Double.infinity)
+            } else if group.contourToward < 0 {
+                nextUpper[g] = min(group.target, nextUpper[g + 1] ?? Double.infinity)
+            } else {
+                nextUpper[g] = nextUpper[g + 1]
+            }
+        }
+
+        var values = [Double](repeating: 0, count: entries.count)
+        var previous: Double?
+        var previousFixed: Double?
+        var previousRequiresStrictStep = false
+        for g in groups.indices {
+            let group = groups[g]
+            let value: Double
+            if let fixed = group.fixed {
+                value = fixed
+                previousFixed = fixed
+            } else if group.contourToward != 0 {
+                // Contour crossings always keep their exact inward double and are never pushed outward.
+                value = group.target
+            } else {
+                // Interior crossing: stay inside contour bounds and strictly off fixed/prior-interior bounds when possible.
+                let orderLower = previous ?? -Double.infinity
+                let orderUpper = nextUpper[g + 1] ?? Double.infinity
+                let strictLower = max(
+                    previousFixed.map(\.nextUp) ?? -Double.infinity,
+                    previousRequiresStrictStep ? (previous.map(\.nextUp) ?? -Double.infinity) : orderLower
+                )
+                let strictUpper = min(
+                    nextFixed[g + 1].map(\.nextDown) ?? Double.infinity,
+                    orderUpper
+                )
+                if strictLower <= strictUpper {
+                    value = min(max(group.target, strictLower), strictUpper)
+                } else if orderLower <= orderUpper {
+                    value = min(max(group.target, orderLower), orderUpper)
                 } else {
-                    // The neighbors are one ulp apart, so the crossing takes whichever neighbor is nearer.
-                    value = min(max(nearest, previous ?? -Double.infinity), nextFixed[end] ?? Double.infinity)
+                    value = min(max(group.target, previousFixed ?? -Double.infinity), nextFixed[g + 1] ?? Double.infinity)
                 }
             }
             let stored = foldedZero(value)
-            for index in group {
-                values[index] = stored
+            for position in group.range {
+                values[order[position]] = stored
             }
-            previous = stored
-            start = end
+            if let prev = previous {
+                if stored > prev {
+                    previous = stored
+                    previousRequiresStrictStep = (group.contourToward == 0)
+                } else if stored == prev, group.contourToward == 0 {
+                    previousRequiresStrictStep = true
+                }
+            } else {
+                previous = stored
+                previousRequiresStrictStep = (group.contourToward == 0)
+            }
         }
         return values
     }
