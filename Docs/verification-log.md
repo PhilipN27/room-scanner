@@ -10059,3 +10059,51 @@ Not run: `xcodebuild`, unsigned iOS build, iPhone/iPad Simulator lanes, `python3
 Limitations for review:
 1. Conservative rear realization applies strictly to the approved one-ulp (`depth.nextDown`) and two-ulp (`depth.nextDown.nextDown`) rear witnesses; ordinary, catalog, `0.1 nm`, and deeper counters remain on bit-identical nearest placement across unturned and rotated placements.
 2. The exact representability rejection (`.transactionRunUnrepresentable`) applies only to the exact pair `hasLeftRun && rightRemainder == 0 && storedLeftRunWidth == 0` on straight counters; it does not alter `2^-41 m`, `0.5e-12 m`, non-sole `2^-60 m`, L-shaped counters, or exact full-height/full-depth knee rejection (`.accessibleSectionInvalid`).
+
+## 2026-12-08 — `m2-r9-wall-act-exact-topology-closure` Scope Recovery (B07 Diagonal Zero-Hull Closed-Triangle Coverage)
+
+Base commit: `26f3558cb43e565a31058d49b5f535cd22bfcd7a` on `feat/pharmacy-archviz-studio`.
+Policy: continuing user no-important-use-capacity-floor approval for this feature's Core build/tests and mutation check (10 GiB raw-free minimum unchanged; observed `df -k` raw free ~22.05 GiB before full Core; no sampler, no readings as gates, no wait loop, no deletion) under the 2026-12-08 scope-recovery directive. No B02 evidence work, exhaustive candidate-set or paired-seam inventories, receipt tooling, or broader mutation campaigns were added.
+
+Product change (`RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTExactHull.swift`):
+- Replaced the diagonal zero-hull candidate's vertex-only representable-hull check in `zeroHullRealization` with exact closed-triangle representable coverage (`closedTriangleCoversOnlyCandidateOutside(_:candidate:exactPolygon:)`, using `clipRationalPolygon` and `verticalSliceSpan` over the four exact closed regions partitioning `Double^2 \ {candidate}` for every violated exterior half-plane of `exactPolygon`), plus candidate seed deduplication.
+- Preserved `exactRepresentableHull`, the approved narrow zero-hull exception, exact `(x, z)` lexicographic comparator, positive-hull behavior, endpoints, crossing tables, and shared-side code unchanged.
+
+Focused public test (`RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalACTExactHullTests.swift`):
+- Added `testDiagonalZeroHullWitnessSelectsOnlyApprovedPointQAndExcludesPAndW` exercising the public `E-Q-V` witness and its transpose through `RoomArchitecturalShellMeshes.ceiling(_:)`, with an independent test-only exact oracle (`pointInSimplePolygonExact` + `exactClosedTriangleOutsidePoints` using only exact orientation and ordered-`Double` binary search, reusing no ACT production code) proving `E`, `V`, and approved `Q` are covered while `P`, `W`, and every other representable point outside the authored outline in the closed emitted cell `(1, 1)` triangle remain uncovered, with bit-identical shared crossing, no positive overlap, and closed manifold solids.
+
+Focused red/green and compiling wrong-coverage mutation (`--filter RoomArchitecturalACTExactHullTests/testDiagonalZeroHullWitnessSelectsOnlyApprovedPointQAndExcludesPAndW`):
+- Target file fixed SHA-256: `4a717ce4ebaaa8719cd0ca8cf35afd7a3728876afe2535c758ee13bfa15f3baa`.
+- Pre-fix red on `HEAD` `26f3558`: `swift build --build-tests` exit 0, `swift test` exit 1 (1/1 failed: both `E-Q-V` and transpose covered both `P` and `Q` outside); byte-identical restoration verified (`sha256` identical); restored green exit 0 (1/1 passed, equal 1-test named inventory).
+- Compiling wrong-coverage mutation (`closedTriangleCoversOnlyCandidateOutside` short-circuited to `return true`): `swift build --build-tests` exit 0, `swift test` exit 1 (1/1 failed: both `E-Q-V` and transpose covered both `P` and `Q` outside); byte-identical restoration verified (`sha256` identical); restored green exit 0 (1/1 passed, equal 1-test named inventory).
+
+Relevant ACT and B02 regressions (`swift test --filter ...`, exit 0, 98/98 passed, 0 failures in `302.570s`):
+- `RoomArchitecturalACTCeilingTests`: 29/29 passed
+- `RoomArchitecturalACTCrossingTests`: 10/10 passed
+- `RoomArchitecturalACTExactHullTests`: 5/5 passed
+- `RoomArchitecturalShellMeshTests`: 13/13 passed
+- `RoomArchitecturalWallCornerTopologyTests`: 11/11 passed
+- `RoomArchitecturalWallJoinRegressionTests`: 18/18 passed
+- `RoomArchitecturalWallSharedLevelTests`: 5/5 passed
+- `RoomArchitecturalWallVoidClosureTests`: 7/7 passed
+
+Full Core suite (`swift test --scratch-path .../m2-r9-wall-act-exact-topology-closure/native/round14/tdd-scratch`):
+- Exit 0, `Executed 1637 tests, with 0 failures (0 unexpected)` in `1837.895 (1838.045) seconds` (1,636 from `26f3558` plus 1 new test in `RoomArchitecturalACTExactHullTests`).
+
+Artifacts (`room-scanner-archviz-readiness/m2-r9-wall-act-exact-topology-closure/native/round14-scope-recovery/`, SHA-256):
+- `prefix-red-26f3558.log` `8cbb6cd52fb6b40bba49bc4f452f63f6e4a6d5e6155b1dcd7c5509c155e72848`
+- `restored-after-prefix-red.log` `c95aff4fd1e1c4beb4edf0da02298cd24802c3deee193aef627805d753022db9`
+- `wrong-coverage-mutant.log` `d3392d8f87188508a96aae61e56889c080a3debb8d822a246afe42522f1b311d`
+- `restored-after-mutant.log` `adb9de3f5109aa2c100fb894effff9525606c9be4eb9065f31cf225eac951305`
+- `act-b02-regressions.log` `913b5f279eccf9709cdbe59a410dd2ae3d749987447004631e7c3a1e773d7529`
+- `core-full-test.log` `2f6c5883a790670758a4bec7cc7891e94d9570cf008a9aaefc36f351ab0d1d02`
+
+Tested bytes (SHA-256):
+- `RoomScanCore/Sources/RoomScanCore/RoomArchitecturalACTExactHull.swift` `4a717ce4ebaaa8719cd0ca8cf35afd7a3728876afe2535c758ee13bfa15f3baa`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomArchitecturalACTExactHullTests.swift` `7a849fd2f34f817f070644ae1f254ac14994abede4ba1eb95c6955157276a165`
+
+Verification log before this entry: 10,061 lines, SHA-256 `5d3a1e6e0ed19af0f53bb34cfb248fd57df0f89d78387f9d1c329b3e2e6a67ed`.
+
+Evidence tier: macOS host SwiftPM build and XCTest for `RoomScanCore`. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
+
+Not run: `xcodebuild`, unsigned iOS build, iPhone/iPad Simulator lanes, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (excluded by feature scope and milestone validator split).

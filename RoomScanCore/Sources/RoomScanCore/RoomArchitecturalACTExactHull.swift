@@ -954,29 +954,27 @@ enum RoomArchitecturalACTExactHull {
             }
         } else {
             // General diagonal collinear endpoints: check 1-ulp-outward cell-interior neighbors of e0 and e1
-            // and certify via exact hull that no additional outside representable point is covered.
+            // and certify via exact closed-triangle representable coverage (edges and interior) that no additional
+            // representable point outside exactPolygon other than `cand` is covered.
             let seeds: [Point] = [
                 Point(x: e0.x.nextDown, z: e0.z), Point(x: e0.x.nextUp, z: e0.z),
                 Point(x: e0.x, z: e0.z.nextDown), Point(x: e0.x, z: e0.z.nextUp),
                 Point(x: e1.x.nextDown, z: e1.z), Point(x: e1.x.nextUp, z: e1.z),
                 Point(x: e1.x, z: e1.z.nextDown), Point(x: e1.x, z: e1.z.nextUp)
             ]
+            var seenCandidates: [Point] = []
             for cand in seeds {
-                guard cand.x > rectangle.minX, cand.x < rectangle.maxX,
-                      cand.z > rectangle.minZ, cand.z < rectangle.maxZ,
-                      doubleOrientation(e0, e1, cand) != 0,
-                      interiorEdges.allSatisfy({ doubleOrientation($0.start, $0.end, cand) >= 0 })
+                let normalized = Point(x: foldedZero(cand.x), z: foldedZero(cand.z))
+                if seenCandidates.contains(normalized) { continue }
+                seenCandidates.append(normalized)
+                guard normalized.x > rectangle.minX, normalized.x < rectangle.maxX,
+                      normalized.z > rectangle.minZ, normalized.z < rectangle.maxZ,
+                      doubleOrientation(e0, e1, normalized) != 0,
+                      interiorEdges.allSatisfy({ doubleOrientation($0.start, $0.end, normalized) >= 0 })
                 else { continue }
-                let tri = doubleOrientation(e0, e1, cand) > 0 ? [e0, e1, cand] : [e0, cand, e1]
-                let triRational = tri.map { RationalPoint(x: Rational(double: $0.x), z: Rational(double: $0.z)) }
-                // Exclude any triangle whose representable hull introduces a vertex outside exactPolygon other than `cand`.
-                let triHull = exactRepresentableHull(of: triRational)
-                let allOnlyCandOutside = triHull.allSatisfy { pt in
-                    if pt == cand { return true }
-                    return pointInsideRationalPolygon(pt, exactPolygon)
-                }
-                if allOnlyCandOutside {
-                    consider(Point(x: foldedZero(cand.x), z: foldedZero(cand.z)))
+                let tri = doubleOrientation(e0, e1, normalized) > 0 ? [e0, e1, normalized] : [e0, normalized, e1]
+                if closedTriangleCoversOnlyCandidateOutside(tri, candidate: normalized, exactPolygon: exactPolygon) {
+                    consider(normalized)
                 }
             }
         }
@@ -990,16 +988,158 @@ enum RoomArchitecturalACTExactHull {
         return doubleOrientation(e0, e1, selected) > 0 ? [e0, e1, selected] : [e0, selected, e1]
     }
 
-    private static func pointInsideRationalPolygon(_ pt: Point, _ polygon: [RationalPoint]) -> Bool {
-        let px = Rational(double: pt.x)
-        let pz = Rational(double: pt.z)
+    /// Exact closed-triangle representable coverage predicate for the diagonal zero-hull branch.
+    ///
+    /// Returns `true` iff every representable `Double` point in the closed triangle `tri` (vertices, closed edges, and
+    /// interior) other than `candidate` lies inside the convex counterclockwise rational polygon `exactPolygon`.
+    ///
+    /// Proof: a point `q ∈ tri ∩ Double^2` lies outside `exactPolygon` iff `orient(a, b, q) < 0` for some edge `(a, b)`
+    /// of `exactPolygon`. Clipping `tri` to `orient(a, b, q) <= 0` yields `slice`, and partitioning `Double^2 \ {cand}`
+    /// into four exact closed regions (`x <= cand.x.nextDown`, `x >= cand.x.nextUp`, and `x == cand.x` with
+    /// `z <= cand.z.nextDown` or `z >= cand.z.nextUp`) guarantees by linearity of `orient(a, b, ·)` that `slice \ {cand}`
+    /// contains a representable point with `orient(a, b, q) < 0` iff at least one extreme representable point of one of
+    /// those four clipped regions has `orient(a, b, v) < 0`.
+    private static func closedTriangleCoversOnlyCandidateOutside(
+        _ tri: [Point],
+        candidate: Point,
+        exactPolygon: [RationalPoint]
+    ) -> Bool {
+        let triRational = tri.map { RationalPoint(x: Rational(double: $0.x), z: Rational(double: $0.z)) }
+        let candR = RationalPoint(x: Rational(double: candidate.x), z: Rational(double: candidate.z))
+
+        for i in exactPolygon.indices {
+            let a = exactPolygon[i]
+            let b = exactPolygon[(i + 1) % exactPolygon.count]
+            let dx = b.x - a.x
+            let dz = b.z - a.z
+            func edgeOrient(_ p: RationalPoint) -> Rational {
+                dx * (p.z - a.z) - dz * (p.x - a.x)
+            }
+            func doublePointStrictlyOutside(_ pt: Point) -> Bool {
+                edgeOrient(RationalPoint(x: Rational(double: pt.x), z: Rational(double: pt.z))).sign < 0
+            }
+
+            // Since e0, e1 lie in exactPolygon (orient >= 0), only `candidate` can have orient < 0.
+            guard edgeOrient(candR).sign < 0 else { continue }
+
+            let slice = clipRationalPolygon(triRational) { p in Rational.zero - edgeOrient(p) }
+            guard slice.count >= 3 else { continue }
+
+            // Regions R3 and R4: x == candidate.x, z <= candidate.z.nextDown or z >= candidate.z.nextUp.
+            if let (loZ, hiZ) = verticalSliceSpan(of: slice, at: candR.x) {
+                let downLimit = Rational(double: candidate.z.nextDown)
+                let r3Hi = hiZ < downLimit ? hiZ : downLimit
+                if loZ <= r3Hi {
+                    let z0 = loZ.ceilDouble()
+                    let z1 = r3Hi.floorDouble()
+                    if z0 <= z1 {
+                        if doublePointStrictlyOutside(Point(x: candidate.x, z: foldedZero(z0)))
+                            || doublePointStrictlyOutside(Point(x: candidate.x, z: foldedZero(z1))) {
+                            return false
+                        }
+                    }
+                }
+                let upLimit = Rational(double: candidate.z.nextUp)
+                let r4Lo = loZ > upLimit ? loZ : upLimit
+                if r4Lo <= hiZ {
+                    let z0 = r4Lo.ceilDouble()
+                    let z1 = hiZ.floorDouble()
+                    if z0 <= z1 {
+                        if doublePointStrictlyOutside(Point(x: candidate.x, z: foldedZero(z0)))
+                            || doublePointStrictlyOutside(Point(x: candidate.x, z: foldedZero(z1))) {
+                            return false
+                        }
+                    }
+                }
+            }
+
+            // Region R1: x <= candidate.x.nextDown.
+            let xLeft = foldedZero(candidate.x.nextDown)
+            let xLeftR = Rational(double: xLeft)
+            let sliceMinX = slice.map(\.x).min()!
+            if sliceMinX == xLeftR {
+                if let (loZ, hiZ) = verticalSliceSpan(of: slice, at: xLeftR) {
+                    let z0 = loZ.ceilDouble(), z1 = hiZ.floorDouble()
+                    if z0 <= z1,
+                       (doublePointStrictlyOutside(Point(x: xLeft, z: foldedZero(z0)))
+                        || doublePointStrictlyOutside(Point(x: xLeft, z: foldedZero(z1)))) {
+                        return false
+                    }
+                }
+            } else if sliceMinX < xLeftR {
+                let leftPoly = clipRationalPolygon(slice) { p in xLeftR - p.x }
+                for v in exactRepresentableHull(of: leftPoly) where doublePointStrictlyOutside(v) {
+                    return false
+                }
+            }
+
+            // Region R2: x >= candidate.x.nextUp.
+            let xRight = foldedZero(candidate.x.nextUp)
+            let xRightR = Rational(double: xRight)
+            let sliceMaxX = slice.map(\.x).max()!
+            if sliceMaxX == xRightR {
+                if let (loZ, hiZ) = verticalSliceSpan(of: slice, at: xRightR) {
+                    let z0 = loZ.ceilDouble(), z1 = hiZ.floorDouble()
+                    if z0 <= z1,
+                       (doublePointStrictlyOutside(Point(x: xRight, z: foldedZero(z0)))
+                        || doublePointStrictlyOutside(Point(x: xRight, z: foldedZero(z1)))) {
+                        return false
+                    }
+                }
+            } else if sliceMaxX > xRightR {
+                let rightPoly = clipRationalPolygon(slice) { p in p.x - xRightR }
+                for v in exactRepresentableHull(of: rightPoly) where doublePointStrictlyOutside(v) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    private static func clipRationalPolygon(
+        _ polygon: [RationalPoint],
+        keeping side: (RationalPoint) -> Rational
+    ) -> [RationalPoint] {
+        guard !polygon.isEmpty else { return [] }
+        var output: [RationalPoint] = []
+        for i in polygon.indices {
+            let u = polygon[i]
+            let v = polygon[(i + 1) % polygon.count]
+            let fu = side(u)
+            let fv = side(v)
+            if fu.sign >= 0 {
+                output.append(u)
+                if fv.sign < 0 {
+                    let t = fu / (fu - fv)
+                    output.append(RationalPoint(x: u.x + t * (v.x - u.x), z: u.z + t * (v.z - u.z)))
+                }
+            } else if fv.sign > 0 {
+                let t = fu / (fu - fv)
+                output.append(RationalPoint(x: u.x + t * (v.x - u.x), z: u.z + t * (v.z - u.z)))
+            }
+        }
+        return deduplicated(output)
+    }
+
+    private static func verticalSliceSpan(of polygon: [RationalPoint], at xVal: Rational) -> (Rational, Rational)? {
+        var lo: Rational?
+        var hi: Rational?
+        func record(_ z: Rational) {
+            if let cur = lo { if z < cur { lo = z } } else { lo = z }
+            if let cur = hi { if z > cur { hi = z } } else { hi = z }
+        }
         for i in polygon.indices {
             let a = polygon[i]
             let b = polygon[(i + 1) % polygon.count]
-            let cross = (b.x - a.x) * (pz - a.z) - (b.z - a.z) * (px - a.x)
-            if cross.sign < 0 { return false }
+            if a.x == xVal { record(a.z) }
+            if b.x == xVal { record(b.z) }
+            if (a.x < xVal && xVal < b.x) || (b.x < xVal && xVal < a.x) {
+                let z = a.z + (b.z - a.z) * (xVal - a.x) / (b.x - a.x)
+                record(z)
+            }
         }
-        return true
+        guard let l = lo, let h = hi, l <= h else { return nil }
+        return (l, h)
     }
 
     private static func smallestValidCoordinateOnLine(

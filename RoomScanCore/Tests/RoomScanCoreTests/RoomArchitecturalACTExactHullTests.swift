@@ -677,4 +677,239 @@ final class RoomArchitecturalACTExactHullTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Diagonal Zero-Hull Closed-Triangle Coverage Witness (E-Q-V)
+
+    private func orderedFiniteBits(_ value: Double) -> UInt64 {
+        let folded = value == 0 ? 0.0 : value
+        let bits = folded.bitPattern
+        return (bits & (1 << 63)) != 0 ? ~bits : (bits | (1 << 63))
+    }
+
+    private func doubleFromOrderedFiniteBits(_ ordered: UInt64) -> Double {
+        let bits = (ordered & (1 << 63)) != 0 ? (ordered & ~(1 << 63)) : ~ordered
+        let value = Double(bitPattern: bits)
+        return value == 0 ? 0.0 : value
+    }
+
+    /// Independent exact point-in-closed-simple-polygon predicate using only exact orientation (no ACT code reused).
+    private func pointInSimplePolygonExact(_ point: Point, _ ring: [Point]) -> Bool {
+        var inside = false
+        for i in ring.indices {
+            let a = ring[i]
+            let b = ring[(i + 1) % ring.count]
+            if exactOrientation(a, b, point) == 0,
+               min(a.x, b.x) <= point.x, point.x <= max(a.x, b.x),
+               min(a.z, b.z) <= point.z, point.z <= max(a.z, b.z) {
+                return true
+            }
+            if a.z <= point.z && b.z > point.z {
+                if exactOrientation(a, b, point) > 0 { inside.toggle() }
+            } else if b.z <= point.z && a.z > point.z {
+                if exactOrientation(b, a, point) > 0 { inside.toggle() }
+            }
+        }
+        return inside
+    }
+
+    /// Independently enumerates every representable `Double` point in a closed CCW triangle (vertices, closed edges,
+    /// and interior) that lies strictly outside `outline`, using exact orientation + ordered-`Double` binary search.
+    private func exactClosedTriangleOutsidePoints(
+        _ triangle: [Point],
+        outside outline: [Point],
+        maxColumns: UInt64 = 4096
+    ) -> [Point]? {
+        precondition(triangle.count == 3)
+        let ccw = exactOrientation(triangle[0], triangle[1], triangle[2]) > 0
+            ? triangle
+            : [triangle[0], triangle[2], triangle[1]]
+        let minX = min(ccw[0].x, min(ccw[1].x, ccw[2].x))
+        let maxX = max(ccw[0].x, max(ccw[1].x, ccw[2].x))
+        let minZ = min(ccw[0].z, min(ccw[1].z, ccw[2].z))
+        let maxZ = max(ccw[0].z, max(ccw[1].z, ccw[2].z))
+
+        let xStart = orderedFiniteBits(minX)
+        let xEnd = orderedFiniteBits(maxX)
+        guard xEnd >= xStart, xEnd - xStart <= maxColumns else { return nil }
+
+        let zMinBits = orderedFiniteBits(minZ)
+        let zMaxBits = orderedFiniteBits(maxZ)
+        let edges: [(Point, Point)] = [(ccw[0], ccw[1]), (ccw[1], ccw[2]), (ccw[2], ccw[0])]
+        var seen = Set<PointKey>()
+        var outside: [Point] = []
+
+        var xBits = xStart
+        while true {
+            let x = doubleFromOrderedFiniteBits(xBits)
+            var lo = zMinBits
+            var hi = zMaxBits
+            var empty = false
+
+            for (u, v) in edges {
+                if v.x == u.x {
+                    if exactOrientation(u, v, pt(x, minZ)) < 0 {
+                        empty = true
+                        break
+                    }
+                } else if v.x > u.x {
+                    // orient(u, v, (x, z)) is strictly increasing in z -> tighten lower bound `lo`.
+                    if exactOrientation(u, v, pt(x, doubleFromOrderedFiniteBits(hi))) < 0 {
+                        empty = true
+                        break
+                    }
+                    var l = lo
+                    var r = hi
+                    while l < r {
+                        let mid = l + (r - l) / 2
+                        if exactOrientation(u, v, pt(x, doubleFromOrderedFiniteBits(mid))) >= 0 {
+                            r = mid
+                        } else {
+                            l = mid + 1
+                        }
+                    }
+                    lo = l
+                } else {
+                    // orient(u, v, (x, z)) is strictly decreasing in z -> tighten upper bound `hi`.
+                    if exactOrientation(u, v, pt(x, doubleFromOrderedFiniteBits(lo))) < 0 {
+                        empty = true
+                        break
+                    }
+                    var l = lo
+                    var r = hi
+                    while l < r {
+                        let mid = l + (r - l + 1) / 2
+                        if exactOrientation(u, v, pt(x, doubleFromOrderedFiniteBits(mid))) >= 0 {
+                            l = mid
+                        } else {
+                            r = mid - 1
+                        }
+                    }
+                    hi = l
+                }
+                if lo > hi {
+                    empty = true
+                    break
+                }
+            }
+
+            if !empty {
+                var zBits = lo
+                while true {
+                    let candidate = pt(x, doubleFromOrderedFiniteBits(zBits))
+                    let key = PointKey(candidate)
+                    if seen.insert(key).inserted && !pointInSimplePolygonExact(candidate, outline) {
+                        outside.append(candidate)
+                    }
+                    if zBits == hi { break }
+                    zBits += 1
+                }
+            }
+
+            if xBits == xEnd { break }
+            xBits += 1
+        }
+        return outside
+    }
+
+    /// Public diagonal zero-hull witness (`E-Q-V`) and its transpose.
+    ///
+    /// In cell `(1, 1)` (`[p, 2p] x [p, 2p]`), the exact-positive ear `A-V-C` has zero-area representable interior hull
+    /// `{E = (p, 0.875), V = (p.nextUp, 0.875 + 2u)}`. Vertex-only certification wrongly selects `P = (p.nextUp, 0.875)`
+    /// because closed edge `P-V` also covers `Q = (p.nextUp, 0.875 + u)` strictly outside the authored contour.
+    /// Exact closed-triangle coverage rejects `P` and selects `E-Q-V` so `E`, `V`, and approved `Q` are covered while
+    /// `P`, `W`, and every other representable outside point in the closed triangle remain uncovered.
+    func testDiagonalZeroHullWitnessSelectsOnlyApprovedPointQAndExcludesPAndW() throws {
+        let p = pitch
+        let v = 0.875
+        let e = pt(p, v)
+        let pointP = pt(p.nextUp, v)
+        let pointQ = pt(p.nextUp, v.nextUp)
+        let pointV = pt(p.nextUp, v.nextUp.nextUp)
+        let pointW = pt(p.nextUp, v.nextUp.nextUp.nextUp)
+
+        let ring: [Point] = [
+            pt(0.375, 0x1.0bd3c36113404p-1), // C
+            pt(0.0, 2 * p),                   // D
+            pt(0.0, 0.0),                     // O
+            pt(2 * p, 0.0),                   // R
+            pt(0.375, 0x1.276c8b4395810p-2), // A
+            pointV                            // V
+        ]
+
+        // Independent check of authored membership of the key points before calling production generation.
+        XCTAssertTrue(pointInSimplePolygonExact(e, ring), "endpoint E must lie in authored outline")
+        XCTAssertTrue(pointInSimplePolygonExact(pointV, ring), "endpoint V must lie in authored outline")
+        XCTAssertFalse(pointInSimplePolygonExact(pointP, ring), "P must lie outside authored outline")
+        XCTAssertFalse(pointInSimplePolygonExact(pointQ, ring), "Q must lie outside authored outline")
+        XCTAssertFalse(pointInSimplePolygonExact(pointW, ring), "W must lie outside authored outline")
+
+        for (label, outline, isSwapped) in [("E-Q-V", ring, false), ("E-Q-V transposed", ring.map(swapped), true)] {
+            let generated = try tiles(outline)
+            let top = topTriangles(generated)
+            let cellTop11 = cellTop(generated, column: 1, row: 1)
+            XCTAssertEqual(cellTop11.count, 1, "\(label): cell (1,1) must emit one closed zero-hull triangle")
+
+            let xform: (Point) -> Point = { isSwapped ? self.swapped($0) : $0 }
+            let expectedE = xform(e)
+            let expectedV = xform(pointV)
+            let expectedQ = xform(pointQ)
+            let expectedP = xform(pointP)
+            let expectedW = xform(pointW)
+
+            XCTAssertTrue(covered(expectedE, cellTop11), "\(label): endpoint E must be covered")
+            XCTAssertTrue(covered(expectedV, cellTop11), "\(label): endpoint V must be covered")
+            XCTAssertTrue(covered(expectedQ, cellTop11), "\(label): approved candidate Q must be covered")
+            XCTAssertFalse(covered(expectedP, top), "\(label): rejected candidate P must NOT be covered")
+            XCTAssertFalse(covered(expectedW, top), "\(label): non-selected candidate W must NOT be covered")
+
+            // Exact closed-triangle coverage oracle over EVERY representable Double point (edges + interior) of cell (1,1).
+            guard let outsideInCell11 = exactClosedTriangleOutsidePoints(cellTop11[0], outside: outline) else {
+                XCTFail("\(label): emitted cell (1,1) triangle exceeded bounded column span")
+                return
+            }
+            XCTAssertEqual(
+                Set(outsideInCell11.map(PointKey.init)),
+                Set([PointKey(expectedQ)]),
+                "\(label): closed cell (1,1) triangle must cover ONLY approved Q outside authored outline, got \(outsideInCell11)"
+            )
+
+            // Local representable neighborhood around E..V across all emitted tiles: zero authored loss and zero
+            // unapproved outside coverage.
+            for dx in -2...3 {
+                for dz in -2...5 {
+                    let probe = xform(pt(stepped(p, dx), stepped(v, dz)))
+                    let inAuthored = pointInSimplePolygonExact(probe, outline)
+                    let inEmitted = covered(probe, top)
+                    if inAuthored {
+                        XCTAssertTrue(inEmitted, "\(label): authored point \(probe) lost")
+                    } else if PointKey(probe) == PointKey(expectedQ) {
+                        XCTAssertTrue(inEmitted, "\(label): approved Q must be covered")
+                    } else {
+                        XCTAssertFalse(inEmitted, "\(label): unapproved outside point \(probe) was covered")
+                    }
+                }
+            }
+
+            // Shared boundary crossing on x = p (or z = p when transposed) remains bit-identical with adjacent cell.
+            let cell11Tiles = generated.filter { $0.mesh.name.hasPrefix("ceiling.act.tile.1.1.") }
+            let adjTiles = generated.filter {
+                $0.mesh.name.hasPrefix(isSwapped ? "ceiling.act.tile.1.0." : "ceiling.act.tile.0.1.")
+            }
+            let boundary11 = Set(
+                cell11Tiles.flatMap(\.mesh.positions)
+                    .filter { isSwapped ? $0.z == p : $0.x == p }
+                    .map { (isSwapped ? $0.x : $0.z).bitPattern }
+            )
+            let boundaryAdj = Set(
+                adjTiles.flatMap(\.mesh.positions)
+                    .filter { isSwapped ? $0.z == p : $0.x == p }
+                    .map { (isSwapped ? $0.x : $0.z).bitPattern }
+            )
+            XCTAssertEqual(boundary11, Set([v.bitPattern]), "\(label): shared crossing must stay at exact endpoint E")
+            XCTAssertTrue(boundary11.isSubset(of: boundaryAdj), "\(label): shared crossing must be bit-identical in adjacent cell")
+
+            assertNoPositiveOverlap(top, label: label)
+            assertClosed(generated, label: label)
+        }
+    }
 }
