@@ -10162,3 +10162,40 @@ Verification log before this entry: 10,109 lines, SHA-256 `179fee33d9691fb46d50f
 Evidence tier: macOS host SwiftPM build and XCTest for `RoomScanCore`. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
 
 Not run: `xcodebuild`, unsigned iOS build, iPhone/iPad Simulator lanes, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (excluded by feature scope and milestone validator split).
+
+## 2026-12-08, ArchViz Milestone 2 user testing, round 1
+
+Validated source: `c881582b2b51b49522fc941696840abb996d436b`. This round
+started no native test or build. The approved Foundation important-use preflight
+(`osascript -l JavaScript` reading `NSURLVolumeAvailableCapacityForImportantUsageKey`
+on `/`) returned 24,420,106,304 bytes, below the 40,000,000,000-byte floor.
+`df -k` for the readiness volume showed 20,236,220 KiB (19.30 GiB), above the
+10 GiB raw floor. The scrutiny exception does not cover user testing. No
+capacity retry, deletion, package fetch, or network change was attempted.
+
+Four serial flow reviewers adjudicated `VAL-MESH-001` through `VAL-MESH-021`
+and `VAL-CORE-018/019`: 23 passed on retained execution, none failed or blocked
+at the assertion level. The current-source scrutiny evidence is under
+`room-scanner-archviz-readiness/scrutiny-m2-r15-c881582-ca9005ad/`:
+
+- `swift test --scratch-path <evidence-root>/core-scratch` exited 0 with
+  1,639 passed and no failures or skips (`swift-test.log`). This run needed
+  no Core package fetch; the host was not taken offline for Core.
+- The scaffold and guide checks, the Python verifier suite (196 passed), the
+  selector self-test, pinned package resolution and unsigned generic iOS
+  build exited 0. The compiled-app inspectors passed. The ArchViz bundle
+  inventory (`compiled-archviz-resources.json`) verified 55 files and
+  133,288,066 bytes (127.11 MiB); 97 MiB is a target, not a threshold.
+- The 2026-11-24 authorized iPhone Simulator offline resource run above
+  passed all 18 cases with route denial confirmed from the host and test
+  process. Its decoder paths remain unchanged and all compiled resource
+  bytes match. The later 14 finish resolver tests also passed in their
+  focused run, which was not host-offline. These are scoped results,
+  not current full-scheme or visual-accessibility evidence.
+
+Overall Milestone 2 user testing remains blocked by capacity. The shared
+`build-for-testing`, complete serial iPhone and iPad `test-without-building`
+lanes, and XCTest attachment export/review were not started. Resume only
+those outstanding lanes after the approved capacity requirements are met. The
+mission's `validation/milestone-2/user-testing/synthesis.json` binds the flow
+reports to the retained runs. No physical-device or release claim follows.
