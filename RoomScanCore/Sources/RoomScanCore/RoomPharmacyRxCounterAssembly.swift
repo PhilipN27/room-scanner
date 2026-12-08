@@ -39,21 +39,39 @@ enum RoomPharmacyRxCounterAssembly {
         )
 
         // Transaction runs on each side of the section, then the L return leg behind the far end of the run.
-        var runs: [(x: (Double, Double), z: (Double, Double))] = []
-        if RoomPharmacyRxResidue.isPositive(rightRemainder) {
-            runs.append((x: (right, mainEnd), z: (front, back)))
+        // When a straight counter has authored startMeters > 0 whose stored left run width is exact zero, while the
+        // calculated right remainder is strictly positive and stored mainEnd > right, that right interval is the sole
+        // surviving representable run and is emitted on its existing (right, mainEnd) bounds without changing residue
+        // thresholds or ordinary controls.
+        let storedLeftRunWidth = left - (-half)
+        let soleSurvivingRightRun = counter.shape == .straight
+            && !RoomPharmacyRxResidue.isPositive(rightRemainder)
+            && section.startMeters > 0
+            && storedLeftRunWidth == 0
+            && rightRemainder > 0
+            && mainEnd > right
+        var runs: [(x: (Double, Double), z: (Double, Double), allowZeroInsetIfCollapsed: Bool)] = []
+        if RoomPharmacyRxResidue.isPositive(rightRemainder) || soleSurvivingRightRun {
+            runs.append((x: (right, mainEnd), z: (front, back), allowZeroInsetIfCollapsed: soleSurvivingRightRun))
         }
         if section.startMeters > 0 {
-            runs.append((x: (-half, left), z: (front, back)))
+            runs.append((x: (-half, left), z: (front, back), allowZeroInsetIfCollapsed: false))
         }
         if let returnLength = counter.returnLengthMeters {
-            runs.append((x: (half - depth, half), z: (back, back + returnLength)))
+            runs.append((x: (half - depth, half), z: (back, back + returnLength), allowZeroInsetIfCollapsed: false))
         }
         // The storage run carries the under-counter storage and the privacy divider. An L's first run can back onto the
         // return leg, which would enclose the bin, so the return leg carries the storage: its far end faces the pharmacy side.
         let storageRun = counter.returnLengthMeters == nil ? 0 : runs.count - 1
         for (index, run) in runs.enumerated() {
-            try addTransactionRun(x: run.x, z: run.z, counter: counter, carriesStorage: index == storageRun, to: &builder)
+            try addTransactionRun(
+                x: run.x,
+                z: run.z,
+                counter: counter,
+                carriesStorage: index == storageRun,
+                allowZeroInsetIfCollapsed: run.allowZeroInsetIfCollapsed,
+                to: &builder
+            )
         }
         try addAccessibleSection(counter, x: (left, right), front: front, back: back, to: &builder)
     }
@@ -66,14 +84,20 @@ enum RoomPharmacyRxCounterAssembly {
         z: (Double, Double),
         counter: RoomPharmacyRxCounterVariant,
         carriesStorage: Bool,
+        allowZeroInsetIfCollapsed: Bool,
         to builder: inout RoomPharmacyPartBuilder
     ) throws {
         let level = counter.transactionLevelMeters
         let bodyTop = level - topThickness
         let width = x.1 - x.0
         // End panels take at most a quarter of the run, so a one-inch remainder keeps a clear interior for storage.
-        let endPanel = min(panel, width / 4)
-        let interior = (x.0 + endPanel, x.1 - endPanel)
+        // If a sole surviving right storage run's normal width/4 inset collapses its rounded interior endpoints, use
+        // zero end-panel inset only for that run so the full existing interval supports top, storage, and divider.
+        let normalEndPanel = min(panel, width / 4)
+        let normalInterior = (x.0 + normalEndPanel, x.1 - normalEndPanel)
+        let useZeroInset = allowZeroInsetIfCollapsed && carriesStorage && !(normalInterior.1 > normalInterior.0)
+        let endPanel = useZeroInset ? 0.0 : normalEndPanel
+        let interior = useZeroInset ? x : normalInterior
         try addBox(&builder, .transactionTop, .counterTop, x: x, y: (bodyTop, level), z: z)
         try addBox(&builder, .transactionTop, .frame, x: (x.0, x.0 + endPanel), y: (0, bodyTop), z: z)
         try addBox(&builder, .transactionTop, .frame, x: (x.1 - endPanel, x.1), y: (0, bodyTop), z: z)

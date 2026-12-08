@@ -10107,3 +10107,58 @@ Verification log before this entry: 10,061 lines, SHA-256 `5d3a1e6e0ed19af0f53bb
 Evidence tier: macOS host SwiftPM build and XCTest for `RoomScanCore`. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
 
 Not run: `xcodebuild`, unsigned iOS build, iPhone/iPad Simulator lanes, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (excluded by feature scope and milestone validator split).
+
+## 2026-12-08 — `m2-r9-rx-authored-geometry-closure` Scope Recovery (B11 Ordered-Finite-Double Rear/Knee Search & Adjacent Sole-Surviving Right Run)
+
+Base commit: `e1c371b` (on top of `26f3558cb43e565a31058d49b5f535cd22bfcd7a`) on `feat/pharmacy-archviz-studio`.
+Policy: continuing user no-important-use-capacity-floor approval for this feature's Core build/tests and mutation checks (10 GiB raw-free minimum unchanged; observed `df -k /` raw free 21.47 GiB before build, 20.99 GiB before full Core, 20.62 GiB after full Core; no sampler, no readings as gates, no wait loop, no deletion) under the 2026-12-08 scope-recovery directive. No receipt tooling, exhaustive campaigns, historical-digest reconstruction, or other proof-only work was added.
+
+Product changes:
+- P1 (`RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxRearRealization.swift`): replaced every linear per-ULP knee/rear search and triangle re-tightening loop with bounded ordered-finite-Double bit-index (`OrderedFiniteDouble`, excluding NaN/infinity and unifying `-0.0`/`+0.0` as `0.0`) exponential bracketing plus binary search (`firstRearIndex`) over the existing exact monotone `signedDepthSign` and `exactCrossYSign` predicates, keeping `estimateDom` strictly as a hint, preserving the fixed non-dominant coordinate, solving `br` then `bl` directly with exact slope checks, and verifying tightness with the existing one-step check. `isApprovedRearWitness` remains strictly gated to approved one-/two-ulp rear witnesses.
+- P2 (`RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxCounterAssembly.swift`): added the four-condition narrow sole-survivor right-run emission (`counter.shape == .straight && !RoomPharmacyRxResidue.isPositive(rightRemainder) && section.startMeters > 0 && (left - (-half)) == 0 && rightRemainder > 0 && mainEnd > right`) over the existing exact `(right, mainEnd)` bounds, and applied zero end-panel inset only when that sole surviving storage run's normal `width / 4` interior collapses (`!(normalInterior.1 > normalInterior.0)`). `RoomPharmacyRxCounter.swift` and `RoomPharmacyRxResidue.swift` are unchanged; exact zero/zero rejection (`.transactionRunUnrepresentable`), `RoomPharmacyRxResidue.isPositive` threshold, authored bounds, and all existing controls are unchanged.
+
+Focused public tests (`RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxAuthoredExtentTests.swift`):
+- `testCancellationHalfTurnAndNearZeroRotatedWitnessesReturnPromptlyWithTightExactBounds`: exercises the legal one-ULP half-turn at `(2, 0x1.4000000000004p-2, .pi)` (equal-height and lower-knee) plus near-zero / across-zero placements covering all four `(domZ, positiveRear)` orientations through `RoomPharmacyRxRotatedRearOracle.assertRealRotatedRear`, verifying prompt completion (`5.993s`), exact knee coordinates `0x1.c69898cc51701p-52`/`0x1.39676733ae8fep-52`, exact rear coordinates `0x1.4000000000000p-52`/`0x1.8000000000000p-53`, zero rear steps, closed positive-volume solids, and exact rotated knee conservatism.
+- `testAdjacentSoleSurvivingRightRunEmitsRequiredPartsOverExactBoundsAndZeroInsetOnlyWhenCollapsed`: exercises the 96-inch `start = 2^-60 m`, `width = run.nextDown`, `rightRemainder = 2^-51 m` witness at origin and all four straight placements through both `RoomPharmacyFixtureAssembly.parts(for:)` and `RoomNeutralSceneGenerator.generate(scene)`, proving exact `(right, half)` 42-inch top, single open-channel storage bin, privacy divider, closed positive-volume meshes (neutral validator + independent exact dyadic verifier), and zero knee intrusion; verifies the non-collapsed `width = run.nextDown.nextDown` sole-survivor keeps normal `width / 4` inset; and retains narrow-condition controls (`start = 0` rejected, exact zero/zero rejected `.transactionRunUnrepresentable`, positive stored left `2^-41 m` suppresses sub-`1e-12` right sliver, ordinary right run keeps normal 0.75-inch inset).
+
+Focused red/green and one compiling wrong-result mutation per fixed path:
+- P1 (`--filter RoomPharmacyRxAuthoredExtentTests/testCancellationHalfTurnAndNearZeroRotatedWitnessesReturnPromptlyWithTightExactBounds`):
+  - Fixed SHA-256 (`RoomPharmacyRxRearRealization.swift`): `a930f3597c7ee78e6af82d4b188cf5f7c79de9b28d6c5312cc0432101748aad9`.
+  - Trillion-step pre-fix path was not replayed as a red per directive.
+  - Compiling wrong-result mutation (`tightKnee` returning `withDom(p0, hintDom)` directly without ordered-finite-Double bracketing/binary search): `swift build --build-tests` exit 0, `swift test` exit 1 (1/1 failed: knee intrusion and non-tightness at `(2, 0x1.4000000000004p-2, .pi)` and `(2, 0x1.4p-2, .pi)`); byte-identical restoration verified (`sha256` identical); restored green exit 0 (1/1 passed, equal 1-test named inventory, inventory diff 0).
+- P2 (`--filter RoomPharmacyRxAuthoredExtentTests/testAdjacentSoleSurvivingRightRunEmitsRequiredPartsOverExactBoundsAndZeroInsetOnlyWhenCollapsed`):
+  - Fixed SHA-256 (`RoomPharmacyRxCounterAssembly.swift`): `b8b885b1e32adc5187f6b6e953266d89f9a01b04cc57f5764276512dfb143a3a`.
+  - Pre-fix red on base `e1c371b`: `swift build --build-tests` exit 0, `swift test` exit 1 (1/1 failed: 0 tops, 0 storage bins, 0 privacy dividers emitted across all placements); restored green exit 0 (1/1 passed, equal 1-test named inventory, inventory diff 0).
+  - Compiling wrong-result mutation (`useZeroInset = false && ...` disabling zero-inset fallback on collapsed normal interior): `swift build --build-tests` exit 0, `swift test` exit 1 (1/1 failed: storage bin collapses and emits 0 bins across all placements of the 96-inch witness); byte-identical restoration verified (`sha256` identical); restored green exit 0 (1/1 passed, equal 1-test named inventory, inventory diff 0).
+
+Relevant existing Rx regressions (`swift test --filter RoomPharmacyRx`, exit 0, 65/65 passed, 0 failures in `130.868s`):
+- `RoomPharmacyRxAuthoredExtentTests`: 16/16 passed
+- `RoomPharmacyRxCounterAssemblyTests`: 3/3 passed
+- `RoomPharmacyRxCounterRetrievalGeometryTests`: 8/8 passed
+- `RoomPharmacyRxCounterTests`: 20/20 passed
+- `RoomPharmacyRxResidueTests`: 18/18 passed
+
+Full Core suite (`swift test --skip-build --scratch-path .../m2-r9-rx-authored-geometry-closure/native/round14-scope-recovery/scratch --disable-index-store`):
+- Exit 0, `Executed 1639 tests, with 0 failures (0 unexpected)` in `1876.142 (1876.288) seconds` (1,637 from `e1c371b` plus 2 new tests in `RoomPharmacyRxAuthoredExtentTests`; log parser verified 1,639 passed, 0 failed, 0 `error:`, 0 `warning:`).
+
+Artifacts (`room-scanner-archviz-readiness/m2-r9-rx-authored-geometry-closure/native/round14-scope-recovery/`, SHA-256):
+- `p2-prefix-red.log` `a79e1b289b8ac119cb089a95ad252e9d5bae2619efb0960448f82b38da2c9ecc`
+- `p1-fixed-green.log` `b0d9a15a8dece4b018f2ad697682352f8a9d7c01ce268cf7c789ede49ad0954f`
+- `p2-fixed-green.log` `3be0a8fac8bd7b2d71178bcf75e0d9f4b5c280d86b3530a7c22ba56d060afe47`
+- `p1-mutant-red.log` `f86538c0ecc610aa0b778f8a61c01afbc810cfba79268b113264fc5686786abd`
+- `p1-restored-green.log` `1bea85f66f378ac755f21e524c5315236f39b88a40261a2cfe7f0af90636032b`
+- `p2-mutant-red.log` `ae6f052cadb91570f6f06e03882e4b47f6219e4a4b900e2c18c56607c674fa06`
+- `p2-restored-green.log` `06120969974ced963c97b8c14781c97ccde178386747a4743ae481565ad1c147`
+- `rx-regressions.log` `809809a5a55ed588287336124e6766fcb21b02d8ecc453fbe8e90803cb1f31a6`
+- `core-full-test.log` `5b2b274a1853bdf7bdea61fcc1f4dd772d8bb63757555ddd53be125d194adca4`
+
+Tested bytes (SHA-256):
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxRearRealization.swift` `a930f3597c7ee78e6af82d4b188cf5f7c79de9b28d6c5312cc0432101748aad9`
+- `RoomScanCore/Sources/RoomScanCore/RoomPharmacyRxCounterAssembly.swift` `b8b885b1e32adc5187f6b6e953266d89f9a01b04cc57f5764276512dfb143a3a`
+- `RoomScanCore/Tests/RoomScanCoreTests/RoomPharmacyRxAuthoredExtentTests.swift` `fa66d4b6cd8f901d6d264fcdb2eb68b4f8f7a7051c610947759ec842ac7a6b3d`
+
+Verification log before this entry: 10,109 lines, SHA-256 `179fee33d9691fb46d50fa9b2e188cdf0f737a6584d7d112d3ca45f70e608e06`.
+
+Evidence tier: macOS host SwiftPM build and XCTest for `RoomScanCore`. This is not Simulator, device, unsigned Xcode build, or live-provider evidence.
+
+Not run: `xcodebuild`, unsigned iOS build, iPhone/iPad Simulator lanes, `python3 -B Scripts/verify_xcode_scaffold.py`, and `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` (excluded by feature scope and milestone validator split).

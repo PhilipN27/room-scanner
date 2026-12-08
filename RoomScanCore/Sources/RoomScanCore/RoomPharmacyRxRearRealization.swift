@@ -8,9 +8,44 @@ import Foundation
 /// approved witnesses only, each rear corner pair takes the tightest conservative Double at or behind the exact rotated
 /// knee-back plane, and each rear corner moves rearward from its nearest-placed rear bound by the fewest representable
 /// Double steps needed to stay distinct, strictly behind its knee corner, and positive-area across both top/bottom
-/// triangles. Ordinary, catalog, and deeper counters retain untouched nearest-placed coordinates.
+/// triangles. Every knee and rear selector uses bounded ordered-finite-Double bracketing and binary search with exact
+/// monotone predicates and an explicit one-step tightness check. Ordinary, catalog, and deeper counters retain
+/// untouched nearest-placed coordinates.
 enum RoomPharmacyRxRearRealization {
     private typealias Exact = RoomClearanceExactArithmetic
+
+    /// Order-preserving bijection between finite IEEE-754 Doubles (excluding NaN and ±infinity, unifying `-0.0` and
+    /// `+0.0` as `0.0`) and `UInt64` indices `0 ... maxIndex`.
+    private enum OrderedFiniteDouble {
+        private static let maxFiniteMag: UInt64 = Double.greatestFiniteMagnitude.bitPattern
+        static let maxIndex: UInt64 = maxFiniteMag &* 2
+
+        static func index(of value: Double) -> UInt64 {
+            precondition(value.isFinite, "OrderedFiniteDouble excludes NaN and infinity")
+            if value == 0 {
+                return maxFiniteMag
+            }
+            let bits = value.bitPattern
+            if (bits >> 63) == 0 {
+                return maxFiniteMag &+ bits
+            } else {
+                let mag = bits & 0x7FFF_FFFF_FFFF_FFFF
+                return maxFiniteMag &- mag
+            }
+        }
+
+        static func value(at index: UInt64) -> Double {
+            precondition(index <= maxIndex, "OrderedFiniteDouble index out of finite range")
+            if index == maxFiniteMag {
+                return 0.0
+            }
+            if index > maxFiniteMag {
+                return Double(bitPattern: index &- maxFiniteMag)
+            } else {
+                return Double(bitPattern: 0x8000_0000_0000_0000 | (maxFiniteMag &- index))
+            }
+        }
+    }
 
     private struct PlanPoint: Equatable {
         let x: Double
@@ -58,12 +93,18 @@ enum RoomPharmacyRxRearRealization {
             domZ ? PlanPoint(x: p.x, z: value) : PlanPoint(x: value, z: p.z)
         }
 
-        func stepRear(_ p: PlanPoint) -> PlanPoint {
-            if domZ {
-                return PlanPoint(x: p.x, z: positiveRear ? p.z.nextUp : p.z.nextDown)
-            } else {
-                return PlanPoint(x: positiveRear ? p.x.nextUp : p.x.nextDown, z: p.z)
-            }
+        func rearIndex(of domValue: Double) -> UInt64 {
+            let ord = OrderedFiniteDouble.index(of: domValue)
+            return positiveRear ? ord : (OrderedFiniteDouble.maxIndex &- ord)
+        }
+
+        func domValue(atRearIndex r: UInt64) -> Double {
+            let ord = positiveRear ? r : (OrderedFiniteDouble.maxIndex &- r)
+            return OrderedFiniteDouble.value(at: ord)
+        }
+
+        func point(withNonDomFrom base: PlanPoint, rearIndex r: UInt64) -> PlanPoint {
+            withDom(base, domValue(atRearIndex: r))
         }
 
         func stepForward(_ p: PlanPoint) -> PlanPoint {
@@ -72,14 +113,6 @@ enum RoomPharmacyRxRearRealization {
             } else {
                 return PlanPoint(x: positiveRear ? p.x.nextDown : p.x.nextUp, z: p.z)
             }
-        }
-
-        func isAtOrBehind(_ a: PlanPoint, _ b: PlanPoint) -> Bool {
-            positiveRear ? (dom(a) >= dom(b)) : (dom(a) <= dom(b))
-        }
-
-        func moreRearward(_ a: PlanPoint, _ b: PlanPoint) -> PlanPoint {
-            isAtOrBehind(a, b) ? a : b
         }
 
         /// Exact rotated local-Z projection `W(X, Z) = s*(X - ox) + c*(Z - oz)`.
@@ -94,7 +127,8 @@ enum RoomPharmacyRxRearRealization {
             Exact.sign(Exact.difference(exactW(p), targetW))
         }
 
-        /// Direct floating-point estimate for the dominant coordinate solving `W(p) == targetW` at fixed `other`.
+        /// Floating-point hint for the dominant coordinate solving `W(p) == targetW` at fixed `other`.
+        /// Used strictly as a starting hint for bounded ordered-finite-Double bracketing and binary search.
         func estimateDom(other: Double, targetW: Exact.Expansion, fallback: Double) -> Double {
             let guess: Double
             if domZ {
@@ -109,44 +143,129 @@ enum RoomPharmacyRxRearRealization {
             return guess.isFinite ? guess : fallback
         }
 
-        /// Tightest representable point on `p0`'s non-dominant line with `exactW(p) >= targetW`.
-        func tightKnee(near p0: PlanPoint, targetW: Exact.Expansion) -> PlanPoint {
-            var p = withDom(p0, estimateDom(other: nonDom(p0), targetW: targetW, fallback: dom(p0)))
-            while signedDepthSign(p, from: targetW) < 0 {
-                p = stepRear(p)
+        /// Finds the smallest finite rear-ordered index `r` in `minIndex...OrderedFiniteDouble.maxIndex`
+        /// satisfying monotone `predicate(r)`, using `hintIndex` only as a starting hint for exponential
+        /// bracketing followed by binary search, and verifying one-step tightness before returning.
+        func firstRearIndex(
+            minIndex: UInt64,
+            hintIndex: UInt64,
+            predicate: (UInt64) -> Bool
+        ) -> UInt64 {
+            let maxIndex = OrderedFiniteDouble.maxIndex
+            let clampedHint = min(max(hintIndex, minIndex), maxIndex)
+
+            let lo: UInt64
+            let hi: UInt64
+
+            if predicate(clampedHint) {
+                if clampedHint == minIndex {
+                    return minIndex
+                }
+                if !predicate(clampedHint &- 1) {
+                    return clampedHint
+                }
+                var upper = clampedHint &- 1
+                var step: UInt64 = 1
+                var foundLower: UInt64?
+                while upper > minIndex {
+                    let candidate = (upper &- minIndex) > step ? (upper &- step) : minIndex
+                    if !predicate(candidate) {
+                        foundLower = candidate
+                        break
+                    }
+                    upper = candidate
+                    if upper == minIndex {
+                        return minIndex
+                    }
+                    step = step <= (UInt64.max / 2) ? (step &* 2) : UInt64.max
+                }
+                guard let lower = foundLower else {
+                    return minIndex
+                }
+                lo = lower
+                hi = upper
+            } else {
+                var lower = clampedHint
+                var step: UInt64 = 1
+                var foundUpper: UInt64?
+                while lower < maxIndex {
+                    let candidate = (maxIndex &- lower) > step ? (lower &+ step) : maxIndex
+                    if predicate(candidate) {
+                        foundUpper = candidate
+                        break
+                    }
+                    lower = candidate
+                    step = step <= (UInt64.max / 2) ? (step &* 2) : UInt64.max
+                }
+                guard let upper = foundUpper else {
+                    preconditionFailure("Monotone rear predicate unsatisfied across all finite Doubles")
+                }
+                lo = lower
+                hi = upper
             }
-            while true {
-                let prev = stepForward(p)
-                if signedDepthSign(prev, from: targetW) >= 0 {
-                    p = prev
+
+            var searchLo = lo
+            var searchHi = hi
+            while searchLo &+ 1 < searchHi {
+                let mid = searchLo &+ (searchHi &- searchLo) / 2
+                if predicate(mid) {
+                    searchHi = mid
                 } else {
-                    break
+                    searchLo = mid
                 }
             }
-            return p
+
+            precondition(
+                predicate(searchHi) && (searchHi == minIndex || !predicate(searchHi &- 1)),
+                "Ordered-finite-Double binary search failed one-step tightness proof"
+            )
+            return searchHi
+        }
+
+        /// Tightest representable point on `p0`'s non-dominant line with `exactW(p) >= targetW`.
+        func tightKnee(near p0: PlanPoint, targetW: Exact.Expansion) -> PlanPoint {
+            let hintDom = estimateDom(other: nonDom(p0), targetW: targetW, fallback: dom(p0))
+            let idx = firstRearIndex(minIndex: 0, hintIndex: rearIndex(of: hintDom)) { r in
+                signedDepthSign(point(withNonDomFrom: p0, rearIndex: r), from: targetW) >= 0
+            }
+            let result = point(withNonDomFrom: p0, rearIndex: idx)
+            precondition(
+                signedDepthSign(result, from: targetW) >= 0
+                    && (idx == 0 || signedDepthSign(stepForward(result), from: targetW) < 0),
+                "tightKnee failed exact one-step tightness check"
+            )
+            return result
         }
 
         /// Least rearward point on `b0`'s non-dominant line that stays at or behind `b0`, distinct from `k`,
-        /// and strictly behind `k` along local +Z (`exactW(b) > exactW(k)`).
-        func minimalRear(near b0: PlanPoint, behind k: PlanPoint) -> PlanPoint {
+        /// strictly behind `k` along local +Z (`exactW(b) > exactW(k)`), and satisfies monotone `extraConstraint`.
+        func minimalRear(
+            near b0: PlanPoint,
+            behind k: PlanPoint,
+            extraConstraint: (PlanPoint) -> Bool = { _ in true }
+        ) -> PlanPoint {
             let wK = exactW(k)
-            if b0 != k, signedDepthSign(b0, from: wK) > 0 {
+            func isValid(_ p: PlanPoint) -> Bool {
+                p != k && signedDepthSign(p, from: wK) > 0 && extraConstraint(p)
+            }
+            if isValid(b0) {
                 return b0
             }
-            let planeGuess = withDom(b0, estimateDom(other: nonDom(b0), targetW: wK, fallback: dom(b0)))
-            var p = moreRearward(b0, planeGuess)
-            while p == k || signedDepthSign(p, from: wK) <= 0 {
-                p = stepRear(p)
+            let minIdx = rearIndex(of: dom(b0))
+            let hintDom = estimateDom(other: nonDom(b0), targetW: wK, fallback: dom(b0))
+            let hintIdx = max(minIdx, rearIndex(of: hintDom))
+            let idx = firstRearIndex(minIndex: minIdx, hintIndex: hintIdx) { r in
+                isValid(point(withNonDomFrom: b0, rearIndex: r))
             }
-            while true {
-                let prev = stepForward(p)
-                if isAtOrBehind(prev, b0), prev != k, signedDepthSign(prev, from: wK) > 0 {
-                    p = prev
-                } else {
-                    break
-                }
+            if idx == minIdx {
+                return b0
             }
-            return p
+            let result = point(withNonDomFrom: b0, rearIndex: idx)
+            precondition(
+                isValid(result) && !isValid(stepForward(result)),
+                "minimalRear failed exact one-step tightness check"
+            )
+            return result
         }
 
         /// Exact sign of the Y-component of `(b - a) x (c - a)` for top/bottom box triangulation.
@@ -191,45 +310,30 @@ enum RoomPharmacyRxRearRealization {
 
             let kl = frame.tightKnee(near: kl0, targetW: kneeTargetW)
             let kr = frame.tightKnee(near: kr0, targetW: kneeTargetW)
-            var bl = frame.minimalRear(near: bl0, behind: kl)
-            var br = frame.minimalRear(near: br0, behind: kr)
 
             // Guarantee strictly positive outward top/bottom triangles `(KL, BL, BR)` and `(KL, BR, KR)`.
-            while RotatedFrame.exactCrossYSign(kl, bl, br) <= 0 || RotatedFrame.exactCrossYSign(kl, br, kr) <= 0 {
-                if RotatedFrame.exactCrossYSign(kl, bl, br) <= 0 {
-                    bl = frame.stepRear(bl)
-                }
-                if RotatedFrame.exactCrossYSign(kl, br, kr) <= 0 {
-                    br = frame.stepRear(br)
-                }
+            // `(KL, BR, KR)` depends only on `BR` and is strictly monotone increasing in `BR`'s rear index, so solve
+            // `BR` first and then `BL` (given `BR`) via bounded ordered-finite-Double binary search.
+            let brCrossSlope = frame.domZ
+                ? Exact.sign(Exact.difference(Exact.expansion(kr.x), Exact.expansion(kl.x)))
+                : Exact.sign(Exact.difference(Exact.expansion(kl.z), Exact.expansion(kr.z)))
+            precondition(
+                brCrossSlope != 0 && (brCrossSlope > 0) == frame.positiveRear,
+                "exactCrossYSign(kl, br, kr) is not monotone increasing rearward"
+            )
+            let br = frame.minimalRear(near: br0, behind: kr) { candidate in
+                RotatedFrame.exactCrossYSign(kl, candidate, kr) > 0
             }
 
-            // Re-tighten if both were stepped and one can now pull back while preserving all constraints.
-            let wKL = frame.exactW(kl)
-            let wKR = frame.exactW(kr)
-            while bl != bl0 {
-                let prev = frame.stepForward(bl)
-                if frame.isAtOrBehind(prev, bl0),
-                   prev != kl,
-                   frame.signedDepthSign(prev, from: wKL) > 0,
-                   RotatedFrame.exactCrossYSign(kl, prev, br) > 0,
-                   RotatedFrame.exactCrossYSign(kl, br, kr) > 0 {
-                    bl = prev
-                } else {
-                    break
-                }
-            }
-            while br != br0 {
-                let prev = frame.stepForward(br)
-                if frame.isAtOrBehind(prev, br0),
-                   prev != kr,
-                   frame.signedDepthSign(prev, from: wKR) > 0,
-                   RotatedFrame.exactCrossYSign(kl, bl, prev) > 0,
-                   RotatedFrame.exactCrossYSign(kl, prev, kr) > 0 {
-                    br = prev
-                } else {
-                    break
-                }
+            let blCrossSlope = frame.domZ
+                ? Exact.sign(Exact.difference(Exact.expansion(br.x), Exact.expansion(kl.x)))
+                : Exact.sign(Exact.difference(Exact.expansion(kl.z), Exact.expansion(br.z)))
+            precondition(
+                blCrossSlope != 0 && (blCrossSlope > 0) == frame.positiveRear,
+                "exactCrossYSign(kl, bl, br) is not monotone increasing rearward"
+            )
+            let bl = frame.minimalRear(near: bl0, behind: kl) { candidate in
+                RotatedFrame.exactCrossYSign(kl, candidate, br) > 0
             }
 
             if kl == kl0, kr == kr0, bl == bl0, br == br0 {
