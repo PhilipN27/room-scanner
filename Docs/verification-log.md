@@ -10199,3 +10199,68 @@ lanes, and XCTest attachment export/review were not started. Resume only
 those outstanding lanes after the approved capacity requirements are met. The
 mission's `validation/milestone-2/user-testing/synthesis.json` binds the flow
 reports to the retained runs. No physical-device or release claim follows.
+
+## 2026-12-09, ArchViz Milestone 2 user testing, round 2
+
+The shared build and both full Simulator lanes ran. **The device gate failed.**
+The 23 mapped assertions (`VAL-MESH-001` through `VAL-MESH-021` and
+`VAL-CORE-018/019`) stay passed on applicable retained executions. Only this
+ledger changed between their source `c881582` and the round-2 build source
+`13fc9710857e44c4e98412d3866f0779b1db40b9`. Core, structural checks, package
+resolution, unsigned device build and compiled-artifact results are retained
+from scrutiny, not fresh round-2 results.
+
+macOS 26.3.1, Xcode 26.3 (`17C529`), Swift 6.2.4, and iOS Simulator 26.3.1
+(`23D8133`, arm64). Output is in the external evidence root
+`room-scanner-archviz-readiness/user-testing-m2-r2-a31b9b54/`. One-time user
+approval removed only the important-use floor for this gate. Raw `df -k`
+phase checkpoints remained above 10 GiB (lowest observed: 22,646,588 KiB);
+no sampler, capacity wait loop, deletion, device reset, or network change
+was used. `python3 -B Scripts/select_simulators.py --github-output
+<evidence-root>/simulators.txt` discovered the mission-owned pair.
+
+All three Xcode commands used `xcodebuild -project RoomScanStudio.xcodeproj
+-scheme RoomScanStudio -destination "$destination" -derivedDataPath
+"$evidence/xcode-derived" -resultBundlePath "$result" -parallel-testing-enabled
+NO -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO
+CODE_SIGNING_REQUIRED=NO`. The result path was fresh for each action; the two
+device lanes used the same build in sequence with no test filters and a
+7,200-second timeout per lane.
+
+| Action | Exit | Wall time | Result |
+| --- | ---: | ---: | --- |
+| `build-for-testing`, iPhone destination | 0 | 132.63 s | Both test targets built; existing Swift concurrency and AppIntents warnings remained. |
+| `test-without-building`, iPhone 17 Pro | 65 | 6,013.19 s | 444 total: 439 passed, 3 failed, 2 skipped. |
+| `test-without-building`, iPad (A16) | 65 | 5,618.82 s | 444 total: 439 passed, 3 failed, 2 skipped. |
+
+On each family: app XCTest 385 passed and one skipped, including 17 passing
+`ArchVizResourceLibraryTests` and 14 passing `ArchVizFinishResolverTests`.
+XCUITest had 54 passes, three failures and one skip. Increase Contrast was off
+and no validation canary URL was configured. The earlier 18/18 host-offline
+resource evidence remains applicable; there was no fresh host-offline run.
+
+Observed UI failures in `RoomScanStudioUITests.swift`:
+
+- iPhone `testSimulatedCaptureDiscardCreatesNoProfile` (line 1072): stayed on
+  Ready to scan after Discard; the Home button did not appear.
+- iPhone `testSlice2QualityScreenshotMatrix` (847): live capture and Stop
+  remained visible; the light/accessibility review summary did not appear.
+- iPhone `testTrashReaperOnTokenRelaunchHonorsBoundaryAndPreservesRecentTrashAndActiveProject`
+  (1851): Trash remained selected; Archived did not become selected.
+- iPad `testTrashAccessibilityXXXLKeepsFiltersRowsBannerAndActionsReachableInOrder`
+  (1851): Active stayed selected; Trash did not become selected.
+- iPad `testTrashLifecycleConfirmationRestoreArchiveAndDeleteNowPreserveOtherProject`
+  (1950): the archived row stayed visible and the room detail did not appear.
+- iPad `testTrashOrderingUsesTrashDateNotProjectIDOrLastRevision` (1851):
+  Archived stayed selected; the test did not reach the Trash ordering check.
+
+For each result bundle, `xcrun xcresulttool get test-results summary --path
+<bundle>`, `xcrun xcresulttool get test-results tests --path <bundle>`, and
+`xcrun xcresulttool export attachments --path <bundle> --output-path
+<attachments>` exited 0. The round-2 synthesis and iPhone/iPad flow reports
+bind the real passing UI captures, accessibility frames/order where available,
+and all six failure screenshots/hierarchies to their tests. Snapshots show
+the failed UI states, not the underlying cause, data loss, or a confirmed
+flake. Both Simulators ended Shutdown; no test runner remained. This does not
+close the device gate or establish physical-device, manual VoiceOver,
+measured contrast, or release evidence.
