@@ -10382,3 +10382,78 @@ latest canary skip is not new offline evidence. No production code, tests,
 or fixtures changed and no new feature record was created. The complete
 iPhone/iPad schemes, final attachment review, and physical-device and
 release evidence remain unverified.
+
+## 2026-12-10, ArchViz Milestone 2 user testing, round 5
+
+**Both full Simulator schemes finished and failed.** At source
+`bd71c5b50c9048826f830c5c3b24af5fcf3f734c`, only this ledger differs from
+`c881582`. The 23 mapped geometry, catalog, and resource assertions remain
+passed on applicable retained evidence, with no new assertion adjudication.
+The separate mandatory Simulator gate did not pass.
+
+On macOS 26.3.1 (`25D771280a`), Xcode 26.3 (`17C529`), Swift 6.2.4 and
+iOS Simulator SDK 26.2, `xcrun simctl list devices available -j` and
+`python3 -B Scripts/select_simulators.py --input "$evidence/devices-before.json"
+--github-output "$evidence/simulators.txt"` selected the mission iPhone 17 Pro
+and iPad (A16) on arm64 iOS 26.3.1 (`23D8133`). They were initially Shutdown.
+Raw evidence is under `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/user-testing-m2-r5-a618f77a/`.
+The exact invocations are retained in `build-for-testing-command.txt`,
+`iphone-command.txt`, and `ipad-command.txt`; they share this prefix:
+
+```sh
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination "$destination" -derivedDataPath "$evidence/xcode-derived" \
+  -resultBundlePath "$result" -parallel-testing-enabled NO \
+  -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+```
+
+| Action | Exit | Wall seconds | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh shared `build-for-testing` | 0 | 71.25 | — | — | — |
+| Full iPhone `test-without-building` | 65 | 5,636.49 | 441 | 1 | 2 |
+| Full iPad `test-without-building` | 65 | 4,967.27 | 440 | 2 | 2 |
+
+The shared `.xctestrun` enabled both targets without only/skip filters.
+Test lanes ran serially with a 7,200-second limit each and no retries.
+Each completed 444 cases. On each, app XCTest had 385 passes, zero failures,
+and one skip. XCUITest had 56 passes, one failure, and one skip on iPhone;
+55 passes, two failures, and one skip on iPad. The only skips were
+`testHostNetworkCanaryMatchesExpectedReachability` (no configured canary URL)
+and `testTrashIncreaseContrastKeepsListOrderAndDetailLegible` (Increase
+Contrast off). The separately authorized 2026-11-24 18/18 resource lane
+remains the applicable host-offline evidence; no networking setting changed.
+
+| Family and failed method | Observed failure |
+| --- | --- |
+| iPhone `testDeleteNowKeepBackupNeverJournalsAndLeavesRecordListed` | `RoomScanStudioUITests.swift:1950`: the Active Library row tap did not lead to `detail.roomName` within 10 seconds (`iphone-test.log:4005–4056`). The screenshot and hierarchies remain on Existing Rooms. The backup, retention, and journal checks were not reached. |
+| iPad `testEditorSaveCreatesOneEditAndCancelLeavesHeadUnchanged` | `RoomScanStudioUITests.swift:2653`: the `mockReview.title` wait timed out after pressing Review MockRoom-v1 (`ipad-test.log:6334–6412`). The failure capture and hierarchies still show New Room Scan. No editor operation was reached. |
+| iPad `testSlice7PersonalReleaseEndToEnd` | `RoomSlice7EndToEndUITests.swift:41`: `ai.workspace` did not appear after the AI Redesign tap (`ipad-test.log:26952–27069`). The waiter hierarchy still shows Room profile. There is no exact failure PNG; earlier captures are not substitutes. |
+
+Each failed method passed on the other device in this round. All six methods
+that failed in round 2 and the method that failed in interrupted round 3 passed
+on both devices here. That does not erase the earlier failures, the separate
+round-2 focused diagnostics (four passes, one Simulator Busy failure, one
+different `mockReview.title` failure), or the partial round-3 and round-4
+results. The current waits do not establish their cause or a deterministic
+ArchViz product defect.
+
+On each finalized bundle, `xcrun xcresulttool get test-results summary`,
+`xcrun xcresulttool get test-results tests` (each with `--path "$result"
+--format json`) and `xcrun xcresulttool export attachments --path "$result"
+--output-path "$attachments"` ran serially and exited 0. The manifests bind
+299 iPhone and 339 iPad exports. The `simulator-gate-r5-attachments` flow and
+its synthesis record five failure hierarchies, both available exact failure
+PNGs, nine representative text files (including accessibility frames and
+order), and eleven representative PNGs actually reviewed. The XXXL iPhone
+Trash banner and Delete required separate scroll positions; on iPad the
+actions fit below the banner. The legacy viewer's horizontal strip shows
+partially visible chips in some captures. This is representative Simulator
+review, not a review of every export or manual VoiceOver, measured contrast,
+physical-device or release proof.
+
+The user's 2026-12-10 instruction waived both capacity floors for this
+existing gate only. The low-disk warnings did not interrupt the suites. No
+capacity sampling or wait loop, cleanup deletion, device reset, test or code
+change, or new feature record was made. Both mission Simulators were
+Shutdown after testing; no native test process remained. Later milestones
+retain their standing capacity requirements.
