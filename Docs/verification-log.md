@@ -10324,3 +10324,61 @@ current canary skip is not an offline result. No production code, tests, or
 fixtures changed. Milestone 2 still needs both complete unfiltered Simulator
 lanes and actual attachment review. These results do not establish
 physical-device or release approval.
+
+## 2026-12-09, ArchViz Milestone 2 user testing, round 4
+
+**The device gate remains blocked by raw disk capacity.** At source
+`bdb374c95bd7938ce267f3eb3f4b279593819898`, only this ledger differs from
+the retained programmatic source `c881582`. All 23 mapped assertions retain
+their passes; none was newly adjudicated. Round 2's six full-suite UI
+failures, the separate focused diagnostic outcomes, and round 3's partial
+`testAccessibilityDynamicTypeKeepsPrimaryAndMockReviewActionsHittable`
+failure at `mockReview.title` remain actual recorded outcomes. This
+incomplete run does not supersede them or establish a deterministic defect.
+
+Environment: macOS 26.3.1, Xcode 26.3 (`17C529`), Swift 6.2.4, iOS
+Simulator SDK 26.2, and arm64 iOS 26.3.1 runtime (`23D8133`). The fresh
+external root is `room-scanner-archviz-readiness/user-testing-m2-r4-fa813c74/`.
+`xcrun simctl list devices available -j` and
+`python3 -B Scripts/select_simulators.py --input "$evidence/devices-before.json"
+--github-output "$evidence/simulators.txt"` selected the mission iPhone 17 Pro
+and iPad (A16), both initially Shutdown. The command prefix, captured in the
+evidence root's `build-command.txt` and `iphone-command.txt`, was:
+
+```sh
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination "$destination" -derivedDataPath "$evidence/xcode-derived" \
+  -resultBundlePath "$result" -parallel-testing-enabled NO \
+  -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+```
+
+| Action | Outcome |
+| --- | --- |
+| Shared `build-for-testing` | Exit 0 in 69 s. The generated `.xctestrun` enables both test targets with no only/skip filters. |
+| Unfiltered iPhone `test-without-building` | Canceled about 34 min after start, before its 7,200-second timeout. No final scheme result or exit code. |
+| iPad scheme | Not started. |
+| Result extraction and attachment review | Not performed. The iPhone bundle is unfinalized; the log names 42 attachments, none exported or visually reviewed. |
+
+Raw `df -k` showed 21,898,628 KiB available before the build and 21,156,940
+KiB before iPhone. A single check in response to the harness low-disk
+warning read 9,317,164 KiB (8.89 GiB), below the 10,485,760 KiB floor.
+The iPhone run was canceled, both Simulators were verified Shutdown, and
+no native test runner remained. No important-use gate, sampler, capacity
+wait, retry, deletion, device reset, or network change was performed.
+
+`iphone-test.log` records a complete app XCTest target: 385 passed,
+zero failed, one skipped. The skip was the unconfigured
+`testHostNetworkCanaryMatchesExpectedReachability` (lines 108–109). The
+partial XCUITest log records 20 passes, zero logged failures or skips, and
+one test with no terminal result:
+`testFakeCloudBackupRequiresExplicitListBackupAndRecoverCopyAction` was
+setting up its automation session (lines 7026–7032). The `iphone-gate-r4`
+flow report binds the individual results to the raw log. The partial counts
+are not a passing scheme or evidence that the remaining cases ran.
+
+The scoped 2026-11-24 run (18/18, with documented route denial and
+restoration) remains the applicable host-offline resource evidence. The
+latest canary skip is not new offline evidence. No production code, tests,
+or fixtures changed and no new feature record was created. The complete
+iPhone/iPad schemes, final attachment review, and physical-device and
+release evidence remain unverified.
