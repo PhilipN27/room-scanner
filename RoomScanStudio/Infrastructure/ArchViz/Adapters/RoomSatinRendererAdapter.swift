@@ -71,45 +71,8 @@ final class RoomSatinRendererAdapter: ArchVizSceneRenderAdapting {
     }
 
     func prepareGeometry(from mesh: RoomNeutralMesh) throws -> ArchVizPreparedGeometrySummary {
-        guard !mesh.positions.isEmpty, !mesh.indices.isEmpty, mesh.indices.count % 3 == 0 else {
-            throw ArchVizRenderFault.invalidMeshInput(
-                meshName: mesh.name,
-                reason: "mesh must contain non-empty triangle geometry"
-            )
-        }
-        if case .geometryConversionFailed(let reason) = faultInjection {
-            throw ArchVizRenderFault.satinGeometryConversionFailed(meshName: mesh.name, reason: reason)
-        }
-        if case .vendorRuntimeError(let stage, let message) = faultInjection {
-            return try translateVendorFailure(stage: stage) {
-                throw SyntheticVendorError(detail: message)
-            }
-        }
-
         let context = try makeSatinContext()
-        let geometry = try translateVendorFailure(stage: "geometry-preparation") {
-            try buildSatinGeometry(from: mesh, context: context)
-        }
-
-        let bounds = geometry.bounds
-        guard bounds.min.x.isFinite, bounds.min.y.isFinite, bounds.min.z.isFinite,
-              bounds.max.x.isFinite, bounds.max.y.isFinite, bounds.max.z.isFinite else {
-            throw ArchVizRenderFault.satinGeometryConversionFailed(
-                meshName: mesh.name,
-                reason: "computed Satin bounds are non-finite"
-            )
-        }
-
-        return ArchVizPreparedGeometrySummary(
-            meshName: mesh.name,
-            sourceMeshDigest: mesh.digest,
-            vertexCount: geometry.vertexCount,
-            indexCount: geometry.indexCount,
-            triangleCount: geometry.indexCount / 3,
-            submeshCount: mesh.submeshes.count,
-            boundsMin: bounds.min,
-            boundsMax: bounds.max
-        )
+        return try prepareGeometry(from: mesh, context: context)
     }
 
     func prepareMaterial(from material: RoomPBRMaterial, finishID: String) throws -> ArchVizPreparedMaterialSummary {
@@ -168,6 +131,103 @@ final class RoomSatinRendererAdapter: ArchVizSceneRenderAdapting {
             transmission: satinMaterial.transmission,
             indexOfRefraction: satinMaterial.ior,
             emissiveColor: satinMaterial.emissiveColor
+        )
+    }
+
+    func prepareScene(
+        meshes: [RoomNeutralSceneMesh],
+        materialsByID: [RoomArchitecturalIdentifier: RoomPBRMaterial]
+    ) throws -> ArchVizPreparedSceneSummary {
+        guard !meshes.isEmpty else {
+            throw ArchVizRenderFault.invalidMeshInput(
+                meshName: "scene",
+                reason: "composed scene has no renderable meshes"
+            )
+        }
+        let context = try makeSatinContext()
+        let backend = ArchVizRenderBackendDescriptor(
+            backendIdentifier: Self.backendIdentifier,
+            pinnedRevision: Self.pinnedRevision,
+            metalDeviceName: context.device.name,
+            sampleCount: context.sampleCount,
+            colorPixelFormatRawValue: context.colorPixelFormat.rawValue,
+            depthPixelFormatRawValue: context.depthPixelFormat.rawValue
+        )
+
+        var preparedMaterials: [RoomArchitecturalIdentifier: ArchVizPreparedMaterialSummary] = [:]
+        for materialID in materialsByID.keys.sorted() {
+            if let material = materialsByID[materialID] {
+                preparedMaterials[materialID] = try prepareMaterial(from: material, finishID: materialID.rawValue)
+            }
+        }
+
+        var geometries: [ArchVizPreparedGeometrySummary] = []
+        geometries.reserveCapacity(meshes.count)
+        var sceneMin = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+        var sceneMax = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+
+        for entry in meshes {
+            let summary = try prepareGeometry(from: entry.mesh, context: context)
+            geometries.append(summary)
+            sceneMin = simd_min(sceneMin, summary.boundsMin)
+            sceneMax = simd_max(sceneMax, summary.boundsMax)
+        }
+
+        guard sceneMin.x.isFinite, sceneMin.y.isFinite, sceneMin.z.isFinite,
+              sceneMax.x.isFinite, sceneMax.y.isFinite, sceneMax.z.isFinite else {
+            throw ArchVizRenderFault.satinGeometryConversionFailed(
+                meshName: "scene",
+                reason: "scene bounds are non-finite"
+            )
+        }
+
+        return ArchVizPreparedSceneSummary(
+            backend: backend,
+            geometries: geometries,
+            materials: preparedMaterials,
+            sceneBoundsMin: sceneMin,
+            sceneBoundsMax: sceneMax
+        )
+    }
+
+    private func prepareGeometry(from mesh: RoomNeutralMesh, context: Satin.Context) throws -> ArchVizPreparedGeometrySummary {
+        guard !mesh.positions.isEmpty, !mesh.indices.isEmpty, mesh.indices.count % 3 == 0 else {
+            throw ArchVizRenderFault.invalidMeshInput(
+                meshName: mesh.name,
+                reason: "mesh must contain non-empty triangle geometry"
+            )
+        }
+        if case .geometryConversionFailed(let reason) = faultInjection {
+            throw ArchVizRenderFault.satinGeometryConversionFailed(meshName: mesh.name, reason: reason)
+        }
+        if case .vendorRuntimeError(let stage, let message) = faultInjection {
+            return try translateVendorFailure(stage: stage) {
+                throw SyntheticVendorError(detail: message)
+            }
+        }
+
+        let geometry = try translateVendorFailure(stage: "geometry-preparation") {
+            try buildSatinGeometry(from: mesh, context: context)
+        }
+
+        let bounds = geometry.bounds
+        guard bounds.min.x.isFinite, bounds.min.y.isFinite, bounds.min.z.isFinite,
+              bounds.max.x.isFinite, bounds.max.y.isFinite, bounds.max.z.isFinite else {
+            throw ArchVizRenderFault.satinGeometryConversionFailed(
+                meshName: mesh.name,
+                reason: "computed Satin bounds are non-finite"
+            )
+        }
+
+        return ArchVizPreparedGeometrySummary(
+            meshName: mesh.name,
+            sourceMeshDigest: mesh.digest,
+            vertexCount: geometry.vertexCount,
+            indexCount: geometry.indexCount,
+            triangleCount: geometry.indexCount / 3,
+            submeshCount: mesh.submeshes.count,
+            boundsMin: bounds.min,
+            boundsMax: bounds.max
         )
     }
 

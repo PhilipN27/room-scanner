@@ -10549,3 +10549,38 @@ behavior or full iPhone+iPad scheme closure (full cross-device validation runs
 at milestone verification). Temporary DerivedData and upstream probe clones
 under the external readiness directory were removed after verification to
 preserve host disk headroom (~10.2 GiB raw free).
+
+### 2026-12-12 | Milestone 3 `m3-unified-pbr-viewport` shared render snapshot and unified Satin/Metal PBR viewport
+
+Implemented the shared immutable composed-scene render snapshot (`ArchVizRenderSnapshot`,
+`ArchVizRenderSnapshotBuilder`, `ArchVizRenderCamera` with `.twoPoint` vertical
+perspective correction, `ArchVizGhostUnderlaySettings`, and stale-head rejection)
+and unified Satin/Metal PBR offscreen + `MTKView` renderer (`RoomArchVizRenderer`,
+`RoomArchVizViewportView`, `ArchVizTextureLibrary`, `ArchVizImageAnalysis`,
+`RoomArchVizShaders.metal`), while preserving strict Satin import isolation inside
+`RoomSatinRendererAdapter.swift` and zero external dependencies in `RoomScanCore`.
+Added comprehensive offscreen pixel-verified XCTest coverage (`RoomArchVizOffscreenRenderTests.swift`)
+for `VAL-RENDER-008`, `VAL-RENDER-009`, `VAL-RENDER-010`, `VAL-RENDER-011`,
+`VAL-RENDER-012`, `VAL-RENDER-035`, negative pixel controls, shared snapshot identity,
+and typed fault translation across shader, texture, pipeline, acceleration-structure,
+allocation, command-buffer, cancellation, and image-writer failures.
+
+Evidence root: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m3-unified-pbr-viewport-evidence/`.
+
+| Tier | Command | Exit | Result |
+| --- | --- | ---: | --- |
+| Static / dependency isolation | `python3 -B Scripts/verify_archviz_dependencies.py` | 0 | Passed (`ArchViz dependency verification passed`; `import Satin` remains isolated to `RoomSatinRendererAdapter.swift`) |
+| Static / scaffold gate | `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | Passed (`static structure passed`) |
+| Static / Python verifier suite | `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | Passed (205 tests, `OK`) |
+| Unsigned generic iOS arm64 build | `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath .../m3-pbr-unsigned-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build` | 0 | `** BUILD SUCCEEDED **` (Swift, C++, and `RoomArchVizShaders.metal` compiled cleanly for arm64 iOS) |
+| Focused iPhone Simulator Metal XCTest (Metal API Validation enabled) | `TEST_RUNNER_METAL_DEVICE_WRAPPER_TYPE=1 TEST_RUNNER_ARCHVIZ_RENDER_EVIDENCE_DIR=... xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -destination 'platform=iOS Simulator,id=B6BA41DF-228F-4FF6-B7C4-98176EAB7B1E' -derivedDataPath .../m3-pbr-sim-derived -only-testing:RoomScanStudioTests/RoomArchVizOffscreenRenderTests -only-testing:RoomScanStudioTests/ArchVizDependencyAdapterTests -parallel-testing-enabled NO -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test` | 0 | `** TEST SUCCEEDED **` (13/13 tests passed: 4/4 `ArchVizDependencyAdapterTests`, 9/9 `RoomArchVizOffscreenRenderTests`, zero Metal API validation errors) |
+
+Key decoded Simulator-Metal pixel evidence (`Apple iOS simulator GPU`, `Metal API Validation Enabled`):
+- `VAL-RENDER-008`: `meanLinearLuminance = 0.549`, `luminanceStandardDeviation = 0.269`, `distinctQuantizedRGBCount = 21,744`, `validFiniteRatio = 1.0`, `commandBufferStatus = 4 (.completed)`, 0 Metal validation errors.
+- `VAL-RENDER-009`: transmission changed `92.9%` of storefront glass mask (`>0.03` RGB distance); emissive sign changed `99.7%` of sign mask and raised surrounding wall luminance `0.090 -> 0.937` (`100%` of wall mask changed).
+- `VAL-RENDER-010`: repeat MAE `0.000`; IBL HDRI/rotation changed `84.7%`; directional sun shadow ON vs OFF changed `15.7%` of floor/shadow mask; AgX vs ACES changed `95.7%`.
+- `VAL-RENDER-011`: two-point vertical correction reduced column edge drift from `95.09 px/1000 px` and `95.10 px/1000 px` down to `0.00215 px/1000 px` and `0.00003 px/1000 px` (threshold `<= 1.0 px/1000 px`) while preserving camera position, target, and scene/head identity.
+- `VAL-RENDER-012`: ghost underlay opacity MAE increased strictly monotonically (`0.041` at 0.15, `0.101` at 0.50, `0.179` at 1.00), outside-mask MAE `0.000`, and `.offlineFinalRender` vs no-ghost MAE `0.000`.
+- `VAL-RENDER-035`: recessed 2x4 area troffer raised controlled receiver luminance `0.0069 -> 0.265` (`100%` of receiver mask) and produced a soft nonbinary penumbra with `27` distinct intermediate luminance levels (`78.9%` of shadow transition region).
+
+Limitations: Simulator-Metal offscreen tests verify visual, shader, material, shadow, two-point, ghost, and typed fault correctness only and make no physical-device GPU performance claim. Full iPhone + iPad scheme runs remain part of the milestone validation gate. Temporary DerivedData caches under `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/` were removed after verification (~10 GiB raw disk free retained).

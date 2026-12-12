@@ -113,9 +113,22 @@ struct ArchVizPreparedMaterialSummary: Equatable, Sendable {
     let emissiveColor: SIMD4<Float>
 }
 
+/// App-owned summary of an entire composed scene prepared through the Satin adapter.
+struct ArchVizPreparedSceneSummary: Equatable, Sendable {
+    let backend: ArchVizRenderBackendDescriptor
+    let geometries: [ArchVizPreparedGeometrySummary]
+    let materials: [RoomArchitecturalIdentifier: ArchVizPreparedMaterialSummary]
+    let sceneBoundsMin: SIMD3<Float>
+    let sceneBoundsMax: SIMD3<Float>
+}
+
 /// App-owned scene rendering adapter boundary.
 protocol ArchVizSceneRenderAdapting {
     func describeBackend() throws -> ArchVizRenderBackendDescriptor
     func prepareGeometry(from mesh: RoomNeutralMesh) throws -> ArchVizPreparedGeometrySummary
     func prepareMaterial(from material: RoomPBRMaterial, finishID: String) throws -> ArchVizPreparedMaterialSummary
+    func prepareScene(
+        meshes: [RoomNeutralSceneMesh],
+        materialsByID: [RoomArchitecturalIdentifier: RoomPBRMaterial]
+    ) throws -> ArchVizPreparedSceneSummary
 }

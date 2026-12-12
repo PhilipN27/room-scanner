@@ -212,6 +212,13 @@
 		AD4000000000000000000006 /* RoomXAtlasUVAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000007 /* RoomXAtlasUVAdapter.swift */; };
 		AD4000000000000000000007 /* xatlas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000009 /* xatlas.cpp */; };
 		AD4000000000000000000008 /* ArchVizDependencyAdapterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */; };
+		AE4000000000000000000001 /* ArchVizRenderSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000001 /* ArchVizRenderSnapshot.swift */; };
+		AE4000000000000000000002 /* ArchVizTextureLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000002 /* ArchVizTextureLibrary.swift */; };
+		AE4000000000000000000003 /* ArchVizImageAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000003 /* ArchVizImageAnalysis.swift */; };
+		AE4000000000000000000004 /* RoomArchVizRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000004 /* RoomArchVizRenderer.swift */; };
+		AE4000000000000000000005 /* RoomArchVizViewportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000005 /* RoomArchVizViewportView.swift */; };
+		AE4000000000000000000006 /* RoomArchVizShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000006 /* RoomArchVizShaders.metal */; };
+		AE4000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -433,6 +440,13 @@
 		AD200000000000000000000A /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		AD200000000000000000000B /* XAtlasProvenanceManifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = XAtlasProvenanceManifest.json; sourceTree = "<group>"; };
 		AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizDependencyAdapterTests.swift; sourceTree = "<group>"; };
+		AE2000000000000000000001 /* ArchVizRenderSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizRenderSnapshot.swift; sourceTree = "<group>"; };
+		AE2000000000000000000002 /* ArchVizTextureLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizTextureLibrary.swift; sourceTree = "<group>"; };
+		AE2000000000000000000003 /* ArchVizImageAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizImageAnalysis.swift; sourceTree = "<group>"; };
+		AE2000000000000000000004 /* RoomArchVizRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomArchVizRenderer.swift; sourceTree = "<group>"; };
+		AE2000000000000000000005 /* RoomArchVizViewportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomArchVizViewportView.swift; sourceTree = "<group>"; };
+		AE2000000000000000000006 /* RoomArchVizShaders.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = RoomArchVizShaders.metal; sourceTree = "<group>"; };
+		AE2000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomArchVizOffscreenRenderTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -632,6 +646,7 @@
 				AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */,
 				AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */,
 				AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */,
+				AE2000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift */,
 			);
 			path = RoomScanStudio/RoomScanStudioTests;
 			sourceTree = "<group>";
@@ -948,9 +963,23 @@
 				AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */,
 				AC2000000000000000000050 /* ArchVizFinishResolver.swift */,
 				AD3000000000000000000001 /* Adapters */,
+				AE3000000000000000000001 /* Rendering */,
 				AD3000000000000000000002 /* Vendor */,
 			);
 			path = ArchViz;
+			sourceTree = "<group>";
+		};
+		AE3000000000000000000001 /* Rendering */ = {
+			isa = PBXGroup;
+			children = (
+				AE2000000000000000000001 /* ArchVizRenderSnapshot.swift */,
+				AE2000000000000000000002 /* ArchVizTextureLibrary.swift */,
+				AE2000000000000000000003 /* ArchVizImageAnalysis.swift */,
+				AE2000000000000000000004 /* RoomArchVizRenderer.swift */,
+				AE2000000000000000000005 /* RoomArchVizViewportView.swift */,
+				AE2000000000000000000006 /* RoomArchVizShaders.metal */,
+			);
+			path = Rendering;
 			sourceTree = "<group>";
 		};
 		AD3000000000000000000001 /* Adapters */ = {
@@ -1283,6 +1312,12 @@
 				AD4000000000000000000005 /* RoomSatinRendererAdapter.swift in Sources */,
 				AD4000000000000000000006 /* RoomXAtlasUVAdapter.swift in Sources */,
 				AD4000000000000000000007 /* xatlas.cpp in Sources */,
+				AE4000000000000000000001 /* ArchVizRenderSnapshot.swift in Sources */,
+				AE4000000000000000000002 /* ArchVizTextureLibrary.swift in Sources */,
+				AE4000000000000000000003 /* ArchVizImageAnalysis.swift in Sources */,
+				AE4000000000000000000004 /* RoomArchVizRenderer.swift in Sources */,
+				AE4000000000000000000005 /* RoomArchVizViewportView.swift in Sources */,
+				AE4000000000000000000006 /* RoomArchVizShaders.metal in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1319,6 +1354,7 @@
 				AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */,
 				AC4000000000000000000051 /* ArchVizFinishResolverTests.swift in Sources */,
 				AD4000000000000000000008 /* ArchVizDependencyAdapterTests.swift in Sources */,
+				AE4000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
