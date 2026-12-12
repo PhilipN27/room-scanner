@@ -10457,3 +10457,59 @@ capacity sampling or wait loop, cleanup deletion, device reset, test or code
 change, or new feature record was made. Both mission Simulators were
 Shutdown after testing; no native test process remained. Later milestones
 retain their standing capacity requirements.
+
+### 2026-12-11 | Milestone 2 round 6, bounded XCUITest correction
+
+`2858294` changes only the two UI test files. Seven interaction paths allow
+one logged 0.15-second re-press if the expected destination or selection is
+still absent after ten seconds and the source still exists and is hittable.
+Existing assertions and timeouts remain unchanged. This mitigates missed
+activations; it does not establish their cause.
+
+Evidence root: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/user-testing-m2-r6-7044188c/`.
+macOS 26.3.1 (25D771280a), Xcode 26.3 (17C529), iOS 26.3 mission pair.
+`commands.jsonl` records exact focused filters, commands and both successful
+builds. The first worker stopped without a handoff during `full-iphone`
+(438 logged passes, two skips, no logged re-press, no finalized result).
+The completion run preserved that partial bundle, reused `full-derived`
+from the fresh shared build and did not repeat the focused controls.
+`python3 -B Scripts/select_simulators.py --github-output "$root/resume-devices.txt"`
+confirmed the same pair. For `family` iphone then ipad, with the matching
+destination from that file and `base="$root/resume-$family"`:
+
+```sh
+xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio \
+  -destination "$destination" -derivedDataPath "$root/full-derived" \
+  -resultBundlePath "$base.xcresult" -parallel-testing-enabled NO \
+  -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  test-without-building > "$base.log" 2> "$base.stderr.log"
+```
+
+| Bundle stem | Exit | Passed | Failed | Skipped | Re-press activities |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| focused-iphone | 65 | 4 | 1 | 0 | 1 |
+| focused-ipad | 0 | 5 | 0 | 0 | 0 |
+| resume-iphone | 0 | 442 | 0 | 2 | 0 |
+| resume-ipad | 0 | 442 | 0 | 2 | 0 |
+
+Focused iPhone `testAccessibilityDynamicTypeKeepsPrimaryAndMockReviewActionsHittable`
+failed at launch (`SBMainWorkspace` Busy preflight, UI test line 2418).
+Its recording showed SpringBoard. It passed in both complete schemes.
+Focused iPhone `testTrashReaperOnTokenRelaunchHonorsBoundaryAndPreservesRecentTrashAndActiveProject`
+logged `Re-press library.showTrash: selection not reached` at 412.76 s:
+a recovered first activation, not a first-press pass. Each full scheme
+skipped only `testHostNetworkCanaryMatchesExpectedReachability` and
+`testTrashIncreaseContrastKeepsListOrderAndDetailLegible`.
+
+For all four finalized bundles, serial `xcrun xcresulttool get test-results`
+with `summary` and `tests` (`--path "$base.xcresult" --format json`) and
+`xcrun xcresulttool export attachments --path "$base.xcresult" --output-path "$base-attachments"`
+exited 0. The `simulator-gate-r6-attachments` flow binds five screenshots
+and three accessibility texts reviewed per full family (285 exports each).
+Trash dates and action order were visible, with scrolling needed on iPhone.
+Quality controls, backup retention and AI disclosure were visible. This
+is representative Simulator evidence, not manual VoiceOver or device proof.
+The 23 mapped passes and scoped 18/18 host-offline checks are retained,
+not rerun. Earlier failures and interruptions remain historical results.
+Both mission devices ended Shutdown. No capacity checks, deletion, reset
+or network changes; the capacity waiver applies only to this gate.
