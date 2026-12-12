@@ -219,6 +219,9 @@
 		AE4000000000000000000005 /* RoomArchVizViewportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000005 /* RoomArchVizViewportView.swift */; };
 		AE4000000000000000000006 /* RoomArchVizShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000006 /* RoomArchVizShaders.metal */; };
 		AE4000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift */; };
+		AF4000000000000000000001 /* ArchVizUVValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000001 /* ArchVizUVValidation.swift */; };
+		AF4000000000000000000002 /* ArchVizUVCacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000002 /* ArchVizUVCacheService.swift */; };
+		AF4000000000000000000003 /* RoomArchVizUVCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000003 /* RoomArchVizUVCacheTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -447,6 +450,9 @@
 		AE2000000000000000000005 /* RoomArchVizViewportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomArchVizViewportView.swift; sourceTree = "<group>"; };
 		AE2000000000000000000006 /* RoomArchVizShaders.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = RoomArchVizShaders.metal; sourceTree = "<group>"; };
 		AE2000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomArchVizOffscreenRenderTests.swift; sourceTree = "<group>"; };
+		AF2000000000000000000001 /* ArchVizUVValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizUVValidation.swift; sourceTree = "<group>"; };
+		AF2000000000000000000002 /* ArchVizUVCacheService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizUVCacheService.swift; sourceTree = "<group>"; };
+		AF2000000000000000000003 /* RoomArchVizUVCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomArchVizUVCacheTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -647,6 +653,7 @@
 				AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */,
 				AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */,
 				AE2000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift */,
+				AF2000000000000000000003 /* RoomArchVizUVCacheTests.swift */,
 			);
 			path = RoomScanStudio/RoomScanStudioTests;
 			sourceTree = "<group>";
@@ -978,6 +985,8 @@
 				AE2000000000000000000004 /* RoomArchVizRenderer.swift */,
 				AE2000000000000000000005 /* RoomArchVizViewportView.swift */,
 				AE2000000000000000000006 /* RoomArchVizShaders.metal */,
+				AF2000000000000000000001 /* ArchVizUVValidation.swift */,
+				AF2000000000000000000002 /* ArchVizUVCacheService.swift */,
 			);
 			path = Rendering;
 			sourceTree = "<group>";
@@ -1318,6 +1327,8 @@
 				AE4000000000000000000004 /* RoomArchVizRenderer.swift in Sources */,
 				AE4000000000000000000005 /* RoomArchVizViewportView.swift in Sources */,
 				AE4000000000000000000006 /* RoomArchVizShaders.metal in Sources */,
+				AF4000000000000000000001 /* ArchVizUVValidation.swift in Sources */,
+				AF4000000000000000000002 /* ArchVizUVCacheService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1355,6 +1366,7 @@
 				AC4000000000000000000051 /* ArchVizFinishResolverTests.swift in Sources */,
 				AD4000000000000000000008 /* ArchVizDependencyAdapterTests.swift in Sources */,
 				AE4000000000000000000007 /* RoomArchVizOffscreenRenderTests.swift in Sources */,
+				AF4000000000000000000003 /* RoomArchVizUVCacheTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

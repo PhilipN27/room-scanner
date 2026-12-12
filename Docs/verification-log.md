@@ -10584,3 +10584,44 @@ Key decoded Simulator-Metal pixel evidence (`Apple iOS simulator GPU`, `Metal AP
 - `VAL-RENDER-035`: recessed 2x4 area troffer raised controlled receiver luminance `0.0069 -> 0.265` (`100%` of receiver mask) and produced a soft nonbinary penumbra with `27` distinct intermediate luminance levels (`78.9%` of shadow transition region).
 
 Limitations: Simulator-Metal offscreen tests verify visual, shader, material, shadow, two-point, ghost, and typed fault correctness only and make no physical-device GPU performance claim. Full iPhone + iPad scheme runs remain part of the milestone validation gate. Temporary DerivedData caches under `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/` were removed after verification (~10 GiB raw disk free retained).
+
+### 2026-12-12 | Milestone 3 `m3-xatlas-uv-cache` validated xatlas UV1 generation and canonical UV/bake cache identity
+
+Implemented vendor-neutral canonical UV and bake cache identity contracts and
+validated in-memory artifact caching in `RoomScanCore`
+(`RoomArchVizCacheIdentity.swift`, `RoomArchVizCacheIdentityTests.swift`) while
+keeping `RoomScanCore` completely dependency-free. Hardened the C++/Swift xatlas
+adapter (`RoomXAtlasBridge.h`, `RoomXAtlasBridge.cpp`,
+`ArchVizRenderContracts.swift`, `RoomXAtlasUVAdapter.swift`) with pre-xatlas
+input validation (empty, count mismatch, non-multiple-of-3/out-of-range indices,
+non-finite positions/normals/tangents/UV0, invalid submeshes, and
+degenerate/zero-area/collinear triangles in both Double and Float32), single-atlas
+enforcement (`atlasCount == 1`), unmapped chart rejection, and canonical
+input/settings/cache/artifact digests. Added independent 2D UV1 chart validation
+(bounds, source position/UV0 preservation within `1e-6`, positive UV area, exact
+SAT penetration + Sutherland-Hodgman overlap area check allowing shared boundary
+edges within `1e-5`), CoreGraphics 1024x1024 UV chart PNG visualization
+(`ArchVizUVValidation.swift`), and an atomic symlink-rejecting disk+memory
+fail-closed UV cache service with `ArchVizRenderSnapshot`-integrated bake cache
+identity derivation (`ArchVizUVCacheService.swift`,
+`RoomArchVizUVCacheTests.swift`).
+
+Evidence root: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m3-xatlas-uv-cache/`.
+
+| Tier | Command | Exit | Result |
+| --- | --- | ---: | --- |
+| Static / dependency isolation | `python3 -B Scripts/verify_archviz_dependencies.py` | 0 | Passed (`ArchViz dependency verification passed`; xatlas/Satin boundaries preserved) |
+| Static / scaffold gate | `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | Passed (`static structure passed`, 304.3s) |
+| Static / Python verifier suite | `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | Passed (205 tests in 90.4s, `OK`) |
+| Static / guide check | `python3 -B Scripts/verify_agent_guides.py` | 0 | Passed (9 tracked guides, 0 findings) |
+| macOS Core tests (focused) | `swift test --filter RoomArchVizCacheIdentityTests` | 0 | Passed (4/4 tests in 0.10s; determinism, order/UI invariance, mutation matrix, validated cache corruption refusal) |
+| macOS Core tests (full + serial timing rerun) | `swift test --parallel` followed by `swift test --filter 'RoomMeshFrameAnalysisTests\|RoomArchVizCacheIdentityTests'` | 1 / 0 | 1,641/1,643 passed under 8-core `--parallel` contention (only 2 pre-existing CPU-timing assertions in `RoomMeshFrameAnalysisTests` tripped); serial rerun passed 14/14 (`0.406s < 0.6s`, `0.502s < 1.0s`, `RoomArchVizCacheIdentityTests` 4/4) |
+| Unsigned generic iOS arm64 build | `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath .../m3-xatlas-uv-cache/unsigned-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build` | 0 | `** BUILD SUCCEEDED **` (0 warnings across all touched files) |
+| Focused iPhone Simulator XCTest | `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -destination 'platform=iOS Simulator,id=B6BA41DF-228F-4FF6-B7C4-98176EAB7B1E' -derivedDataPath .../m3-xatlas-uv-cache/sim-derived -resultBundlePath .../m3-xatlas-uv-cache/focused-result.xcresult -only-testing:RoomScanStudioTests/RoomArchVizUVCacheTests -only-testing:RoomScanStudioTests/ArchVizDependencyAdapterTests -parallel-testing-enabled NO -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test` | 0 | `** TEST SUCCEEDED **` (8/8 tests passed: 4/4 `ArchVizDependencyAdapterTests`, 4/4 `RoomArchVizUVCacheTests`, 0 warnings in touched files) |
+
+Key `VAL-RENDER-014` / `015` / `016` evidence (`focused-result.xcresult`, exported under `attachments/`):
+- `VAL-RENDER-014`: All 35 Milestone 2 static shell and millwork meshes (`452` triangles, `904` vertices, `214` charts) passed independent UV1 validation (`invalidCount = 0`, `maxPositionError = 0`, `maxUV0Error = 0`, `overlapPairCount = 0`, `maxObservedOverlapPenetration = 2.22e-16`, `minTriangleUVArea = 0.000819`, normalized UV1 bounds `[0.000797, 0.999203] x [0.000632, 0.999368]`). Independent checker negative controls rejected overlapping triangles, out-of-bounds/non-finite UV1, zero-area UV1, and mutated source position/UV0 while accepting shared boundary edges. Visually inspected 1024x1024 UV1 chart PNG attachments (`wall.south` and `fix.rx.consult.consultationDesk.counterTop.0`).
+- `VAL-RENDER-015`: Empty, zero-area/collinear, non-finite position/normal/tangent/UV0, out-of-range/non-multiple-of-3 indices, mismatched attribute lengths, invalid submesh partitions, wrapper addMesh/generate/empty/null/multi-atlas/allocation faults, and cache-promotion allocation faults all returned typed `ArchVizRenderFault` errors and left both memory and disk cache state digests strictly unchanged.
+- `VAL-RENDER-016`: Canonical UV and bake cache identities remained identical across mesh/material/light reordering and camera/selection/ghost/tone-map/UI changes, invalidated on every relevant geometry, UV1, material, light/environment, resolution, xatlas, and baker mutation, served verified memory and disk cache hits without re-invoking xatlas, and refused corrupted memory or disk entries.
+
+Limitations: Simulator tests do not establish physical-device performance or full iPhone + iPad scheme closure (full cross-device schemes run at the milestone validation gate). Disposable `sim-derived` and `unsigned-derived` directories were removed after verification, retaining `focused-result.xcresult` and exported attachments (~9.3 GiB raw disk free on `/`).

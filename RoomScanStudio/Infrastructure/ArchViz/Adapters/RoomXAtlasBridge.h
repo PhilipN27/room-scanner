@@ -53,6 +53,7 @@ typedef struct RoomXAtlasOptions {
 typedef struct RoomXAtlasOwnedOutput {
     uint32_t atlasWidth;
     uint32_t atlasHeight;
+    uint32_t atlasCount;
     uint32_t chartCount;
     uint32_t vertexCount;
     uint32_t indexCount;

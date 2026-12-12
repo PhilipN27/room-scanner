@@ -284,6 +284,7 @@ RoomXAtlasStatus room_xatlas_parameterize(
 
         const uint32_t atlasWidth = atlas->width;
         const uint32_t atlasHeight = atlas->height;
+        const uint32_t atlasCount = atlas->atlasCount;
         const uint32_t chartCount = outMesh.chartCount;
         const uint32_t outVertexCount = outMesh.vertexCount;
         const uint32_t outIndexCount = outMesh.indexCount;
@@ -294,6 +295,7 @@ RoomXAtlasStatus room_xatlas_parameterize(
 
         outResult->atlasWidth = atlasWidth;
         outResult->atlasHeight = atlasHeight;
+        outResult->atlasCount = atlasCount;
         outResult->chartCount = chartCount;
         outResult->vertexCount = outVertexCount;
         outResult->indexCount = outIndexCount;
