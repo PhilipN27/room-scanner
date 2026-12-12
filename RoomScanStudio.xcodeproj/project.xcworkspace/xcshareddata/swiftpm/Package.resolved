@@ -1,5 +1,5 @@
 {
-  "originHash" : "6143e577b254e003f8f5561992a84ecae72fa0a2854f50b7b3de8b67f62646ed",
+  "originHash" : "3f01ecfeec8b10ef3ae8cfc916418f1d8c1b3ed72b6d9fca9741923ed4122707",
   "pins" : [
     {
       "identity" : "metalsplatter",
@@ -7,6 +7,14 @@
       "location" : "https://github.com/scier/MetalSplatter",
       "state" : {
         "revision" : "2b965de1934de38dda1c71cf90bf798aa948a14c"
+      }
+    },
+    {
+      "identity" : "satin",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Hi-Rez/Satin.git",
+      "state" : {
+        "revision" : "a91c469f517cef1946d5ed4dd9771df4843a30ef"
       }
     },
     {

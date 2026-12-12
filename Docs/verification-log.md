@@ -10513,3 +10513,39 @@ The 23 mapped passes and scoped 18/18 host-offline checks are retained,
 not rerun. Earlier failures and interruptions remain historical results.
 Both mission devices ended Shutdown. No capacity checks, deletion, reset
 or network changes; the capacity waiver applies only to this gate.
+
+### 2026-12-12 | Milestone 3 `m3-dependency-adapters` dependency pins, vendored xatlas, and narrow adapters
+
+Implemented exact Satin pinning (`https://github.com/Hi-Rez/Satin.git` at
+`a91c469f517cef1946d5ed4dd9771df4843a30ef`, zero transitive Swift packages),
+vendored exact upstream `jpcy/xatlas` (`f700c7790aaa030e794b52ba7791a05c085faf0c`,
+MIT `LICENSE`, `xatlas.h`, `xatlas.cpp`, and `XAtlasProvenanceManifest.json`),
+isolated both behind narrow app-owned adapters (`ArchVizRenderContracts.swift`,
+`ArchVizRenderFault.swift`, `RoomSatinRendererAdapter.swift`,
+`RoomXAtlasBridge.h`, `RoomXAtlasBridge.cpp`, `RoomXAtlasUVAdapter.swift`),
+and synchronized `Package.resolved`, `Docs/dependencies.md`,
+`Scripts/verify_xcode_scaffold.py`, `Scripts/verify_archviz_dependencies.py`,
+and `Scripts/test_verify_archviz_dependencies.py` in one commit. Existing
+`Package.resolved` pins (`metalsplatter`, `spz-swift` 2.1.0,
+`swift-argument-parser` 1.8.2) and dependency-free `RoomScanCore` remain
+unchanged.
+
+Evidence root: `/Users/philipnora/room-scanner/room-scanner-archviz-readiness/m3-dependency-adapters/`.
+
+| Tier | Command | Exit | Result |
+| --- | --- | ---: | --- |
+| Static / mutation verifier | `python3 -B Scripts/verify_archviz_dependencies.py --report .../dependency-report.json` | 0 | Passed (Satin pin, xatlas digests/MIT license/inventory/symlinks/unexpected files, adapter isolation, PBX membership, `Docs/dependencies.md`) |
+| Static / scaffold gate | `python3 -B Scripts/verify_xcode_scaffold.py` | 0 | Passed (`static structure passed`, 288.87s) |
+| Static / Python verifier suite | `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 0 | Passed (205 tests, including 9 positive/negative + restored mutation controls in `test_verify_archviz_dependencies.py`) |
+| Static / guide check | `python3 -B Scripts/verify_agent_guides.py` | 0 | Passed (9 tracked guides, 0 findings) |
+| Static / simulator selector | `python3 -B Scripts/select_simulators.py --self-test` | 0 | Passed |
+| macOS C++17 ASan+UBSan probe | `clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra ... xatlas.cpp RoomXAtlasBridge.cpp probe.cpp` | 0 | Passed (zero warnings, zero sanitizer findings across valid cube parameterization, double-free, 3 invalid inputs, and all 7 injected fault paths with strictly zeroed output) |
+| macOS Core build | `swift build --build-tests` | 0 | Passed (0.32s; `RoomScanCore` remains dependency-free) |
+| Unsigned generic iOS arm64 build | `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -derivedDataPath .../derived build` | 0 | `** BUILD SUCCEEDED **` (`Satin.o`, `xatlas.o`, `RoomXAtlasBridge.o`, and all Swift adapters compiled for arm64 iOS) |
+| Focused iPhone Simulator XCTest | `xcodebuild ... -destination 'platform=iOS Simulator,id=B6BA41DF-228F-4FF6-B7C4-98176EAB7B1E' -only-testing:RoomScanStudioTests/ArchVizDependencyAdapterTests test` (iOS 26.3 runtime via `select_simulators.py`) | 0 | `** TEST SUCCEEDED **` (4/4 tests passed: Satin backend/geometry/material prep, Satin fault translation, xatlas owned UV1 + attribute preservation, xatlas invalid/injected fault translation without partial output) |
+
+Limitations: Simulator tests do not establish physical-device Metal GPU
+behavior or full iPhone+iPad scheme closure (full cross-device validation runs
+at milestone verification). Temporary DerivedData and upstream probe clones
+under the external readiness directory were removed after verification to
+preserve host disk headroom (~10.2 GiB raw free).

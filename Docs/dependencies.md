@@ -12,15 +12,17 @@ advisory sensitive-content analysis, and `UniformTypeIdentifiers` for the
 JPEG/PNG/ZIP document-picker allowlist. These are local Apple-framework
 boundaries; they are not provider or hosted dependencies.
 
-The iOS app target has one intentionally pinned remote Swift package:
+The iOS app target has two intentionally pinned remote Swift packages:
 [`MetalSplatter`](https://github.com/scier/MetalSplatter) at revision
-`2b965de1934de38dda1c71cf90bf798aa948a14c`. Its committed Xcode workspace
-resolution also pins its current transitive packages: `spz-swift` 2.1.0 at
-`e2410c91bceba2539c11157ad92e488ef6e16416` and
-`swift-argument-parser` 1.8.2 at
-`6a52f3251125d74daf04fcbd5e6f08a75d074382`. The structural verifier permits
-only that exact MetalSplatter URL and revision and checks those resolved pins;
-it does not generally allow remote packages.
+`2b965de1934de38dda1c71cf90bf798aa948a14c` and
+[`Satin`](https://github.com/Hi-Rez/Satin.git) at revision
+`a91c469f517cef1946d5ed4dd9771df4843a30ef`. Its committed Xcode workspace
+resolution also pins MetalSplatter's transitive packages (`spz-swift` 2.1.0 at
+`e2410c91bceba2539c11157ad92e488ef6e16416` and `swift-argument-parser` 1.8.2
+at `6a52f3251125d74daf04fcbd5e6f08a75d074382`), while Satin resolves with zero
+transitive package dependencies. The structural verifier permits only those
+exact remote URLs and revisions and checks the full resolved pin set; it does
+not generally allow remote packages.
 
 The Slice 3 production `AIRedesign` path adds no ZIP library, analytics SDK,
 login SDK, provider/model SDK, authentication client, direct HTTP client,
@@ -245,3 +247,71 @@ not a physical light fixture.
   share their albedo's scale. Simulator results do not establish physical-device behavior.
 - Visual review covers the 256-pixel contact sheets only. It is not a color-accurate or production
   sign-off.
+
+## ArchViz rendering dependencies
+
+Reviewed 2026-12-12 for Milestone 3 feature `m3-dependency-adapters`. `RoomScanCore` and the root
+`Package.swift` remain dependency-free; both ArchViz rendering dependencies live strictly inside
+the iOS app target behind narrow app-owned adapters (`ArchVizRenderContracts.swift` and
+`ArchVizRenderFault.swift`) so no vendor types escape into Core, features, or public APIs.
+
+### Pinned remote Swift package: Satin
+
+| Field | Value |
+| --- | --- |
+| Identity | `satin` |
+| Repository URL | `https://github.com/Hi-Rez/Satin.git` |
+| Exact revision | `a91c469f517cef1946d5ed4dd9771df4843a30ef` |
+| License | MIT |
+| Transitive Swift packages | None |
+| Isolation boundary | `RoomScanStudio/Infrastructure/ArchViz/Adapters/RoomSatinRendererAdapter.swift` (sole `import Satin` file) |
+
+Satin is pinned by exact revision (`kind = revision`, never a floating branch or version range)
+in `RoomScanStudio.xcodeproj/project.pbxproj` and locked in
+`RoomScanStudio.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`. Existing
+pins (`metalsplatter` at `2b965de1934de38dda1c71cf90bf798aa948a14c`, `spz-swift` 2.1.0 at
+`e2410c91bceba2539c11157ad92e488ef6e16416`, and `swift-argument-parser` 1.8.2 at
+`6a52f3251125d74daf04fcbd5e6f08a75d074382`) remain unchanged. Because upstream Satin is archived
+and read-only, all Metal context/geometry/material calls are confined to
+`RoomSatinRendererAdapter.swift` and translated into app-owned `ArchVizRenderFault` values.
+
+### Vendored C++ source: xatlas
+
+| Field | Value |
+| --- | --- |
+| Upstream repository | `https://github.com/jpcy/xatlas` |
+| Exact revision | `f700c7790aaa030e794b52ba7791a05c085faf0c` |
+| License | MIT (`RoomScanStudio/Infrastructure/ArchViz/Vendor/xatlas/LICENSE`) |
+| Provenance manifest | `RoomScanStudio/Infrastructure/ArchViz/Vendor/xatlas/XAtlasProvenanceManifest.json` |
+| Integration method | Vendored C++17 source in app target (upstream has no `Package.swift`) |
+| Isolation boundary | `RoomScanStudio/Infrastructure/ArchViz/Adapters/RoomXAtlasBridge.cpp`, `RoomXAtlasBridge.h`, and `RoomXAtlasUVAdapter.swift` |
+
+Upstream `jpcy/xatlas` does not ship a `Package.swift`, so exact upstream source files and its
+verbatim MIT `LICENSE` are vendored under `RoomScanStudio/Infrastructure/ArchViz/Vendor/xatlas/`
+with explicit PBX target membership (`CLANG_CXX_LANGUAGE_STANDARD = "gnu++17"` and
+`SWIFT_OBJC_BRIDGING_HEADER = "RoomScanStudio/Infrastructure/ArchViz/Adapters/RoomScanStudio-Bridging-Header.h"`).
+`RoomXAtlasBridge.cpp` exposes a pure C ABI (`RoomXAtlasBridge.h`, never exposing `xatlas.h` to
+Swift), copies all chart/vertex/index outputs into app-owned buffers before destroying the
+`xatlas::Atlas` instance, guarantees zero-initialized output on every failure path, and translates
+all status codes into `ArchVizRenderFault` inside `RoomXAtlasUVAdapter.swift`.
+
+#### Reviewed xatlas file inventory
+
+| Vendored file | Upstream path | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `LICENSE` | `LICENSE` | 1075 | `2c16d5b1c2808277fe975b4f70f0fd9afc9b3bcf04e6c676665a82cb2d5579e3` |
+| `xatlas.h` | `source/xatlas/xatlas.h` | 9904 | `e7675335ad8ab1c1cc9060ad153cf6b8ba2ee914282044eb5f02c49590218fbd` |
+| `xatlas.cpp` | `source/xatlas/xatlas.cpp` | 332735 | `0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4` |
+
+### Dependency verification controls
+
+- `Scripts/verify_archviz_dependencies.py` (invoked directly and from
+  `Scripts/verify_xcode_scaffold.py`) verifies exact `Package.resolved` and PBX pins, vendored
+  xatlas provenance/license/inventory/digests/symlinks/unexpected-file exclusion, strict adapter
+  isolation (`import Satin` and `#include "xatlas.h"` confined to their sole adapters), explicit
+  PBX target membership, and synchronization with this document.
+- `Scripts/test_verify_archviz_dependencies.py` runs positive and negative mutation controls
+  (pin, URL, branch, source byte, digest, license, inventory, symlink, unexpected-file, and
+  vendor-leak mutations) plus restored-state passes.
+- Native XCTest (`ArchVizDependencyAdapterTests`) and an ASan/UBSan C++17 bridge probe verify
+  owned buffer lifetime, failure cleanup, and typed fault mapping.

@@ -204,6 +204,14 @@
 		AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */; };
 		AC4000000000000000000050 /* ArchVizFinishResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000050 /* ArchVizFinishResolver.swift */; };
 		AC4000000000000000000051 /* ArchVizFinishResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */; };
+		AD4000000000000000000001 /* Satin in Frameworks */ = {isa = PBXBuildFile; productRef = B60000000000000000000005 /* Satin */; };
+		AD4000000000000000000002 /* RoomXAtlasBridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000003 /* RoomXAtlasBridge.cpp */; };
+		AD4000000000000000000003 /* ArchVizRenderFault.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000004 /* ArchVizRenderFault.swift */; };
+		AD4000000000000000000004 /* ArchVizRenderContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000005 /* ArchVizRenderContracts.swift */; };
+		AD4000000000000000000005 /* RoomSatinRendererAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000006 /* RoomSatinRendererAdapter.swift */; };
+		AD4000000000000000000006 /* RoomXAtlasUVAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000007 /* RoomXAtlasUVAdapter.swift */; };
+		AD4000000000000000000007 /* xatlas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AD2000000000000000000009 /* xatlas.cpp */; };
+		AD4000000000000000000008 /* ArchVizDependencyAdapterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -413,6 +421,18 @@
 		AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizResourceLibraryTests.swift; sourceTree = "<group>"; };
 		AC2000000000000000000050 /* ArchVizFinishResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizFinishResolver.swift; sourceTree = "<group>"; };
 		AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizFinishResolverTests.swift; sourceTree = "<group>"; };
+		AD2000000000000000000001 /* RoomScanStudio-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "RoomScanStudio-Bridging-Header.h"; sourceTree = "<group>"; };
+		AD2000000000000000000002 /* RoomXAtlasBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RoomXAtlasBridge.h; sourceTree = "<group>"; };
+		AD2000000000000000000003 /* RoomXAtlasBridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = RoomXAtlasBridge.cpp; sourceTree = "<group>"; };
+		AD2000000000000000000004 /* ArchVizRenderFault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizRenderFault.swift; sourceTree = "<group>"; };
+		AD2000000000000000000005 /* ArchVizRenderContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizRenderContracts.swift; sourceTree = "<group>"; };
+		AD2000000000000000000006 /* RoomSatinRendererAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomSatinRendererAdapter.swift; sourceTree = "<group>"; };
+		AD2000000000000000000007 /* RoomXAtlasUVAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomXAtlasUVAdapter.swift; sourceTree = "<group>"; };
+		AD2000000000000000000008 /* xatlas.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = xatlas.h; sourceTree = "<group>"; };
+		AD2000000000000000000009 /* xatlas.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = xatlas.cpp; sourceTree = "<group>"; };
+		AD200000000000000000000A /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
+		AD200000000000000000000B /* XAtlasProvenanceManifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = XAtlasProvenanceManifest.json; sourceTree = "<group>"; };
+		AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchVizDependencyAdapterTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -423,6 +443,7 @@
 				B4000000000000000000000B /* RoomScanCore in Frameworks */,
 				7A0000000000000000000001 /* MetalSplatter in Frameworks */,
 				7A0000000000000000000002 /* SplatIO in Frameworks */,
+				AD4000000000000000000001 /* Satin in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -610,6 +631,7 @@
 				5A51000000000000000000002 /* ProfessionalProjectRecoveryTests.swift */,
 				AC200000000000000000003A /* ArchVizResourceLibraryTests.swift */,
 				AC2000000000000000000051 /* ArchVizFinishResolverTests.swift */,
+				AD200000000000000000000C /* ArchVizDependencyAdapterTests.swift */,
 			);
 			path = RoomScanStudio/RoomScanStudioTests;
 			sourceTree = "<group>";
@@ -925,8 +947,43 @@
 				AC2000000000000000000038 /* ArchVizResourceCatalog.swift */,
 				AC2000000000000000000039 /* ArchVizRadianceDecoder.swift */,
 				AC2000000000000000000050 /* ArchVizFinishResolver.swift */,
+				AD3000000000000000000001 /* Adapters */,
+				AD3000000000000000000002 /* Vendor */,
 			);
 			path = ArchViz;
+			sourceTree = "<group>";
+		};
+		AD3000000000000000000001 /* Adapters */ = {
+			isa = PBXGroup;
+			children = (
+				AD2000000000000000000001 /* RoomScanStudio-Bridging-Header.h */,
+				AD2000000000000000000002 /* RoomXAtlasBridge.h */,
+				AD2000000000000000000003 /* RoomXAtlasBridge.cpp */,
+				AD2000000000000000000004 /* ArchVizRenderFault.swift */,
+				AD2000000000000000000005 /* ArchVizRenderContracts.swift */,
+				AD2000000000000000000006 /* RoomSatinRendererAdapter.swift */,
+				AD2000000000000000000007 /* RoomXAtlasUVAdapter.swift */,
+			);
+			path = Adapters;
+			sourceTree = "<group>";
+		};
+		AD3000000000000000000002 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				AD3000000000000000000003 /* xatlas */,
+			);
+			path = Vendor;
+			sourceTree = "<group>";
+		};
+		AD3000000000000000000003 /* xatlas */ = {
+			isa = PBXGroup;
+			children = (
+				AD2000000000000000000008 /* xatlas.h */,
+				AD2000000000000000000009 /* xatlas.cpp */,
+				AD200000000000000000000A /* LICENSE */,
+				AD200000000000000000000B /* XAtlasProvenanceManifest.json */,
+			);
+			path = xatlas;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -949,6 +1006,7 @@
 				B60000000000000000000001 /* RoomScanCore */,
 				B60000000000000000000003 /* MetalSplatter */,
 				B60000000000000000000004 /* SplatIO */,
+				B60000000000000000000005 /* Satin */,
 			);
 			productName = RoomScanStudio;
 			productReference = A20000000000000000000014 /* RoomScanStudio.app */;
@@ -1026,6 +1084,7 @@
 			packageReferences = (
 				B50000000000000000000001 /* XCLocalSwiftPackageReference "." */,
 				B50000000000000000000002 /* XCRemoteSwiftPackageReference "MetalSplatter" */,
+				B50000000000000000000003 /* XCRemoteSwiftPackageReference "Satin" */,
 			);
 			productRefGroup = A30000000000000000000002 /* Products */;
 			projectDirPath = "";
@@ -1218,6 +1277,12 @@
 				AC4000000000000000000038 /* ArchVizResourceCatalog.swift in Sources */,
 				AC4000000000000000000039 /* ArchVizRadianceDecoder.swift in Sources */,
 				AC4000000000000000000050 /* ArchVizFinishResolver.swift in Sources */,
+				AD4000000000000000000002 /* RoomXAtlasBridge.cpp in Sources */,
+				AD4000000000000000000003 /* ArchVizRenderFault.swift in Sources */,
+				AD4000000000000000000004 /* ArchVizRenderContracts.swift in Sources */,
+				AD4000000000000000000005 /* RoomSatinRendererAdapter.swift in Sources */,
+				AD4000000000000000000006 /* RoomXAtlasUVAdapter.swift in Sources */,
+				AD4000000000000000000007 /* xatlas.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1253,6 +1318,7 @@
 				5A50000000000000000000002 /* ProfessionalProjectRecoveryTests.swift in Sources */,
 				AC400000000000000000003A /* ArchVizResourceLibraryTests.swift in Sources */,
 				AC4000000000000000000051 /* ArchVizFinishResolverTests.swift in Sources */,
+				AD4000000000000000000008 /* ArchVizDependencyAdapterTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1330,6 +1396,7 @@
 			baseConfigurationReference = A90000000000000000000102 /* Operator.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
 				COMPRESS_PNG_FILES = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1343,6 +1410,7 @@
 				STRIP_PNG_TEXT = NO;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "RoomScanStudio/Infrastructure/ArchViz/Adapters/RoomScanStudio-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -1352,6 +1420,7 @@
 			baseConfigurationReference = A90000000000000000000102 /* Operator.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
 				COMPRESS_PNG_FILES = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1365,6 +1434,7 @@
 				STRIP_PNG_TEXT = NO;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "RoomScanStudio/Infrastructure/ArchViz/Adapters/RoomScanStudio-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -1480,6 +1550,14 @@
 				revision = 2b965de1934de38dda1c71cf90bf798aa948a14c;
 			};
 		};
+		B50000000000000000000003 /* XCRemoteSwiftPackageReference "Satin" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Hi-Rez/Satin.git";
+			requirement = {
+				kind = revision;
+				revision = a91c469f517cef1946d5ed4dd9771df4843a30ef;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1502,6 +1580,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B50000000000000000000002 /* XCRemoteSwiftPackageReference "MetalSplatter" */;
 			productName = SplatIO;
+		};
+		B60000000000000000000005 /* Satin */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B50000000000000000000003 /* XCRemoteSwiftPackageReference "Satin" */;
+			productName = Satin;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from Scripts import verify_archviz_resources  # noqa: E402
+from Scripts import verify_archviz_dependencies, verify_archviz_resources  # noqa: E402
 
 PROJECT = ROOT / "RoomScanStudio.xcodeproj" / "project.pbxproj"
 SCHEME = ROOT / "RoomScanStudio.xcodeproj" / "xcshareddata" / "xcschemes" / "RoomScanStudio.xcscheme"
@@ -40,11 +40,19 @@ SIMULATOR_SELECTOR = ROOT / "Scripts" / "select_simulators.py"
 
 METAL_SPLATTER_URL = "https://github.com/scier/MetalSplatter"
 METAL_SPLATTER_REVISION = "2b965de1934de38dda1c71cf90bf798aa948a14c"
+SATIN_URL = "https://github.com/Hi-Rez/Satin.git"
+SATIN_REVISION = "a91c469f517cef1946d5ed4dd9771df4843a30ef"
 EXPECTED_RESOLVED_PINS = {
     "metalsplatter": {
         "kind": "remoteSourceControl",
         "location": METAL_SPLATTER_URL,
         "revision": METAL_SPLATTER_REVISION,
+        "version": None,
+    },
+    "satin": {
+        "kind": "remoteSourceControl",
+        "location": SATIN_URL,
+        "revision": SATIN_REVISION,
         "version": None,
     },
     "spz-swift": {
@@ -1810,37 +1818,55 @@ def verify_package_wiring(pbx: str, errors: list[str]) -> None:
 
 
 def verify_remote_package_pin(pbx: str, errors: list[str]) -> None:
-    """Allow precisely the audited app-only MetalSplatter package pin."""
+    """Allow precisely the audited app-only MetalSplatter and Satin package pins."""
 
-    remote_reference = object_body(pbx, "B50000000000000000000002") or ""
+    metal_reference = object_body(pbx, "B50000000000000000000002") or ""
+    satin_reference = object_body(pbx, "B50000000000000000000003") or ""
     project = object_body(pbx, "A10000000000000000000001") or ""
     app_target = object_body(pbx, "A70000000000000000000001") or ""
     app_frameworks = object_body(pbx, "A80000000000000000000003") or ""
     metal_product = object_body(pbx, "B60000000000000000000003") or ""
     splat_io_product = object_body(pbx, "B60000000000000000000004") or ""
+    satin_product = object_body(pbx, "B60000000000000000000005") or ""
 
     expect(
-        pbx.count("isa = XCRemoteSwiftPackageReference;") == 1,
-        "project must contain exactly one approved remote Swift package reference",
+        pbx.count("isa = XCRemoteSwiftPackageReference;") == 2,
+        "project must contain exactly two approved remote Swift package references",
         errors,
     )
     expect(
-        pbx.count("repositoryURL =") == 1,
+        pbx.count("repositoryURL =") == 2,
         "project must not contain an additional remote package URL",
         errors,
     )
-    for setting in (
-        "isa = XCRemoteSwiftPackageReference;",
-        f'repositoryURL = "{METAL_SPLATTER_URL}";',
-        "kind = revision;",
-        f"revision = {METAL_SPLATTER_REVISION};",
+    for label, ref_body, url, rev in (
+        ("MetalSplatter", metal_reference, METAL_SPLATTER_URL, METAL_SPLATTER_REVISION),
+        ("Satin", satin_reference, SATIN_URL, SATIN_REVISION),
     ):
-        expect(setting in remote_reference, f"approved MetalSplatter pin is missing: {setting}", errors)
+        for setting in (
+            "isa = XCRemoteSwiftPackageReference;",
+            f'repositoryURL = "{url}";',
+            "kind = revision;",
+            f"revision = {rev};",
+        ):
+            expect(setting in ref_body, f"approved {label} pin is missing: {setting}", errors)
+        for forbidden in ("branch =", "minimumVersion =", "maximumVersion ="):
+            expect(
+                forbidden not in ref_body,
+                f"approved {label} pin must not use floating requirement: {forbidden}",
+                errors,
+            )
     expect("B50000000000000000000002" in project, "project misses the approved MetalSplatter reference", errors)
+    expect("B50000000000000000000003" in project, "project misses the approved Satin reference", errors)
     expect(
         "B60000000000000000000003" in app_target
         and "B60000000000000000000004" in app_target,
         "app target misses approved MetalSplatter products",
+        errors,
+    )
+    expect(
+        "B60000000000000000000005" in app_target,
+        "app target misses approved Satin product",
         errors,
     )
     expect(
@@ -1849,9 +1875,18 @@ def verify_remote_package_pin(pbx: str, errors: list[str]) -> None:
         "app frameworks phase misses approved MetalSplatter products",
         errors,
     )
-    for product, name in ((metal_product, "MetalSplatter"), (splat_io_product, "SplatIO")):
+    expect(
+        "AD4000000000000000000001" in app_frameworks,
+        "app frameworks phase misses approved Satin product",
+        errors,
+    )
+    for product, pkg_id, name in (
+        (metal_product, "B50000000000000000000002", "MetalSplatter"),
+        (splat_io_product, "B50000000000000000000002", "SplatIO"),
+        (satin_product, "B50000000000000000000003", "Satin"),
+    ):
         expect("isa = XCSwiftPackageProductDependency;" in product, f"{name} product dependency is missing", errors)
-        expect("package = B50000000000000000000002" in product, f"{name} product has an unapproved package", errors)
+        expect(f"package = {pkg_id}" in product, f"{name} product has an unapproved package", errors)
         expect(f"productName = {name};" in product, f"{name} product name is wrong", errors)
 
 
@@ -1880,7 +1915,7 @@ def resolved_package_pin_errors(document: object) -> list[str]:
 
     if set(actual) != set(EXPECTED_RESOLVED_PINS):
         errors.append(
-            "workspace Package.resolved pins do not exactly match the approved MetalSplatter resolver graph"
+            "workspace Package.resolved pins do not exactly match the approved MetalSplatter + Satin resolver graph"
         )
     for identity, expected in EXPECTED_RESOLVED_PINS.items():
         pin = actual.get(identity)
@@ -1901,6 +1936,11 @@ def resolved_package_pin_errors(document: object) -> list[str]:
                 errors.append(
                     f"workspace Package.resolved {identity} has unexpected {key}: {state.get(key)!r}"
                 )
+        unexpected_state_keys = set(state.keys()) - {"revision", "version"}
+        if unexpected_state_keys:
+            errors.append(
+                f"workspace Package.resolved {identity} has forbidden state keys: {sorted(unexpected_state_keys)}"
+            )
     return errors
 
 
@@ -4184,6 +4224,26 @@ def verify_memory_only_negative_controls(pbx: str, errors: list[str]) -> None:
         "verifier self-test did not detect a changed MetalSplatter revision",
         errors,
     )
+    satin_url_errors: list[str] = []
+    verify_remote_package_pin(
+        pbx.replace(SATIN_URL, "https://example.invalid/foreign-satin.git", 1),
+        satin_url_errors,
+    )
+    expect(
+        bool(satin_url_errors),
+        "verifier self-test did not detect a foreign Satin URL",
+        errors,
+    )
+    satin_revision_errors: list[str] = []
+    verify_remote_package_pin(
+        pbx.replace(SATIN_REVISION, "1111111111111111111111111111111111111111", 1),
+        satin_revision_errors,
+    )
+    expect(
+        bool(satin_revision_errors),
+        "verifier self-test did not detect a changed Satin revision",
+        errors,
+    )
     if PACKAGE_RESOLVED.is_file():
         try:
             resolved_document = json.loads(PACKAGE_RESOLVED.read_text(encoding="utf-8"))
@@ -5849,6 +5909,7 @@ def main() -> int:
         verify_slice7_release_configuration(pbx, errors)
     if pbx:
         errors.extend(verify_archviz_resources.archviz_resource_errors(pbx=pbx))
+        errors.extend(verify_archviz_dependencies.archviz_dependency_errors(pbx=pbx))
 
     errors.extend(active_entitlements_errors(ROOT))
     expect(

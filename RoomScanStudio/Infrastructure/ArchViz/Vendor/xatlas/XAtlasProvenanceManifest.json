@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "library": "xatlas",
+  "origin": "jpcy/xatlas",
+  "repositoryURL": "https://github.com/jpcy/xatlas",
+  "revision": "f700c7790aaa030e794b52ba7791a05c085faf0c",
+  "integrationMode": "vendored-source",
+  "upstreamHasPackageSwift": false,
+  "license": {
+    "spdxIdentifier": "MIT",
+    "file": "LICENSE",
+    "sha256": "2c16d5b1c2808277fe975b4f70f0fd9afc9b3bcf04e6c676665a82cb2d5579e3"
+  },
+  "files": [
+    {
+      "path": "LICENSE",
+      "upstreamPath": "LICENSE",
+      "role": "license",
+      "byteCount": 1075,
+      "sha256": "2c16d5b1c2808277fe975b4f70f0fd9afc9b3bcf04e6c676665a82cb2d5579e3"
+    },
+    {
+      "path": "xatlas.h",
+      "upstreamPath": "source/xatlas/xatlas.h",
+      "role": "header",
+      "byteCount": 9904,
+      "sha256": "e7675335ad8ab1c1cc9060ad153cf6b8ba2ee914282044eb5f02c49590218fbd"
+    },
+    {
+      "path": "xatlas.cpp",
+      "upstreamPath": "source/xatlas/xatlas.cpp",
+      "role": "source",
+      "byteCount": 332735,
+      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
+    }
+  ]
+}
