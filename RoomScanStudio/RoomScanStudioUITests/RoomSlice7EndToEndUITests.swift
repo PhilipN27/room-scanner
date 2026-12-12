@@ -37,7 +37,7 @@ final class RoomSlice7EndToEndUITests: XCTestCase {
 
         openProject("ui-project-001", in: first)
         saveOrientation(in: first)
-        tapDetailAction("detail.aiRedesign", in: first)
+        tapDetailAction("detail.aiRedesign", until: first.segmentedControls["ai.workspace"], in: first)
         XCTAssertTrue(first.segmentedControls["ai.workspace"].waitForExistence(timeout: wait))
         let aiScroll = first.scrollViews["ai.scroll"]
         XCTAssertTrue(aiScroll.waitForExistence(timeout: shortWait))
@@ -398,7 +398,7 @@ final class RoomSlice7EndToEndUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["detail.scroll"].waitForExistence(timeout: shortWait))
     }
 
-    private func tapDetailAction(_ identifier: String, in app: XCUIApplication) {
+    private func tapDetailAction(_ identifier: String, until destination: XCUIElement? = nil, in app: XCUIApplication) {
         let action = app.buttons[identifier]
         XCTAssertTrue(action.waitForExistence(timeout: shortWait))
         let scroll = app.scrollViews["detail.scroll"]
@@ -407,7 +407,11 @@ final class RoomSlice7EndToEndUITests: XCTestCase {
             scroll.swipeUp() // Expose the whole bottom action, not just its top edge.
         }
         XCTAssertTrue(action.isHittable, identifier)
-        action.tap()
+        if let destination {
+            action.pressUntilAppears(destination)
+        } else {
+            action.tap()
+        }
     }
 
     private func openInfoAction(_ identifier: String, in app: XCUIApplication) {

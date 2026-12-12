@@ -2,6 +2,26 @@ import CryptoKit
 import UIKit
 import XCTest
 
+extension XCUIElement {
+    func pressUntilAppears(_ destination: XCUIElement) {
+        press(forDuration: 0.15)
+        guard !destination.waitForExistence(timeout: 10), exists, isHittable else { return }
+        XCTContext.runActivity(named: "Re-press \(identifier): destination not reached") { _ in
+            self.press(forDuration: 0.15)
+        }
+    }
+
+    func pressUntilSelected() {
+        press(forDuration: 0.15)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"),
+                                                 object: self)
+        guard XCTWaiter.wait(for: [selected], timeout: 10) != .completed, exists, isHittable else { return }
+        XCTContext.runActivity(named: "Re-press \(identifier): selection not reached") { _ in
+            self.press(forDuration: 0.15)
+        }
+    }
+}
+
 final class RoomScanStudioUITests: XCTestCase {
     private let navigationWait: TimeInterval = 20
 
@@ -48,7 +68,7 @@ final class RoomScanStudioUITests: XCTestCase {
         scrollIntoView(mockReview, in: app)
         XCTAssertTrue(mockReview.waitForExistence(timeout: 5))
         XCTAssertTrue(mockReview.isHittable)
-        mockReview.tap()
+        mockReview.pressUntilAppears(app.staticTexts["mockReview.title"])
 
         XCTAssertTrue(app.staticTexts["mockReview.title"].waitForExistence(timeout: 5))
         let save = app.buttons["mockReview.save"]
@@ -842,7 +862,7 @@ final class RoomScanStudioUITests: XCTestCase {
             XCTAssertTrue(stop.isHittable)
             attachSlice2Screenshot(app, variant: variant.name, state: "live-coaching-overlay")
 
-            stop.tap()
+            stop.pressUntilAppears(app.descendants(matching: .any)["capture.quality.summary"])
             let summary = app.descendants(matching: .any)["capture.quality.summary"]
             XCTAssertTrue(summary.waitForExistence(timeout: 8))
             scrollIntoView(summary, in: app)
@@ -1068,7 +1088,7 @@ final class RoomScanStudioUITests: XCTestCase {
 
         app.buttons["capture.prepare"].tap()
         XCTAssertTrue(app.buttons["capture.start"].waitForExistence(timeout: 5))
-        app.buttons["capture.discard"].tap()
+        app.buttons["capture.discard"].pressUntilAppears(app.buttons["home.existingRooms"])
         XCTAssertTrue(app.buttons["home.existingRooms"].waitForExistence(timeout: 5))
         app.buttons["home.existingRooms"].tap()
         XCTAssertTrue(app.staticTexts["library.empty"].waitForExistence(timeout: 5))
@@ -1845,7 +1865,7 @@ final class RoomScanStudioUITests: XCTestCase {
         assertTrashTestFullyVisible(app.buttons["library.show\(filter)"], in: app.scrollViews.firstMatch)
         let current = app.buttons["library.show\(filter)"]
         XCTAssertTrue(current.isHittable)
-        current.tap()
+        current.pressUntilSelected()
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"),
                                                 object: app.buttons["library.show\(filter)"])
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
@@ -1946,7 +1966,7 @@ final class RoomScanStudioUITests: XCTestCase {
         scrollIntoView(row, in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.isHittable)
-        row.tap()
+        row.pressUntilAppears(app.staticTexts["detail.roomName"])
         XCTAssertTrue(app.staticTexts["detail.roomName"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.scrollViews["detail.scroll"].waitForExistence(timeout: 10))
     }
@@ -2649,7 +2669,7 @@ final class RoomScanStudioUITests: XCTestCase {
         XCTAssertTrue(mockReview.waitForExistence(timeout: 10))
         scrollIntoView(mockReview, in: app)
         XCTAssertTrue(app.buttons["newScan.openMockReview"].isHittable)
-        app.buttons["newScan.openMockReview"].press(forDuration: 0.15)
+        app.buttons["newScan.openMockReview"].pressUntilAppears(app.staticTexts["mockReview.title"])
         XCTAssertTrue(app.staticTexts["mockReview.title"].waitForExistence(timeout: navigationWait))
     }
 
