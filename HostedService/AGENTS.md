@@ -2,7 +2,9 @@
 
 Applies to this tree; inherit the root guide. This is four separate npm packages,
 not one npm workspace. Use Node 24.15.0 and committed lockfiles. There is no
-`start`, `dev`, or lint script and no configured production endpoint.
+`start` or `dev` script and no configured production endpoint. Run hosted lint
+through `npm --prefix Tools/Quality run lint` from the repository root after
+`npm --prefix Tools/Quality ci --ignore-scripts`; see `../Docs/code-quality.md`.
 
 ## Service commands
 

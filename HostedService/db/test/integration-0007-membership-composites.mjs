@@ -179,7 +179,7 @@ try {
   const acceptedPrincipalId = accepted.principal_canonical_id
     === (await bootstrapPool.query(`SELECT canonical_id FROM roomscan.principals WHERE id = $1`, [principalSix])).rows[0].canonical_id
     ? principalSix : principalSeven;
-  const acceptedScopedAccess = await insertAccess(
+  await insertAccess(
     acceptedPrincipalId, 'fam_memberaccepted07', 'accepted-scoped', {
       workspaceId: ids.workspaceA, role: 'editor', authorizationVersion: 1,
     },

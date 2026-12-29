@@ -20,7 +20,9 @@ npm --prefix HostedService/web run test:e2e
 `test:focused` is the existing portal-security unit target. For Chromium
 installation and ordered setup, use
 `../../.factory/skills/roomscan-hosted-verification/SKILL.md`.
-No `dev`/`start` or lint script exists. `test:e2e` owns its synthetic loopback
+No package-local `dev`/`start` or lint script exists; repository hosted lint is
+`npm --prefix Tools/Quality run lint` (see `../../Docs/code-quality.md`).
+`test:e2e` owns its synthetic loopback
 fixture server and shuts it down; do not use it as a real hosted backend.
 
 ## Browser rules

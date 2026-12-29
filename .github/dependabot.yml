@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "updates": [
+    {
+      "package-ecosystem": "npm",
+      "directories": [
+        "/HostedService",
+        "/HostedService/db",
+        "/HostedService/infra",
+        "/HostedService/web",
+        "/Tools/Quality"
+      ],
+      "schedule": {
+        "interval": "weekly",
+        "day": "monday",
+        "time": "09:00",
+        "timezone": "Etc/UTC"
+      },
+      "open-pull-requests-limit": 5,
+      "versioning-strategy": "increase",
+      "cooldown": {
+        "default-days": 7,
+        "semver-major-days": 14,
+        "semver-minor-days": 7,
+        "semver-patch-days": 7
+      },
+      "ignore": [
+        {
+          "dependency-name": "*",
+          "update-types": ["version-update:semver-major"]
+        }
+      ],
+      "groups": {
+        "aws-sdk": {
+          "patterns": ["@aws-sdk/*"],
+          "update-types": ["minor", "patch"]
+        }
+      }
+    },
+    {
+      "package-ecosystem": "github-actions",
+      "directory": "/",
+      "schedule": {
+        "interval": "weekly",
+        "day": "monday",
+        "time": "09:00",
+        "timezone": "Etc/UTC"
+      },
+      "open-pull-requests-limit": 5
+    }
+  ]
+}

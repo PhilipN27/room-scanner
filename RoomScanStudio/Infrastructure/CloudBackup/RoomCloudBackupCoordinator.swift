@@ -129,7 +129,7 @@ final class RoomCloudBackupCoordinator: ObservableObject {
     func attemptRequestedDeletion(projectID: String) async {
         refreshPendingDeletions()
         guard pendingDeletions.contains(where: { $0.projectID == projectID }),
-              let _ = beginDeletion()
+              beginDeletion() != nil
         else { return }
         defer { finishIfCurrent(.deletingBackup) }
         deletionOutcomeMessage = nil
@@ -143,7 +143,7 @@ final class RoomCloudBackupCoordinator: ObservableObject {
     }
 
     func retryPendingDeletion(projectID: String) async {
-        guard let _ = beginDeletion() else { return }
+        guard beginDeletion() != nil else { return }
         defer { finishIfCurrent(.deletingBackup) }
         deletionOutcomeMessage = nil
         do {
@@ -160,7 +160,7 @@ final class RoomCloudBackupCoordinator: ObservableObject {
     func runPendingDeletions() async {
         refreshPendingDeletions()
         let projectIDs = pendingDeletions.map(\.projectID)
-        guard !projectIDs.isEmpty, let _ = beginDeletion() else { return }
+        guard !projectIDs.isEmpty, beginDeletion() != nil else { return }
         defer { finishIfCurrent(.deletingBackup) }
         deletionOutcomeMessage = nil
         var outcomes: [RoomCloudBackupDeletionOutcome] = []

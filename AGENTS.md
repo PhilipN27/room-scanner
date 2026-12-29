@@ -19,6 +19,7 @@ Run these from the repository root. Sources: `Package.swift`, `Docs/setup.md`,
 | Purpose | Command |
 | --- | --- |
 | Structural verification | `python3 -B Scripts/verify_xcode_scaffold.py` |
+| Agent guide validation | `python3 -B Scripts/verify_agent_guides.py` |
 | Python verifier tests | `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` |
 | Simulator selection self-test | `python3 -B Scripts/select_simulators.py --self-test` |
 | Core tests | `swift test` |
@@ -32,6 +33,7 @@ Run these from the repository root. Sources: `Package.swift`, `Docs/setup.md`,
 | Infrastructure install / offline verification | `npm --prefix HostedService/infra ci` / `npm --prefix HostedService/infra run verify` |
 | Web install / type check | `npm --prefix HostedService/web ci` / `npm --prefix HostedService/web run typecheck` |
 | Web tests / build / browser tests | `npm --prefix HostedService/web test` / `npm --prefix HostedService/web run build` / `npm --prefix HostedService/web run test:e2e` |
+| Quality tool install / hosted lint | `npm --prefix Tools/Quality ci --ignore-scripts` / `npm --prefix Tools/Quality run lint` |
 
 Use Node **24.15.0** for the hosted verification lane and PostgreSQL **16** for
 its disposable database harness. Native builds require macOS/Xcode with an iOS
@@ -42,8 +44,10 @@ pins MetalSplatter and its transitive packages in `Package.resolved`.
 **Run the app:** use Xcode's shared `RoomScanStudio` scheme and Run action on an
 available Simulator or authorized device. There is no repository `run` script.
 The hosted packages expose build/test commands, not a deployed service or
-`start`/`dev` command. No dedicated lint/format command is configured; do not
-invent one.
+`start`/`dev` command. Hosted lint uses the isolated `Tools/Quality` package.
+Native lint uses checksum-pinned SwiftLint 0.65.1; follow
+[Docs/code-quality.md](Docs/code-quality.md) for installation and exact commands.
+No automated formatter is configured.
 
 ## Repository map
 
@@ -67,6 +71,9 @@ invent one.
 
 - Follow the nearest scoped `AGENTS.md`; reuse existing utilities and injected
   clocks, IDs, transports and fault seams before adding dependencies.
+- Run the agent guide validator after command/link changes. It checks tracked
+  guides against package scripts, source paths and approved native/Python forms
+  without running documented install, build or provider commands.
 - Read `Docs/feasibility.md` and `Docs/architecture.md` before capture/storage
   changes. Use current contracts and dated reconciliations, not an older slice's
   statement that later functionality is absent.

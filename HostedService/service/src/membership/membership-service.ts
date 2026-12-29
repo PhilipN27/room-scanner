@@ -380,7 +380,7 @@ export class MembershipService {
     if (!validIdentifier(input.targetPrincipalId) || !isRole(input.role)) {
       throw new MembershipError("invalid_request");
     }
-    const { context, target } = await this.#preflightTarget(
+    const { target } = await this.#preflightTarget(
       input.accessToken,
       input.targetPrincipalId,
     );

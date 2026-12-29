@@ -1378,31 +1378,49 @@ async function emailDeliveryAuditOutcomeOracle({ cluster, bootstrapPool }) {
 
 async function stripeBindingSymmetryOracle({ bootstrapPool }) {
   const operator = await bootstrapPool.connect();
-  const workspaceOne = '69000000-0000-4000-8000-000000000001';
-  const workspaceTwo = '69000000-0000-4000-8000-000000000002';
   try {
     await operator.query(
       `INSERT INTO roomscan.workspaces(id, slug, display_name) VALUES
-         ($1, 'mutation-stripe-one', 'Mutation Stripe One'),
-         ($2, 'mutation-stripe-two', 'Mutation Stripe Two')`,
-      [workspaceOne, workspaceTwo],
+         ('69000000-0000-4000-8000-000000000001', 'mutation-stripe-one', 'Mutation Stripe One'),
+         ('69000000-0000-4000-8000-000000000002', 'mutation-stripe-two', 'Mutation Stripe Two'),
+         ('69000000-0000-4000-8000-000000000005', 'mutation-stripe-five', 'Mutation Stripe Five'),
+         ('69000000-0000-4000-8000-000000000006', 'mutation-stripe-six', 'Mutation Stripe Six')`,
     );
     await operator.query('SET ROLE roomscan_operator');
-    assert.equal((await operator.query(
-      `SELECT roomscan.bind_stripe_account(
-         $1, 'connected', 'acct_mutSymmetry', 'cus_mutSymmetry1',
-         'sub_mutSymmetry1', $2
-       ) AS status`, [workspaceOne, now],
-    )).rows[0].status, 'bound');
-    await expectDatabaseError(
-      () => operator.query(
-        `SELECT roomscan.bind_stripe_account(
-           $1, 'platform', 'acct_mutSymmetry', 'cus_mutSymmetry2',
-           'sub_mutSymmetry2', $2
-         )`, [workspaceTwo, now],
-      ),
-      'P0001', 'STRIPE_BINDING_CONFLICT',
-    );
+    for (const [firstMode, firstSuffix, secondSuffix] of [
+      ['connected', '000000000001', '000000000002'],
+      ['platform', '000000000005', '000000000006'],
+    ]) {
+      const account = `acct_mutSymmetry${firstMode}`;
+      const firstWorkspace = `69000000-0000-4000-8000-${firstSuffix}`;
+      const bind = (workspace, mode, suffix, at = now) => operator.query(
+        `SELECT roomscan.bind_stripe_account($1, $2, $3, $4, $5, $6) AS status`,
+        [workspace, mode, account, `cus_mutSymmetry${suffix}`, `sub_mutSymmetry${suffix}`, at],
+      );
+      assert.equal((await bind(firstWorkspace, firstMode, firstSuffix)).rows[0].status, 'bound');
+      assert.equal((await bind(
+        firstWorkspace, firstMode, firstSuffix, new Date(now.getTime() + 1),
+      )).rows[0].status, 'existing', 'an exact binding retry must remain idempotent');
+      await expectDatabaseError(
+        () => bind(
+          `69000000-0000-4000-8000-${secondSuffix}`,
+          firstMode === 'connected' ? 'platform' : 'connected',
+          secondSuffix,
+        ),
+        'P0001', 'STRIPE_BINDING_CONFLICT',
+      );
+    }
+    await operator.query('RESET ROLE');
+    assert.deepEqual((await operator.query(
+      `SELECT account.account_mode, count(binding.workspace_id)::integer AS binding_count
+         FROM roomscan.stripe_provider_accounts AS account
+         JOIN roomscan.stripe_billing_bindings AS binding USING (provider_account_id)
+        WHERE account.provider_account_id IN ('acct_mutSymmetryconnected', 'acct_mutSymmetryplatform')
+        GROUP BY account.account_mode ORDER BY account.account_mode`,
+    )).rows, [
+      { account_mode: 'connected', binding_count: 1 },
+      { account_mode: 'platform', binding_count: 1 },
+    ], 'denied mixed-mode requests must leave the original account bindings unchanged');
   } finally {
     await operator.query('RESET ROLE').catch(() => undefined);
     operator.release();
@@ -2295,6 +2313,32 @@ const mutations = [
       'Stripe provider-account mode composite foreign key',
     ),
     oracle: stripeProviderModeStorageOracle,
+  },
+  {
+    name: 'Stripe mixed-mode binding conflict normalization removed',
+    transform: (source) => mutateFunction(source, 'bind_stripe_account', (block) => {
+      let mutated = replaceOnce(
+        block,
+        `  IF authoritative_account_mode IS DISTINCT FROM requested_account_mode THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'STRIPE_BINDING_CONFLICT';
+  END IF;
+`,
+        '  -- MUTANT: provider account mode guard removed\n',
+        'Stripe authoritative account mode guard',
+      );
+      // Both mapping scans independently enforce exclusivity. Remove their
+      // redundant mode guards as well to reach the storage FK instead of the
+      // public, normalized binding conflict in either ordering.
+      for (const guard of [
+        "OR mapping.account_mode = 'connected'",
+        "OR requested_account_mode = 'connected'",
+      ]) {
+        assert.equal(mutated.split(guard).length - 1, 2, 'Stripe mode mapping anchors drifted');
+        mutated = mutated.replaceAll(guard, 'OR false');
+      }
+      return mutated;
+    }),
+    oracle: stripeBindingSymmetryOracle,
   },
   {
     name: 'Stripe provider-account conflict-aware insert removed',

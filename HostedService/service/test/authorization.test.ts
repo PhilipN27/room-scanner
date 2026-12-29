@@ -8,7 +8,6 @@ import {
   SYSTEM_ONLY_ACTIONS,
   permissionFor,
   type AuthorizationAction,
-  type WorkspaceRole,
 } from "../src/authorization/policy.js";
 import {
   CentralAuthorizationService,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { applyMigrations } from '../migrate.mjs';
-import { appPoolConfig, hash32, ids, seedCoreFixtures } from './fixtures.mjs';
+import { appPoolConfig, seedCoreFixtures } from './fixtures.mjs';
 import { startPostgresCluster } from './pg-cluster.mjs';
 
 const { Pool } = pg;

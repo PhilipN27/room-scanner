@@ -2035,7 +2035,7 @@ try {
 
   const crossLinkAt = new Date(now.getTime() + 16 * 60 * 1000);
   const crossLinkAccess = await seedFreshAccess({ label: 'cross-link-feedback', at: crossLinkAt });
-  const crossLink = (await apiPool.query(
+  await apiPool.query(
     `SELECT * FROM roomscan.publication_create_link_v1(
       'app_bearer'::text, $1::bytea, $2::timestamptz, $3::text, $4::bytea,
       NULL::timestamptz, NULL::bytea, NULL::bytea, 'disabled'::text,
@@ -2045,7 +2045,7 @@ try {
       crossLinkAccess, crossLinkAt, finalized.snapshot_public_id,
       digest('cross-link-token'), digest('cross-link-idempotency'),
     ],
-  )).rows[0];
+  );
   const crossLinkSessionHash = digest('cross-link-session');
   assert.equal((await portalPool.query(
     `SELECT * FROM roomscan.portal_exchange_link_v1(
@@ -2200,7 +2200,7 @@ try {
       digest('killterminal0001:archive'), digest('killterminal0001:archive-manifest'),
     ],
   )).rows[0].status, 'validation_pending');
-  const killActiveLink = (await apiPool.query(
+  await apiPool.query(
     `SELECT * FROM roomscan.publication_create_link_v1(
       'app_bearer'::text, $1::bytea, $2::timestamptz, $3::text, $4::bytea,
       NULL::timestamptz, NULL::bytea, NULL::bytea, 'disabled'::text,
@@ -2210,7 +2210,7 @@ try {
       killAccess, killPreparedAt, finalized.snapshot_public_id,
       digest('kill-active-link-token'), digest('kill-active-link-idempotency'),
     ],
-  )).rows[0];
+  );
   const killActiveSessionHash = digest('kill-active-session');
   assert.equal((await portalPool.query(
     `SELECT * FROM roomscan.portal_exchange_link_v1(
@@ -2317,7 +2317,7 @@ try {
   ];
   for (const [index, [label, scope, workspaceID, flagKey]] of pinFlagCases.entries()) {
     const pinAt = new Date(now.getTime() + (30 + index * 2) * 60 * 1000);
-    const flagVersions = await currentFlagVersions();
+    await currentFlagVersions();
     const pinAccess = await seedFreshAccess({ label: `pin-${label}`, at: pinAt });
     const pinLink = (await apiPool.query(
       `SELECT * FROM roomscan.publication_create_link_v1(
@@ -2475,7 +2475,7 @@ try {
   assert.equal(propertyFinalized.status, 'published');
   const propertyPinSalt = digest('property-pin-salt');
   const propertyPinVerifier = derivePortalPin('123456', propertyPinSalt);
-  const propertyPinLink = (await apiPool.query(
+  await apiPool.query(
     `SELECT * FROM roomscan.publication_create_link_v1(
       'app_bearer'::text, $1::bytea, $2::timestamptz, $3::text, $4::bytea,
       NULL::timestamptz, $5::bytea, $6::bytea, 'disabled'::text,
@@ -2486,7 +2486,7 @@ try {
       digest('property-pin-link-token'), propertyPinSalt, propertyPinVerifier,
       digest('property-pin-link-idempotency'),
     ],
-  )).rows[0];
+  );
   const propertyPinSessionHash = digest('property-pin-session');
   assert.equal((await portalPool.query(
     `SELECT * FROM roomscan.portal_exchange_link_v1(
@@ -2541,7 +2541,7 @@ try {
       source_revision_public_id: sourceA2.revisionPublicId,
     },
   ], 'property finalization must freeze the exact independently source-bound approved room order');
-  const propertyLink = (await apiPool.query(
+  await apiPool.query(
     `SELECT * FROM roomscan.publication_create_link_v1(
       'app_bearer'::text, $1::bytea, $2::timestamptz, $3::text, $4::bytea,
       NULL::timestamptz, NULL::bytea, NULL::bytea, 'disabled'::text,
@@ -2551,7 +2551,7 @@ try {
       propertyAccess, propertyAt, propertyFinalized.snapshot_public_id,
       digest('property-link-token'), digest('property-link-idempotency'),
     ],
-  )).rows[0];
+  );
   const propertySessionHash = digest('property-session');
   assert.equal((await portalPool.query(
     `SELECT * FROM roomscan.portal_exchange_link_v1(
@@ -2609,7 +2609,7 @@ try {
     claim: propertyClaimTwo, at: propertyMutationAt, label: 'propertysnapshot0002',
   });
   assert.equal(propertyFinalizedTwo.status, 'published');
-  const propertyLinkTwo = (await apiPool.query(
+  await apiPool.query(
     `SELECT * FROM roomscan.publication_create_link_v1(
       'app_bearer'::text, $1::bytea, $2::timestamptz, $3::text, $4::bytea,
       NULL::timestamptz, NULL::bytea, NULL::bytea, 'disabled'::text,
@@ -2619,7 +2619,7 @@ try {
       propertyAccess, propertyMutationAt, propertyFinalizedTwo.snapshot_public_id,
       digest('property-link-token-two'), digest('property-link-idempotency-two'),
     ],
-  )).rows[0];
+  );
   const propertySessionHashTwo = digest('property-session-two');
   assert.equal((await portalPool.query(
     `SELECT * FROM roomscan.portal_exchange_link_v1(
@@ -2769,7 +2769,7 @@ try {
     (error) => error?.code === '42501' && error?.message === 'PUBLICATION_AUTHORIZATION_REQUIRED',
     'tenant B must not create a link for tenant A immutable snapshot',
   );
-  const tenantAVersions = await currentFlagVersions(ids.workspaceA);
+  await currentFlagVersions(ids.workspaceA);
   await assert.rejects(
     () => apiPool.query(
       `SELECT * FROM roomscan.publication_create_link_v1(
@@ -4020,7 +4020,7 @@ try {
   // not an accidental fourth-request denial caused by a strict comparison.
   const throttleAt = new Date(flagBarrierAt.getTime() + 4_000);
   const throttleAccess = await seedFreshAccess({ label: 'feedback-throttle', at: throttleAt });
-  const throttleLink = (await apiPool.query(
+  await apiPool.query(
     `SELECT * FROM roomscan.publication_create_link_v1(
       'app_bearer'::text, $1::bytea, $2::timestamptz, $3::text, $4::bytea,
       NULL::timestamptz, NULL::bytea, NULL::bytea, 'disabled'::text,
@@ -4030,7 +4030,7 @@ try {
       throttleAccess, throttleAt, finalized.snapshot_public_id,
       digest('feedback-throttle-link-token'), digest('feedback-throttle-link-request'),
     ],
-  )).rows[0];
+  );
   const throttleSessionHash = digest('feedback-throttle-session');
   assert.equal((await portalPool.query(
     `SELECT * FROM roomscan.portal_exchange_link_v1(
@@ -4074,9 +4074,7 @@ try {
   const sourceLockProjectSyncPool = new Pool({
     ...appPoolConfig(cluster, 2), user: 'roomscan_project_sync_runtime', max: 2,
   });
-  let sourceLockSeedSequence = 0;
   const seedSourceLockCanonical = async (label, suffix) => {
-    sourceLockSeedSequence += 1;
     const decimalSuffix = String(suffix).padStart(12, '0');
     const publicSuffix = String(suffix).padStart(4, '0');
     const projectID = `73000000-0000-4000-8000-${decimalSuffix}`;

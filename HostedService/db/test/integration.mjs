@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { appendFile, cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { applyMigrations } from '../migrate.mjs';
 import { accepted0006MigrationsDir } from './accepted-0006-migrations.mjs';

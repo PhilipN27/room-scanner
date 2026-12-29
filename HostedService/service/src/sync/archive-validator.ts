@@ -152,7 +152,7 @@ type WorkingEntryKind = "packageBackup" | "redesignCompanion" | "conceptSetManif
 
 const SHA256 = /^[a-f0-9]{64}$/u;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/u;
-const FORBIDDEN_RAW_PATH = /(?:^|\/)(?:rgb|depth|confidence|diagnostic(?:s)?|world[-_]?map|capture[-_]?bundle)(?:[._/\-]|$)/iu;
+const FORBIDDEN_RAW_PATH = /(?:^|\/)(?:rgb|depth|confidence|diagnostic(?:s)?|world[-_]?map|capture[-_]?bundle)(?:[._/-]|$)/iu;
 const MAX_ARCHIVE_BYTES = PROJECT_SYNC_MAX_ARCHIVE_BYTES;
 const MAX_ENTRY_COUNT = 512;
 const MAX_ENTRY_BYTES = MAX_ARCHIVE_BYTES;
@@ -1012,11 +1012,6 @@ function conceptPackageIdFromProvenancePath(path: string): string {
   if (match?.[1] === undefined) throw fail("entry_closure");
   return match[1];
 }
-function forbiddenArtifactRecord(record: Readonly<Record<string, unknown>>): boolean {
-  const artifactClass = typeof record.artifactClass === "string" ? record.artifactClass : "";
-  const relativePath = typeof record.relativePath === "string" ? record.relativePath : "";
-  return /^(?:rgb|depth|confidence|diagnostic|worldMap)$/u.test(artifactClass) || FORBIDDEN_RAW_PATH.test(relativePath);
-}
 function validRawClass(value: string | undefined): boolean { return value === "rgb" || value === "depth" || value === "confidence" || value === "diagnostics" || value === "worldMap"; }
 function required(entries: ReadonlyMap<string, ZipEntry>, path: string): ZipEntry { const entry = entries.get(path); if (entry === undefined) throw fail("entry_closure"); return entry; }
 function validExpectation(value: unknown): value is ProjectSyncArchiveExpectation {
@@ -1154,7 +1149,6 @@ function backupPositiveInteger(value: unknown, maximum: number): number {
 }
 function hex(value: unknown, code: ProjectSyncArchiveValidationCode): string { if (typeof value !== "string" || !SHA256.test(value)) throw fail(code); return value; }
 function safePath(path: string): boolean { return path.length >= 1 && path.length <= 512 && /^[A-Za-z0-9._/-]+$/u.test(path) && !path.startsWith("/") && !path.endsWith("/") && !path.split("/").some((part) => part.length === 0 || part === "." || part === ".."); }
-function safeRelativePath(path: string): boolean { return path.length >= 1 && path.length <= 256 && safePath(path); }
 function decodePath(bytes: Uint8Array): string { try { const path = new TextDecoder("utf-8", { fatal: true }).decode(bytes); if (Buffer.byteLength(path, "utf8") !== bytes.byteLength) throw new Error(); return path; } catch { throw fail("unsafe_path"); } }
 function isSymlink(external: number): boolean { return ((external >>> 16) & 0xf000) === 0xa000; }
 function u16(bytes: Uint8Array, offset: number): number { return (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8); }

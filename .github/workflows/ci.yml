@@ -14,6 +14,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  agent-quality:
+    name: Agent guides, protection policy, and hosted lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source without retaining a GitHub credential
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up exact Node.js 24 runtime
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.15.0'
+
+      - name: Validate tracked agent guides without executing their commands
+        run: python3 -B Scripts/verify_agent_guides.py
+
+      - name: Exercise readiness safety and mutation controls
+        run: >-
+          python3 -B -m unittest
+          Scripts/test_gitignore_contract.py
+          Scripts/test_verify_agent_guides.py
+          Scripts/test_dependency_update_policy.py
+          Scripts/test_install_swiftlint.py
+          Scripts/test_verify_lint_controls.py
+          Scripts/test_readiness_ci_contract.py
+
+      - name: Install locked quality tools without lifecycle scripts
+        run: npm --prefix Tools/Quality ci --ignore-scripts
+
+      - name: Prove hosted lint rejects unsafe controls
+        run: npm --prefix Tools/Quality test
+
+      - name: Lint hosted service, database, infrastructure, web, and tooling
+        run: npm --prefix Tools/Quality run lint
+
   validate-and-test:
     name: Static, package, build, and UI tests
     runs-on: macos-15
@@ -31,6 +68,17 @@ jobs:
 
       - name: Run host structural verifier
         run: python3 -B Scripts/verify_xcode_scaffold.py
+
+      - name: Install checksum-pinned native lint tool
+        run: python3 -B Scripts/install_swiftlint.py
+
+      - name: Prove native lint accepts safe code and rejects fault controls
+        run: python3 -B Scripts/verify_lint_controls.py
+
+      - name: Lint native app, Core, and tests without a baseline
+        run: >-
+          .artifacts/quality-tools/swiftlint-0.65.1/swiftlint lint
+          --strict --no-cache --quiet --config .swiftlint.yml
 
       - name: Exercise pure simulator selector policy
         run: python3 -B Scripts/select_simulators.py --self-test

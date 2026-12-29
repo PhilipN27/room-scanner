@@ -62,11 +62,52 @@ contracts. Deterministic tests use injected clocks/transports/clients and
 offline/dummy infrastructure values. A lockfile or SDK type does not establish
 provider correctness, availability, privacy terms, or deployed IAM behavior.
 
+## Development-only quality tools — 2026-10-05
+
+`Tools/Quality/package-lock.json` pins an isolated lint toolchain. It is not a
+runtime dependency of any application, and does not replace a hosted package's
+compiler or lockfile. All direct pins below predate the seven-day review delay.
+
+| Tool | Exact pin | License | Scope |
+| --- | --- | --- | --- |
+| ESLint | 10.0.0 | MIT | Hosted JavaScript/TypeScript safety checks. |
+| `@eslint/js` | 10.0.1 | MIT | Recommended JavaScript rules; 10.0.0 is deprecated and is not used. |
+| `typescript-eslint` | 8.56.0 | MIT | Syntax-only TypeScript linting; ESLint 10 and TypeScript 5.9 are supported peers. |
+| `globals` | 16.5.0 | MIT | Explicit Node/browser runtime names. |
+| TypeScript | 5.9.3 | Apache-2.0 | Parser input only; infrastructure still uses its own 7.0.2 compiler. |
+| SwiftLint | 0.65.1 | MIT | Official macOS binary, pinned archive/executable checksums in `Scripts/install_swiftlint.py`. |
+
+The SwiftLint release date is 2026-08-21; ESLint/`@eslint/js` pins were released
+2026-02-06, `typescript-eslint` 2026-02-16 and `globals` 2025-11-01. The new
+quality-tool install used `--ignore-scripts` and reported zero npm advisories at
+the installation checkpoint; that result is not a production security audit.
+See [code-quality.md](code-quality.md) for rules, justified privacy-specific
+configuration decisions, fault controls and exact commands.
+
 ## Update and SBOM policy
 
 - Review direct and transitive license/security changes before every release
   and before changing any locked version. Do not use floating ranges in the
   hosted workspaces.
+- `.github/dependabot.yml` (JSON, a valid YAML subset) requests weekly npm
+  updates for all four hosted packages, the isolated quality-tool package and
+  GitHub Actions updates. It takes
+  effect only after reaching the default branch; this local configuration
+  does not claim the bot has opened PRs. No auto-merge is configured.
+- Routine dependency releases must be at least 7 days old before merging.
+  npm version updates enforce a seven-day cooldown; automatic major updates
+  are excluded and need a separate compatibility plan. Keep exact npm pins,
+  reviewed lockfiles and full-SHA Action references. Group AWS SDK minor/patch
+  updates so their shared provider boundary can be reviewed together.
+- Dependabot cooldown does not delay security updates. Review those promptly,
+  with the relevant advisory, compatibility proof and an explicit recorded
+  waiver if the normal seven-day wait would leave an exploitable vulnerability.
+  GitHub Actions updates also need the release-age review before merge because
+  the npm cooldown does not cover them.
+- Node 24.15.0, PostgreSQL 16 and the exact MetalSplatter revision remain
+  operator-reviewed contracts, not automatic bot upgrades. Swift dependency
+  changes must update the matching structural oracle and native evidence
+  deliberately; adding a Swift updater must not loosen those guards.
 - Upgrade in a dedicated change with service/database/infrastructure tests,
   mutation controls, offline synth, emitted-artifact inspection, and a fresh
   official-provider behavior review where an API contract changed.

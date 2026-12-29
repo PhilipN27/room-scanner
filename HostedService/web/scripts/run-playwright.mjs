@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { runWithFixtureCleanup, stopFixture } from "./fixture-cleanup.mjs";
 
 const port = process.env.ROOMSCAN_WEB_FIXTURE_PORT ?? "4173";
 const baseURL = `http://127.0.0.1:${port}`;
@@ -8,20 +9,13 @@ const fixture = spawn(process.execPath, ["scripts/serve-fixture.mjs"], {
   stdio: ["ignore", "pipe", "inherit"],
 });
 
-try {
+process.exitCode = await runWithFixtureCleanup(async () => {
   await ready(fixture, `roomscan-web-fixture-ready:${port}`);
-  const result = await child("playwright", ["test", "--config", "playwright.config.mjs"], {
+  return child("playwright", ["test", "--config", "playwright.config.mjs"], {
     ...process.env,
     ROOMSCAN_WEB_BASE_URL: baseURL,
   });
-  process.exitCode = result;
-} finally {
-  if (fixture.exitCode === null) {
-    fixture.kill("SIGTERM");
-    await Promise.race([onceExit(fixture), new Promise((resolve) => setTimeout(resolve, 5_000))]);
-  }
-  if (fixture.exitCode === null) throw new Error("fixture_server_did_not_exit");
-}
+}, () => stopFixture(fixture), () => console.error("fixture_server_cleanup_failed"));
 
 function child(command, args, env) {
   return new Promise((resolve, reject) => {
@@ -43,8 +37,4 @@ function ready(process, marker) {
       if (output.includes(marker)) { clearTimeout(timer); resolve(); }
     });
   });
-}
-
-function onceExit(process) {
-  return new Promise((resolve) => process.once("exit", resolve));
 }

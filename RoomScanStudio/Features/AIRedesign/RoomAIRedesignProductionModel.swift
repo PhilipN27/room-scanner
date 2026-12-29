@@ -86,8 +86,8 @@ struct RoomAIRedesignProductionDependencies {
         concepts: RoomConceptImportCoordinator,
         conceptContext: RoomConceptSetValidationContext,
         canonicalViewChoices: [String],
-        packageIdentifier: @escaping (RoomAIRedesignPackageRequest) throws -> String = {
-            _ in "ai-room-\(UUID().uuidString.lowercased())"
+        packageIdentifier: @escaping (RoomAIRedesignPackageRequest) throws -> String = { _ in
+            "ai-room-\(UUID().uuidString.lowercased())"
         },
         persistValidatedSourcePackage: ((RoomAIRoomPackageArchiveResult) throws -> RoomConceptSetValidationContext)? = nil,
         originalComparisonImageData: ((RoomRedesignSourceRevision) async throws -> Data?)? = nil,

@@ -2832,3 +2832,156 @@ Not verified: real iCloud account, upload, recovery or deletion; physical
 erasure; LiDAR capture; Face ID; system share; TestFlight or App Store
 distribution; CloudKit Production schema. The privacy-policy URL is still not
 configured.
+
+## 2026-10-05 — First agent-readiness improvements
+
+The baseline readiness report was stored before implementation (report
+`f644e712-1fb5-49e2-9ee1-af2db8adb4c2`, Level 2, 39.36%). It remains a
+baseline, not a post-change score. This change addresses four recommended local
+items in order: recursive secret/generated-file ignore protection, tracked
+agent-guide validation, reviewed dependency updates, and native/hosted lint.
+Dependabot will not run until its configuration reaches the default branch.
+No auto-merge, GitHub setting, deployment, provider configuration or signing
+change is part of this work.
+
+Environment: macOS 26.3.1 (a), build 25D771280a; Xcode 26.3 (17C529);
+Apple Swift 6.2.4; Node 24.15.0; PostgreSQL 16.13. Development-only lint tools
+and release-age/license decisions are recorded in `dependencies.md` and
+`code-quality.md`. Existing application lockfiles, resolved Swift packages,
+migration assets, fixtures, retained screenshots and operator configuration
+were not changed.
+
+| Check | Command | Result | Evidence tier / fresh artifact |
+| --- | --- | --- | --- |
+| Python contracts and controls | `python3 -B -m unittest discover -s Scripts -p 'test_*.py'` | 134 passed | static; `.artifacts/readiness-policy-2026-10-05/python-controls.log` |
+| Tracked agent guides | `python3 -B Scripts/verify_agent_guides.py` | 9 guides, 63 recognized commands, 22 root-table commands, 4 links, 47 references, 0 findings | static; same policy directory, `agent-guides.log` |
+| Structural gate | `python3 -B Scripts/verify_xcode_scaffold.py` | passed in restored run | static; same policy directory, `scaffold-restored.log` |
+| Native lint controls | `python3 -B Scripts/verify_lint_controls.py` | safe, injected-fault and restored-safe controls passed | real SwiftLint 0.65.1; same policy directory, `native-lint-controls.log` |
+| Native lint | `.artifacts/quality-tools/swiftlint-0.65.1/swiftlint lint --strict --no-cache --quiet --config .swiftlint.yml` | 188 native source/manifest files, no findings or baseline | static; same policy directory, `native-lint.log` |
+| Hosted lint and controls | `npm --prefix Tools/Quality run lint`; `npm --prefix Tools/Quality test` | 253 source files, no findings; 5 controls passed, no skips | static; same policy directory, `hosted-lint.log` and `hosted-lint-controls.log` |
+| Complete Core suite, fresh isolated rerun | `TMPDIR="$PWD/.artifacts/readiness-native-2026-10-05/core-restored-7iaobevc/" swift test` | 366 passed, 0 failures | macOS XCTest; native directory, `core-restored.log` |
+| Integrated hosted gate | `python3 -B Scripts/verify_slice4_hosted.py --artifacts-dir .artifacts/readiness-hosted-2026-10-05` | PASS, 19 stages; all four lockfile installs, service/web tests and builds, real-role PostgreSQL, composed publication chain, infrastructure controls/offline synth, guest/secret controls | disposable PostgreSQL / offline synth; `verification.json` in that directory |
+| Browser gate | `npm --prefix .artifacts/readiness-browser-2026-10-05/HostedService/web run test:e2e` | 6 passed; 0 failed, skipped or flaky; no retries | synthetic desktop/mobile Chromium; disposable source copy, `HostedService/web/test-results/results.json` |
+| Unsigned native build and current compiled inspector | `xcodebuild -project RoomScanStudio.xcodeproj -scheme RoomScanStudio -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath .artifacts/readiness-native-2026-10-05/build-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ROOMSCANSTUDIO_CLOUD_BACKUP_CONTAINER_IDENTIFIER= CODE_SIGN_ENTITLEMENTS= build`; `python3 -B Scripts/inspect_slice6_ios_artifact.py --app .artifacts/readiness-native-2026-10-05/build-derived/Build/Products/Debug-iphoneos/RoomScanStudio.app --output .artifacts/readiness-native-2026-10-05/ios-artifact-inspection.json` | both passed | unsigned compilation / compiled-artifact inspection; native directory, `results.json` and `ios-artifact-inspection.json` |
+
+The ignore and dependency policies were developed from observed failing
+controls. The hosted cleanup preserves deliberate privacy/error handling and
+side-effectful calls while removing true non-use and redundant regex escapes.
+The previously unused Stripe membership symmetry oracle now has a meaningful
+mutation. Its focused worker run detected and restored 47 database mutations
+and verified cleanup of 99 owned clusters. Fixture-process cleanup has 10
+regressions, including preservation of the primary failure and reporting of
+cleanup failures. Worker evidence is in
+`.artifacts/hosted-lint-cleanup-20260327-worker/`; despite that inherited
+directory label, these are fresh 2026-10-05 runs. The read-only integration
+review found no high-confidence actionable defect; it was a same-family review,
+not an independent security audit.
+
+Initial limitations and corrected attempts remain visible: the first
+structural evidence capture timed out at 120 seconds; the unchanged verifier
+passed with a 600-second capture allowance. The initial complete Core run had
+one shared-global-temp enumeration race; its owned-`TMPDIR` rerun passed
+366/366 without weakening the assertion. Browser installation first lacked
+the cached `undici-types` package and then the matching Chromium runtime.
+Exact lockfile installation and the bounded pinned Chromium install resolved
+those prerequisites; failed startup evidence was retained. Browser output was
+collected in a disposable copy, leaving reviewed screenshots unchanged.
+
+All five fresh browser PNGs were reviewed: desktop/mobile professional,
+mobile property curation, desktop portal and mobile portal fallback. Synthetic
+stored-markup canaries remained visible as inert text; read-only/retired-room
+states and independent-room/fallback information were present. This is a
+regression review, not a new UI, accessibility or Safari acceptance claim.
+
+The passing browser tests write these exact PNGs under the disposable copy's
+`HostedService/web/screenshots/`; the corresponding `.spec.mjs` files are
+retained in its `e2e/` directory. Their SHA-256 bindings are:
+
+| Capture | Passing test source | SHA-256 |
+| --- | --- | --- |
+| `portal-desktop.png` | `portal.desktop.spec.mjs`, interactive property portal | `92850e1cd2313287a675165c68103c54c2839013facb9c4db4a4275361f41532` |
+| `portal-mobile-fallback.png` | `portal.mobile.spec.mjs`, bounded static fallback | `0430e69d25afacba4bfb7f4b8d727e8f8daafe6dc7fcb5889aed542d59c67978` |
+| `professional-desktop.png` | `professional.desktop.spec.mjs`, eight bounded flows | `7e664e3dae47db7a78c20e404fec874b8d93942b4a71865431b7ee798fe0d7b7` |
+| `professional-mobile.png` | `professional.mobile.spec.mjs`, responsive professional workspace | `0942c3a004ab79f0f063595c5178878efa74cd81e7d332b23f74b5730ad7a177` |
+| `professional-curation-mobile.png` | same mobile workspace test, signed-in room curation | `da1755274b023b683c40cb41b11ac2d548ba2e0169ff36d8614735d32de8c91f` |
+
+SHA-256 bindings:
+
+- Hosted `verification.json`:
+  `049db529d3baa783d6aa4ff57b6144192a036e3d438bc6948811bed7fe812d5c`.
+- Hosted `artifact-manifest.json` (186 inspected artifacts, secret scan PASS):
+  `40f587d333d8faf1f974deecfdfd4357a95bbf7b8d537b883a88c4357396de9c`.
+- Hosted `sbom.cdx.json` (CycloneDX 1.6, 156 components):
+  `a92458b4ad14fe22f52e09d2dd385d8a0937ad73db1e95856d609d7ee9325386`.
+- Browser `HostedService/web/test-results/results.json`:
+  `1d6eefb4249b4a30b6de86aeac2c59b81f191b5feab3bf752551fcac75af298c`.
+- Native `ios-artifact-inspection.json`:
+  `4fd74271bc85b75271ba3d17650fe4fdc2934f94abee2b5708b68f8e9794dde2`.
+
+Native full schemes are still running at this checkpoint, serially on the
+dynamically discovered iPhone 15 and iPad (10th generation), iOS 26.3 runtime.
+Their terminal counts and any skips require a subsequent reconciliation.
+The unsigned commands blank backup container/entitlement build settings;
+the operator configuration remains untouched. No physical device, LiDAR,
+Face ID, CloudKit account, system share, live provider, deployment or release
+approval is established here. Changes remain uncommitted and unpushed.
+
+### 2026-10-05 terminal native reconciliation
+
+All results below are Simulator evidence from the same unsigned test products
+(`sim-derived`, built from this working tree) unless noted.
+
+- **iPhone full scheme: PASS.** 412 total, 411 passed, 0 failed, 1 skipped
+  (the expected Increase Contrast skip). `xcresulttool` summary: "Passed".
+  Device: project-owned `RoomScanStudio Slice6 Closure iPhone16Pro`
+  (9BF8FA07-B824-4C7A-AD7C-A7C09B4D23A1), iOS 26.3. Log/bundle:
+  `.artifacts/readiness-native-2026-10-05/iphone-final4.log` /
+  `iphone-final4.xcresult`; stage record `final-results4.json` exit 0.
+- **iPad full scheme: not green on this host today.** Three complete attempts
+  on the project-owned iPad (10th generation)
+  (FDDEC0DB-DB75-4FBA-8344-69E2A2819531, iOS 26.3): 409 passed / 2 failed,
+  399 / 12, and 401 / 10 (plus the one expected skip each). The unit suite
+  (`RoomScanStudioTests.xctest`) passed inside all three attempts.
+  The intersection of failed tests across the three runs is **empty**: all
+  19 UI tests that failed anywhere on iPad today passed in at least one iPad
+  run, and both of the first attempt's failures also passed in a same-binary
+  iPad isolation run. Every recorded failure message was an XCTest
+  infrastructure timeout (event synthesis, screenshot service, UI-query
+  evaluation, hittable/rotation waiters), not an app-logic assertion. The host
+  is an 8 GB Mac under external load 5-15 with near-zero free memory during
+  these lanes. A clean full iPad lane should be rerun on a quieter host or CI
+  before any release claim; per-test iPad evidence is green.
+- **First matrix attempt interrupted by my own 40-minute wrapper cap**, cutting
+  `testSlice1SemanticScreenshotMatrix` mid-run (395 tests complete, 0 failed at
+  the cut). That test then passed in a same-binary isolation run (137.6 s).
+  The corrupt partial bundle was removed after retaining `iphone.log`.
+- **Foreign simulator rejected as evidence device.** The dynamic selector
+  picked the pre-existing, stateful `PlateLog Stage3 iPhone 15`
+  (3FA0EF33-32F9-43A4-B806-9F2E8BC37711), which deterministically failed the
+  landscape-rotation waiter and one Trash ordering test (409/2/1 overall). Both
+  tests passed in a same-binary isolation run on the project-owned iPhone 16
+  Pro, and the full iPhone lane was green on that device. Selector policy was
+  not changed (out of scope); preferring project-owned or fresh CI simulators
+  is a recorded recommendation.
+- **External disk exhaustion killed one iPhone attempt.** The volume filled
+  mid-run; xcodebuild died writing result-bundle staging (SIGTRAP, exit -5)
+  and the runner hit `ENOSPC`. Nine late-suite UI tests failed on
+  save/write-dependent steps. After the external pressure released and my own
+  regenerable browser runtime was pruned, the rerun passed fully (the iPhone
+  result above). Corrupt partial bundles were removed after retaining logs.
+- **A test-hardening experiment was tried and fully reverted.** A
+  `typeTextReliably` focus-wait helper regressed three previously-green editor
+  tests because `XCUIElement.hasFocus` does not reflect SwiftUI descendant
+  focus. `RoomScanStudioUITests.swift` is byte-identical to HEAD; the rebuilt
+  test bundle was verified to contain no helper string. The one observed
+  keyboard-focus synthesis flake did not recur on the committed code.
+- The two native lint fixes in this change (closure-parameter placement in
+  `RoomAIRedesignProductionModel.swift`, explicit nil checks in
+  `RoomCloudBackupCoordinator.swift`) are inside every binary above: the
+  354-test unit suite passed in all six complete runs across both device
+  families, and the iPhone UI suite passed in full.
+
+Remaining unestablished: physical device, LiDAR, Face ID, CloudKit account,
+system share, live provider, deployment and release approval; a fully green
+single-run iPad lane on a healthy host. Changes remain uncommitted and
+unpushed.

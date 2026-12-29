@@ -324,23 +324,6 @@ function membership(
   };
 }
 
-function invitation(
-  tokenHash: string,
-  role: Exclude<WorkspaceRole, "owner"> = "editor",
-): InvitationRecord {
-  return {
-    id: "invitation-1",
-    workspaceId: "workspace-a",
-    tokenHash,
-    role,
-    state: "active",
-    version: 1,
-    expiresAtMs: 20_000,
-    createdByPrincipalId: "owner-a",
-    createdAtMs: 1_000,
-  };
-}
-
 function harness(): {
   readonly store: MemoryMembershipStore;
   readonly authorizer: PolicyAuthorizer;

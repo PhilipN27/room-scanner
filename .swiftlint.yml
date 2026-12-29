@@ -1,0 +1,16 @@
+# Safety and correctness checks, not a repository-wide formatting migration.
+included:
+  - Package.swift
+  - RoomScanCore
+  - RoomScanStudio
+only_rules:
+  - duplicate_imports
+  - identical_operands
+  - unused_closure_parameter
+  - unused_control_flow_label
+  - unused_optional_binding
+  - unused_setter_value
+  - unneeded_break_in_switch
+  - no_fallthrough_only
+  - return_arrow_whitespace
+  - closure_parameter_position

@@ -1,4 +1,4 @@
-import type { SqlResult, SqlStatement, SqlWireValue } from "../adapters/data-api.js";
+import type { SqlResult, SqlWireValue } from "../adapters/data-api.js";
 import {
   PersistenceCodecError,
   decodeBillingPayloadSha256,

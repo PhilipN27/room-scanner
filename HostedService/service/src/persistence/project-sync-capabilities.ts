@@ -24,8 +24,6 @@ import {
 } from "../handlers/factory.js";
 import {
   ProjectSyncObjectAdapter,
-  projectSyncLogicalActiveKeyForRawUpload,
-  projectSyncLogicalActiveKeyForWorkingRevision,
   projectSyncLogicalKeyForAllocation,
 } from "../adapters/s3-project-sync.js";
 import {
